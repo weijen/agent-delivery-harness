@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression sensor (issue #177): skill references must resolve.
 #   - The obsolete `general` skill is deleted and no tracked file still points at
-#     .copilot/skills/general/ (the modernization review reports, which document
+#     .github/skills/general/ (the modernization review reports, which document
 #     the deletion decision, are the only allowed mentions).
 #   - create-pr's pre-PR quality gates reference only skills that exist; the dead
 #     `skills/typescript` / `skills/python` / `skills/testing` refs stay removed.
@@ -13,7 +13,7 @@ cd "$ROOT"
 fail=0
 note() { echo "✗ $*"; fail=1; }
 
-skills_dir=".copilot/skills"
+skills_dir=".github/skills"
 
 # Archived reports are covered by docs/archive/* and must never regain
 # report-specific exceptions in the living-doc scans below.

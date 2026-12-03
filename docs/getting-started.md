@@ -21,7 +21,7 @@ descriptor. There are two common ways to start:
 - **Copy the harness into an existing project.** Run the installer, whose default
   payload is enumerated in `scripts/install-harness.assets`. It copies lifecycle
   commands, profiles, core validation and its actual fixtures, discoverable
-  `.copilot/` guidance, the adopter smoke workflow, current runtime contract docs
+  `.github/` customizations, the adopter smoke workflow, current runtime contract docs
   and schemas, and `VERSION` identity. Files are copied verbatim from their
   selected source; a shared directory never makes an unclassified asset eligible:
 
@@ -68,8 +68,16 @@ descriptor. There are two common ways to start:
   the rejection artifact according to the project's review policy. A tombstone
   ledger removes retired harness assets only when they are proven unmodified;
   modified retired files are preserved as rejected deletion conflicts. All
-  `.copilot/instructions/*` are installed, including the language-specific ones
+  `.github/instructions/*` are installed, including the language-specific ones
   (`python`, `terraform-azure`) — delete whichever you do not need.
+
+  Customizations use Copilot's native `.github/instructions/`, `.github/agents/`,
+  `.github/skills/`, and `.github/prompts/` directories. Upgrades remove old
+  `.copilot/` customization files only with matching installed lock ownership.
+  Modified or ownership-unknown old files are preserved with deletion conflicts;
+  `.harness-keep` continues to protect matching paths. Resolve these conflicts by
+  merging wanted changes into the corresponding native location, then retiring
+  the old copy deliberately. The installer never changes editor location settings.
 
   A reduced payload also reconciles formerly shipped assets. Only a file whose
   contents match its recorded `.harness-lock` base can be removed for exclusion.
@@ -300,7 +308,7 @@ profile's descriptor and its matching Copilot instruction file:
 ```
 
 The generator is idempotent and conservative: it refuses unknown profiles, only
-writes under `profiles/` and `.copilot/instructions/`, reports the gates the
+writes under `profiles/` and `.github/instructions/`, reports the gates the
 profile adds to `init.sh`, and never touches the issue lifecycle scripts. To add
 support for a language beyond the built-in five, follow
 [docs/HARNESS.md § Adding or updating a language profile](HARNESS.md#adding-or-updating-a-language-profile).

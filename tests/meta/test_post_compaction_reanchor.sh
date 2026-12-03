@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 AGENTS_MD="${ROOT}/AGENTS.md"
-DOCTRINE="${ROOT}/.copilot/instructions/harness.instructions.md"
+DOCTRINE="${ROOT}/.github/instructions/harness.instructions.md"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2

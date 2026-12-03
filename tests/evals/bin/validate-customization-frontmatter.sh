@@ -172,7 +172,7 @@ files=("$@")
 if [ "${#files[@]}" -eq 0 ]; then
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
   shopt -s nullglob
-  files=("${ROOT}"/.copilot/agents/*.agent.md "${ROOT}"/.copilot/skills/*/SKILL.md "${ROOT}"/.copilot/prompts/*.prompt.md)
+  files=("${ROOT}"/.github/agents/*.agent.md "${ROOT}"/.github/skills/*/SKILL.md "${ROOT}"/.github/prompts/*.prompt.md)
 fi
 
 for file in "${files[@]}"; do

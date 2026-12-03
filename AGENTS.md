@@ -9,7 +9,7 @@ project, not the harness.
 
 After any context compaction, re-read this block before continuing.
 - Emit `deviation` when it happens and `review_verdict` at review handback.
-- For failed verdicts, use `TRACE_FAILURE_CLASS`, `TRACE_FINDING_FINGERPRINT` and the other required fields in [Agent-span conventions](.copilot/instructions/harness.instructions.md#agent-span-conventions); omit unknown optional fields.
+- For failed verdicts, use `TRACE_FAILURE_CLASS`, `TRACE_FINDING_FINGERPRINT` and the other required fields in [Agent-span conventions](.github/instructions/harness.instructions.md#agent-span-conventions); omit unknown optional fields.
 - Before authenticated GitHub operations, call `harness_identity_activate`; never run `gh auth switch`.
 - Recover the authorized issue objective and next step after compaction;
   resumption does not create a new authorization boundary.
@@ -18,18 +18,18 @@ After any context compaction, re-read this block before continuing.
 
 - **Questions and read-only reviews:** answer directly. Do not start an issue,
   worktree, implementation, review pipeline or publication merely to answer.
-- **Issue delivery:** read the [canonical lifecycle](.copilot/instructions/harness.instructions.md)
+- **Issue delivery:** read the [canonical lifecycle](.github/instructions/harness.instructions.md)
   before acting. It owns planning, feature selection, sensors, review, publication
   and closeout; generic workflow defaults do not replace its gates.
 - **Other authorised work:** follow the project's conventions and use the
-  [workflow routing guide](.copilot/instructions/workflow-tiers.instructions.md)
+  [workflow routing guide](.github/instructions/workflow-tiers.instructions.md)
   when the task does not enter issue delivery.
 
 ## Safety and delivery invariants
 
 - Never commit customer/confidential material, raw media, screenshots, decks,
   exports, secrets or local environment files. Use explicitly sanitised fixtures.
-  Follow [publication exposure protection](.copilot/instructions/harness.instructions.md#publication-exposure-protection)
+  Follow [publication exposure protection](.github/instructions/harness.instructions.md#publication-exposure-protection)
   before commits and every push, not only before the PR.
 - Privileged cloud/provider operations go through approved project wrappers and
   environment configuration, never hard-coded credentials or raw privileged calls
@@ -75,27 +75,27 @@ Use `type(scope): subject`, with issue scope when applicable, e.g.
 
 | Need | Read |
 | --- | --- |
-| Full issue lifecycle, sensors, review and escalation | [.copilot/instructions/harness.instructions.md](.copilot/instructions/harness.instructions.md) |
+| Full issue lifecycle, sensors, review and escalation | [.github/instructions/harness.instructions.md](.github/instructions/harness.instructions.md) |
 | Central human workflow and recovery | [docs/HARNESS.md](docs/HARNESS.md#lifecycle) |
 | Adoption and prerequisites | [docs/getting-started.md](docs/getting-started.md) |
 | Host discovery and prompt invocation | [docs/github-copilot.md](docs/github-copilot.md) |
 | Issue state | `.copilot-tracking/issues/issue-NN/feature_list.json`, `progress.md`, optional `plan.md` |
 | Language profiles and generation | [profiles/README.md](profiles/README.md), [docs/multi-language-profiles.md](docs/multi-language-profiles.md), `scripts/scaffold-language.sh` |
-| Applicable code conventions | `.copilot/instructions/<language>.instructions.md`; [Bash](.copilot/instructions/bash.instructions.md), [TDD](.copilot/instructions/tdd.instructions.md) |
+| Applicable code conventions | `.github/instructions/<language>.instructions.md`; [Bash](.github/instructions/bash.instructions.md), [TDD](.github/instructions/tdd.instructions.md) |
 | Frozen lifecycle contract | [docs/harness-contract.yml](docs/harness-contract.yml), `tests/scripts/lifecycle/test_harness_contract.sh` |
 | Traces and retired capture history | [docs/observability-and-trace-schema.md](docs/observability-and-trace-schema.md) |
 | Maintainer evaluation tooling | [docs/eval-tooling.md](docs/eval-tooling.md) |
 
 ## Skills and independent review
 
-Read the relevant `.copilot/skills/<name>/SKILL.md` or
-`.copilot/agents/<name>.agent.md` before use.
+Read the relevant `.github/skills/<name>/SKILL.md` or
+`.github/agents/<name>.agent.md` before use.
 
 | Asset | When |
 | --- | --- |
 | `code-review-subagent` and `code-review` | At issue completion, over the whole branch diff; repair review is scoped to fixes |
 | `public-exposure-audit` | Blocking exposure check in the independent review/pre-PR gate |
-| `security-audit` | Risk-triggered under [Review acceptance policy](.copilot/instructions/harness.instructions.md#review-acceptance-policy), including approval controls and CI/workflows |
+| `security-audit` | Risk-triggered under [Review acceptance policy](.github/instructions/harness.instructions.md#review-acceptance-policy), including approval controls and CI/workflows |
 | `create-pr` | PR authoring through `scripts/create-pr.sh` |
 | `find-brute-force`, `find-duplicates`, `find-over-design`, `dead-code-detection`, `sync-docs` | Owner-requested maintenance, not automatic per-PR protocols |
 

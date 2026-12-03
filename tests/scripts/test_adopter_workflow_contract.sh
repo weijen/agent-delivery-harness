@@ -24,7 +24,7 @@ done
 
 TARGET="${TMP_DIR}/adopter"
 mkdir -p "${TARGET}/scripts/validation" "${TARGET}/tests/scripts/validation" \
-	"${TARGET}/tests/evals/bin" "${TARGET}/.copilot/skills/fixture" "${TARGET}/scripts/lib"
+	"${TARGET}/tests/evals/bin" "${TARGET}/.github/skills/fixture" "${TARGET}/scripts/lib"
 for script in validation/affected-sensors.sh validation/check-shell.sh validation/validate.sh lib/test-budget-lib.sh; do
 	cp "${ROOT}/scripts/${script}" "${TARGET}/scripts/${script}"
 done
@@ -32,7 +32,7 @@ printf '#!/usr/bin/env bash\nprintf "success\\n" >>recorded\n' \
 	>"${TARGET}/tests/scripts/validation/test_recording.sh"
 cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${TARGET}/tests/evals/bin/"
 printf '%s\n' '---' 'name: fixture' 'description: Safe validation fixture.' '---' \
-	>"${TARGET}/.copilot/skills/fixture/SKILL.md"
+	>"${TARGET}/.github/skills/fixture/SKILL.md"
 
 run_step() {
 	(cd "$TARGET" && bash "${TMP_DIR}/$1.sh") >"${TMP_DIR}/step.out" 2>&1
@@ -75,7 +75,7 @@ if run_step shell_lint; then
 	fail "shellcheck finding did not block the workflow"
 fi
 grep -Fq 'SC2086' "${TMP_DIR}/step.out" || fail "expected shellcheck finding was not reported"
-printf '%s\n' '---' 'name: fixture' '---' >"${TARGET}/.copilot/skills/fixture/SKILL.md"
+printf '%s\n' '---' 'name: fixture' '---' >"${TARGET}/.github/skills/fixture/SKILL.md"
 if run_step frontmatter; then
 	fail "invalid customization metadata did not block the workflow"
 fi

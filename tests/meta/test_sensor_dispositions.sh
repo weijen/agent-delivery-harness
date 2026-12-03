@@ -190,7 +190,7 @@ printf '#!/usr/bin/env bash\n' >"$HISTORY/scripts/install-harness.sh"
 printf '/.copilot-tracking/\n' >"$HISTORY/.gitignore"
 managed=(
 	profiles/retired.profile.sh scripts/retired.sh tests/fixtures/retired.txt
-	.copilot/instructions/retired.md .github/workflows/harness-smoke.yml
+	.github/instructions/retired.md .github/workflows/harness-smoke.yml
 	docs/HARNESS.md optional/runtime-adapters/retired.sh VERSION
 )
 for path in "${managed[@]}"; do

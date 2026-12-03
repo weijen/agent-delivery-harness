@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # harness-sensor-trigger: maintenance
-# harness-sensor-depends: scripts/maintenance/audit-sweep.sh .copilot/prompts/audit-sweep.prompt.md .copilot/skills/* docs/harness-contract.yml scripts/install-harness.assets scripts/install-harness.dev.assets tests/harness-dev-sensors.txt
+# harness-sensor-depends: scripts/maintenance/audit-sweep.sh .github/prompts/audit-sweep.prompt.md .github/skills/* docs/harness-contract.yml scripts/install-harness.assets scripts/install-harness.dev.assets tests/harness-dev-sensors.txt
 # test_audit_sweep.sh — regression sensor for the local audit-sweep driver
 # (issue #258): scripts/maintenance/audit-sweep.sh runs the six audit skills, one fresh
 # headless `copilot -p` session each, report-only, and consolidates the
-# per-skill reports into one index.md roll-up. .copilot/prompts/audit-sweep.prompt.md
+# per-skill reports into one index.md roll-up. .github/prompts/audit-sweep.prompt.md
 # is the one-shot entry.
 #
 # The sensor NEVER invokes the real Copilot CLI: dry-run and consolidation stay
@@ -12,7 +12,7 @@
 #
 # Legs:
 #   A (audit-sweep-script)        dry-run lists exactly the six audit skills,
-#                                 derived from .copilot/skills/ minus the three
+#                                 derived from .github/skills/ minus the three
 #                                 non-audit skills; every command denies write;
 #                                 subset args filter; unknown skill fails loudly;
 #                                 script is shellcheck-clean.
@@ -27,8 +27,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT="${ROOT}/scripts/maintenance/audit-sweep.sh"
-PROMPT="${ROOT}/.copilot/prompts/audit-sweep.prompt.md"
-SKILLS_DIR="${ROOT}/.copilot/skills"
+PROMPT="${ROOT}/.github/prompts/audit-sweep.prompt.md"
+SKILLS_DIR="${ROOT}/.github/skills"
 
 fails=0
 fail() { printf 'FAIL: %s\n' "$*" >&2; fails=$((fails + 1)); }
@@ -183,7 +183,7 @@ if [ -f "${PROMPT}" ]; then
     || fail "C: prompt does not reference ./scripts/maintenance/audit-sweep.sh"
   grep -q 'index.md' "${PROMPT}" || fail "C: prompt does not reference index.md"
 else
-  fail "C: .copilot/prompts/audit-sweep.prompt.md not found"
+  fail "C: .github/prompts/audit-sweep.prompt.md not found"
 fi
 
 # Canonical maintenance identities remain source-only and uniquely discovered.

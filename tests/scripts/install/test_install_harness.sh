@@ -31,13 +31,13 @@ REQUIRED_FILES=(
 	tests/harness-dev-sensors.txt
 	docs/harness-contract.yml
 	tests/scripts/test_copilot_log_review_recipes.sh
-	.copilot/skills/copilot-log-review/SKILL.md
+	.github/skills/copilot-log-review/SKILL.md
 	tests/fixtures/copilot-log-review/sample-transcript.jsonl
 	tests/fixtures/copilot-log-review/cli-events-1.0.72-1.jsonl
 	tests/fixtures/copilot-log-review/cli-record-contract.json
 )
 for rel in VERSION tests/scripts/test_copilot_log_review_recipes.sh \
-	.copilot/skills/copilot-log-review/SKILL.md \
+	.github/skills/copilot-log-review/SKILL.md \
 	tests/fixtures/copilot-log-review/sample-transcript.jsonl \
 	tests/fixtures/copilot-log-review/cli-events-1.0.72-1.jsonl \
 	tests/fixtures/copilot-log-review/cli-record-contract.json; do

@@ -82,7 +82,7 @@ Historical schema values do not authorize new writes or add completion gates.
   This preserves original verdicts rather than emitting synthetic refreshed
   passes. The approval gate requires a complete current repair event and matching
   original verdict identities; the reviewer judges shared-change impact.
-  See [Scoped repair currency](../.copilot/instructions/harness.instructions.md#scoped-repair-currency).
+  See [Scoped repair currency](../.github/instructions/harness.instructions.md#scoped-repair-currency).
   The current lifecycle authority is [HARNESS.md](HARNESS.md), not an
   ordered triple of historical handbacks.
 
@@ -179,7 +179,7 @@ Under multi-issue concurrency these capture paths went systemically dark and
 yielded no token, while native Copilot records are richer; runtime
 reconstruction is therefore retired in favour of native-record analysis. The
 replacement analysis path is the
-[copilot-log-review](../.copilot/skills/copilot-log-review/SKILL.md) skill,
+[copilot-log-review](../.github/skills/copilot-log-review/SKILL.md) skill,
 and the deprecated capture path is marked in the adapter doc,
 [runtime-adapters/github-copilot.md](github-copilot.md).
 
@@ -377,7 +377,7 @@ to render the Action Log. Never hand-author a second event record.
 
 Research source notes record actual HTTP(S) URLs and summaries, never fetched
 content or invented provenance. Current same-class escalation and research
-rules live in [harness.instructions.md](../.copilot/instructions/harness.instructions.md).
+rules live in [harness.instructions.md](../.github/instructions/harness.instructions.md).
 Historical generator research fields remain interpretable without restoring
 the retired generator handback protocol.
 

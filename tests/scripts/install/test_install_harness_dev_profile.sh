@@ -51,7 +51,7 @@ git -C "$TARGET" init -q -b main
 git -C "$TARGET" config user.name "Harness Test"
 git -C "$TARGET" config user.email "harness-test@example.invalid"
 git -C "$TARGET" config commit.gpgsign false
-git -C "$TARGET" add scripts profiles tests docs schemas VERSION .copilot .github
+git -C "$TARGET" add scripts profiles tests docs schemas VERSION .github
 git -C "$TARGET" commit -qm 'install portable developer fixture'
 export INSTALLED_EVAL_CALLS="${TMP_DIR}/eval-calls"
 : >"$INSTALLED_EVAL_CALLS"

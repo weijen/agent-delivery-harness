@@ -21,7 +21,7 @@ seed_repo() {
 	mkdir -p "$d"
 	cp -R "${ROOT}/scripts" "$d/scripts"
 	cp -R "${ROOT}/profiles" "$d/profiles"
-	cp -R "${ROOT}/.copilot" "$d/.copilot"
+	cp -R "${ROOT}/.github" "$d/.github"
 	( cd "$d" && git init -q -b main && git add -A && git -c user.email=t@t -c user.name=t commit -qm seed )
 }
 
@@ -48,7 +48,7 @@ done
 b="${TMP_DIR}/b"; seed_repo "$b"
 ( cd "$TMP_DIR" && "$b/scripts/install/scaffold-language.sh" node --write >"$OUT" 2>&1 ) || { cat "$OUT"; echo "case-b: --write failed"; exit 1; }
 desc="$b/profiles/node.profile.sh"
-inst="$b/.copilot/instructions/node.instructions.md"
+inst="$b/.github/instructions/node.instructions.md"
 [ -f "$desc" ] || { echo "case-b: descriptor not created"; exit 1; }
 [ -f "$inst" ] || { echo "case-b: instruction file not created"; exit 1; }
 bash -n "$desc" || { echo "case-b: descriptor bash -n failed"; exit 1; }

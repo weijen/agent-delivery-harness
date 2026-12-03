@@ -213,6 +213,25 @@ add_span durable-valid conductor deviation pass regression class-fix "" \
   '{"harness.durable_rule_path":"AGENTS.md","harness.durable_rule_summary":"Keep one durable class rule."}'
 expect_clean durable-valid
 
+for directory in .github .copilot; do
+  name="durable-${directory#.}"
+  make_case "$name"
+  mkdir -p "${TMP_DIR}/${name}/${directory}/instructions"
+  printf '# Fixture rule\n' >"${TMP_DIR}/${name}/${directory}/instructions/test.instructions.md"
+  extras="$(jq -cn --arg path "${directory}/instructions/test.instructions.md" \
+    '{"harness.durable_rule_path":$path,"harness.durable_rule_summary":"Fixture rule."}')"
+  add_span "$name" conductor deviation pass regression class-fix "" "$extras"
+  expect_clean "$name"
+done
+
+make_case durable-native-symlink
+mkdir -p "${TMP_DIR}/durable-native-symlink/.github"
+ln -s "${TMP_DIR}/durable-github/.github/instructions" \
+  "${TMP_DIR}/durable-native-symlink/.github/instructions"
+add_span durable-native-symlink conductor deviation pass regression class-fix "" \
+  '{"harness.durable_rule_path":".github/instructions/test.instructions.md","harness.durable_rule_summary":"Fixture rule."}'
+expect_violation durable-native-symlink "generator_durable_rule_invalid line 1"
+
 make_case durable-invalid
 add_span durable-invalid conductor deviation fail regression point-fix
 add_span durable-invalid conductor deviation blocked regression class-fix

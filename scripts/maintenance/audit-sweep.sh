@@ -17,7 +17,7 @@
 #   ./scripts/maintenance/audit-sweep.sh --dry-run             # print the per-skill commands
 #   ./scripts/maintenance/audit-sweep.sh --consolidate <dir>   # rebuild index.md from <dir>/*.md
 #
-# The audit skill set is DERIVED from .copilot/skills/ (every skill dir minus the
+# The audit skill set is DERIVED from .github/skills/ (every skill dir minus the
 # three non-audit skills below), so adding an audit skill needs no edit here.
 #
 # Exit codes: 0 all selected skills succeeded · 1 one or more skills failed
@@ -26,14 +26,14 @@
 
 set -euo pipefail
 
-# Non-audit skills that live under .copilot/skills/ but are not part of the sweep.
+# Non-audit skills that live under .github/skills/ but are not part of the sweep.
 # copilot-log-review reads local session transcripts absent in scheduled CI; on-demand / L4 use.
 NON_AUDIT=("code-review" "create-pr" "public-exposure-audit" "copilot-log-review")
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-SKILLS_DIR="${ROOT}/.copilot/skills"
-CONVENTIONS=".copilot/skills/_audit-conventions.md"
+SKILLS_DIR="${ROOT}/.github/skills"
+CONVENTIONS=".github/skills/_audit-conventions.md"
 LOG_ROOT="${AUDIT_LOG_ROOT:-${ROOT}/logs/audit}"
 
 red()   { printf '\033[31m%s\033[0m\n' "$*"; }

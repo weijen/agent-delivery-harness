@@ -116,7 +116,7 @@ import sys
 import urllib.parse
 
 root = pathlib.Path(sys.argv[1])
-for directory in ("docs", ".copilot", "profiles"):
+for directory in ("docs", ".github", "profiles"):
     for path in (root / directory).rglob("*.md"):
         for target in re.findall(r"\]\(([^)]+)\)", path.read_text()):
             url = target.split()[0]

@@ -1031,7 +1031,7 @@ case "$command" in
       # Docs-only carry (2026-07-22, extends the #310 identity carry): when the
       # approved SHA is an ancestor of HEAD and every commit since touches ONLY
       # documentation (docs/**, *.md at repo root, LICENSE) — never scripts,
-      # tests, .copilot/ doctrine, workflows, or schemas — the approval carries
+      # tests, customization doctrine, workflows, or schemas — the approval carries
       # forward. Reviewing a status paragraph with a fresh model context caught
       # nothing across 11 audited runs and cost a re-review round each time.
       docs_only_carry=0
@@ -1041,12 +1041,9 @@ case "$command" in
           docs_only_carry=1
           while IFS= read -r _f; do
             case "$_f" in
-              docs/*|*.md) [ "${_f#\.copilot/}" != "$_f" ] && { docs_only_carry=0; break; } ;;
-              LICENSE) ;;
+              AGENTS.md|.copilot/*|.github/*) docs_only_carry=0; break ;;
+              docs/*|*.md|LICENSE) ;;
               *) docs_only_carry=0; break ;;
-            esac
-            case "$_f" in
-              AGENTS.md|.copilot/*) docs_only_carry=0; break ;;
             esac
           done <<< "$_delta"
         fi

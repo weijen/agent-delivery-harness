@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # harness-sensor-trigger: maintenance
-# harness-sensor-depends: .copilot/skills/copilot-log-review/* tests/fixtures/copilot-log-review/* docs/observability-and-trace-schema.md schemas/trace-schema.v1.json
+# harness-sensor-depends: .github/skills/copilot-log-review/* tests/fixtures/copilot-log-review/* docs/observability-and-trace-schema.md schemas/trace-schema.v1.json
 # test_copilot_log_review_recipes.sh — regression sensor for issue #306,
 # feature log-review-recipes: the copilot-log-review SKILL.md ships executable
 # jq Quantify recipes, and they compute correct (never negative) tool durations
@@ -41,7 +41,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The #434 "retired audit entrypoint" tombstone checks were removed when
 # audit-sweep was deliberately restored for owner-driven manual audits
 # (57b7a96): the sweep and its prompt are sanctioned assets again.
-SKILL="${ROOT}/.copilot/skills/copilot-log-review/SKILL.md"
+SKILL="${ROOT}/.github/skills/copilot-log-review/SKILL.md"
 FIX="${ROOT}/tests/fixtures/copilot-log-review/sample-transcript.jsonl"
 
 fails=0
@@ -172,7 +172,7 @@ printf 'copilot-log-review Quantify recipes: durations non-negative (sum 30s, or
 (
 cd "$ROOT"
 
-SKILL="${ROOT}/.copilot/skills/copilot-log-review/SKILL.md"
+SKILL="${ROOT}/.github/skills/copilot-log-review/SKILL.md"
 
 fails=0
 fail() {
@@ -266,7 +266,7 @@ printf 'PASS: copilot-log-review SKILL.md ships Locate/Qualify/Report stages, re
 (
 cd "$ROOT"
 
-SKILL="${ROOT}/.copilot/skills/copilot-log-review/SKILL.md"
+SKILL="${ROOT}/.github/skills/copilot-log-review/SKILL.md"
 FIXTURE="${ROOT}/tests/fixtures/copilot-log-review/cli-events-1.0.72-1.jsonl"
 
 fails=0
@@ -521,7 +521,7 @@ fi
 cd "$ROOT"
 
 MANIFEST="${MANIFEST:-${ROOT}/tests/fixtures/copilot-log-review/cli-record-contract.json}"
-SKILL_PATH="${SKILL_PATH:-${ROOT}/.copilot/skills/copilot-log-review/SKILL.md}"
+SKILL_PATH="${SKILL_PATH:-${ROOT}/.github/skills/copilot-log-review/SKILL.md}"
 FIXTURE_ROOT="${FIXTURE_ROOT:-${ROOT}}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT

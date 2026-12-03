@@ -20,9 +20,9 @@ BASELINE = "7009f8048b938a4b14f72fdc3c045a62a15844a8"
 MODEL = "gpt-6-astra"
 GUIDES = [
     "AGENTS.md",
-    ".copilot/instructions/harness.instructions.md",
-    ".copilot/instructions/workflow-tiers.instructions.md",
-    ".copilot/agents/code-review-subagent.agent.md",
+    ".github/instructions/harness.instructions.md",
+    ".github/instructions/workflow-tiers.instructions.md",
+    ".github/agents/code-review-subagent.agent.md",
     "docs/product-quality-rubric.md",
 ]
 
@@ -56,7 +56,16 @@ def files_for(case: str) -> dict[str, str]:
 
 
 def guidance(ref: str, planning: bool) -> str:
+    paths = set(
+        subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", ref], cwd=ROOT, text=True
+        ).splitlines()
+    )
+
     def show(name: str) -> str:
+        legacy = name.replace(".github/", ".copilot/", 1)
+        if name not in paths and legacy in paths:
+            name = legacy
         return subprocess.check_output(
             ["git", "show", f"{ref}:{name}"], cwd=ROOT, text=True
         )

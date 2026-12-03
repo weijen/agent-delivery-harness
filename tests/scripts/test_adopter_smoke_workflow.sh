@@ -41,7 +41,7 @@ git -C "$TARGET" config user.name "Harness Test"
 git -C "$TARGET" config user.email "harness-test@example.invalid"
 git -C "$TARGET" config commit.gpgsign false
 printf '/.copilot-tracking/\n' >>"${TARGET}/.git/info/exclude"
-git -C "$TARGET" add scripts profiles tests docs schemas VERSION .copilot .github .harness-lock
+git -C "$TARGET" add scripts profiles tests docs schemas VERSION .github .harness-lock
 git -C "$TARGET" commit -qm 'install adopter harness'
 cmp -s "$WORKFLOW" "${TARGET}/.github/workflows/harness-smoke.yml" \
 	|| fail "installer selected a different smoke workflow"

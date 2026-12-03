@@ -5,16 +5,29 @@
 The shared entry point is
 [.github/copilot-instructions.md](../.github/copilot-instructions.md), a standard
 repository instruction source for Copilot CLI and VS Code. It routes issue
-delivery to the canonical lifecycle under `.copilot/instructions/`; the detailed
+delivery to the canonical lifecycle under `.github/instructions/`; the detailed
 lifecycle and workflow guide are deliberately not blanket `applyTo: '**'` rules.
 Questions and read-only reviews do not enter the delivery pipeline.
 
-The `.copilot/` directory is the harness asset location, not a guarantee of
-automatic discovery in every host. CLI also reads root `AGENTS.md`; adopters
-retain their own map rather than receiving this source repository's map.
+Harness customizations use Copilot's native repository locations:
+
+| Asset | Location |
+| --- | --- |
+| Repository instructions | `.github/copilot-instructions.md` |
+| Path-specific instructions | `.github/instructions/*.instructions.md` |
+| Custom agents | `.github/agents/*.agent.md` |
+| Skills | `.github/skills/<name>/SKILL.md` |
+| Task prompts | `.github/prompts/*.prompt.md` |
+
+No editor-specific location settings or duplicate customization copies are
+required. Personal `~/.copilot/` configuration and runtime records are separate
+from these project assets. CLI also reads root `AGENTS.md`; adopters retain
+their own map rather than receiving this source repository's map.
 Use `copilot instruction list --json` from the checkout to inspect what that CLI
 process discovers (host-projected instructions are excluded). Follow the entry
 point's links to load the relevant details; they are not all automatically loaded.
+In VS Code, use **Chat: Open Customizations** to inspect discovered instructions,
+agents, skills, and prompts. Discovery does not prove that a model followed them.
 
 Both installer profiles ship the entry point, lifecycle, workflow guide and
 session prompt. Normal installer reconciliation preserves differing adopter
@@ -30,13 +43,12 @@ invocation and runtime records, not another lifecycle.
 
 | Host | Invocation |
 | --- | --- |
-| VS Code **Local** session | Open `.copilot/prompts/session-ritual.prompt.md` and use the editor play button. Supply the issue input. The source checkout also has `audit-sweep.prompt.md`. |
-| Copilot CLI | Explicitly request the file and supply its input, e.g. `copilot -p 'Follow .copilot/prompts/session-ritual.prompt.md for issue 568; use 568 for the issue input.'` |
+| VS Code | Invoke `/session-ritual` from the native prompt directory, or open `.github/prompts/session-ritual.prompt.md` and use the editor play button. Supply the issue input. The source checkout also has `audit-sweep.prompt.md`. |
+| Copilot CLI | Explicitly request the file and supply its input, e.g. `copilot -p 'Follow .github/prompts/session-ritual.prompt.md for issue 568; use 568 for the issue input.'` |
 
-Prompt files use the current `agent: agent` frontmatter. VS Code's default
-workspace prompt directory is `.github/prompts`, so do not assume slash-command
-discovery for these `.copilot/prompts` paths. Opening the file avoids changing
-workspace settings or maintaining duplicate prompt copies.
+Prompt files use the current `agent: agent` frontmatter and VS Code's native
+`.github/prompts` directory. Check the Customizations editor for discovery in
+the selected host/session; opening the file is also an explicit invocation path.
 CLI `-p` sends a request to read the file; it does not claim native prompt-file
 slash commands or automatic `${input:...}` substitution. To reuse a workflow as
 a native CLI skill, follow that host's skill documentation separately.
@@ -46,7 +58,7 @@ committing, pushing and updating progress after each, then continues through
 review, repairs, approval, final validation, PR/green CI, merge and verified
 closeout. Feature boundaries and compaction/resumption are not new authorization
 boundaries. Explicit narrower requests or pauses and genuine blocks still apply;
-see [Session scope](../.copilot/instructions/harness.instructions.md#1-session-scope).
+see [Session scope](../.github/instructions/harness.instructions.md#1-session-scope).
 The audit prompt only invokes the source-only driver and reports findings;
 it never authorises remediation.
 
@@ -64,7 +76,7 @@ directly from lifecycle scripts, `scripts/lib/trace-lib.sh`, and
 
 Copilot tool, model, skill, and subagent analysis reads the runtime's native
 records through
-[`copilot-log-review`](../.copilot/skills/copilot-log-review/SKILL.md);
+[`copilot-log-review`](../.github/skills/copilot-log-review/SKILL.md);
 the harness no longer reconstructs those records into trace spans. The
 authoritative boundary and schema are documented in
 [observability-and-trace-schema.md](observability-and-trace-schema.md).

@@ -20,7 +20,7 @@ PROFILE_DETECT="package.json"
 PROFILE_CI_SIGNATURES="eslint|prettier|tsc|vitest|jest|run test|run lint|npm test|pnpm test|yarn test"
 PROFILE_VARIANTS="pnpm npm"
 PROFILE_TOOL_REQUIREMENTS="node"
-PROFILE_INSTRUCTIONS=".copilot/instructions/node.instructions.md"
+PROFILE_INSTRUCTIONS=".github/instructions/node.instructions.md"
 PROFILE_FRAMEWORKS="Next.js Express NestJS"
 
 # --- Helpers -----------------------------------------------------------------
