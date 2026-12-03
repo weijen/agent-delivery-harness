@@ -10,10 +10,10 @@ the user's workflow works.
 
 ## Using this reference
 
-The [fresh-context reviewer](../.copilot/agents/code-review-subagent.agent.md#four-review-verdicts)
+The [fresh-context reviewer](../.github/agents/code-review-subagent.agent.md#four-review-verdicts)
 owns the four verdicts and its edit authority; the lifecycle owns
-[acceptance and dispositions](../.copilot/instructions/harness.instructions.md#review-acceptance-policy)
-and [minimum sufficient verification](../.copilot/instructions/harness.instructions.md#minimum-sufficient-verification).
+[acceptance and dispositions](../.github/instructions/harness.instructions.md#review-acceptance-policy)
+and [minimum sufficient verification](../.github/instructions/harness.instructions.md#minimum-sufficient-verification).
 This page supplies calibration, not another gate checklist or score threshold.
 
 The actual entrypoint produces the requested result through the intended
@@ -39,8 +39,8 @@ or another abstraction? Do not demand a refactor merely to match reviewer taste.
 
 ## Handback Routing
 
-Use the reviewer's [findings and completion](../.copilot/agents/code-review-subagent.agent.md#findings-and-completion)
-and [handback](../.copilot/agents/code-review-subagent.agent.md#modes-and-output).
+Use the reviewer's [findings and completion](../.github/agents/code-review-subagent.agent.md#findings-and-completion)
+and [handback](../.github/agents/code-review-subagent.agent.md#modes-and-output).
 A required failure cannot be compensated by strengths elsewhere; optional
 polish needs neither a waiver ceremony nor a stronger score.
 

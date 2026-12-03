@@ -155,7 +155,7 @@ following. The two journey diagrams were reviewed as editable Mermaid source;
 no Mermaid renderer/parser was installed, so rendering was not executed.
 
 Operational ownership remains with the
-[agent lifecycle](../.copilot/instructions/harness.instructions.md);
+[agent lifecycle](../.github/instructions/harness.instructions.md);
 the [central human guide](HARNESS.md#lifecycle) explains the journey.
 Official [prompting guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6-astra.md)
 informed conflict auditing, explicit topology and calibrated verification.
@@ -189,7 +189,7 @@ agent judgment.
 
 ## Continuous-delivery policy evaluation (#580)
 
-The current [session scope](../.copilot/instructions/harness.instructions.md#1-session-scope)
+The current [session scope](../.github/instructions/harness.instructions.md#1-session-scope)
 supersedes the historical feature-boundary stop above. The bounded semantic
 walkthroughs below assess the control files, session prompt and guide together.
 They are manual reasoning over the policy, not executed model trials or a

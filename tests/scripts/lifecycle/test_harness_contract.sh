@@ -55,7 +55,7 @@ fi
 [ -x "${ROOT}/scripts/render-action-log.sh" ] \
   || fail "live Action Log renderer must remain executable"
 for active_doc in \
-  .copilot/instructions/harness.instructions.md \
+  .github/instructions/harness.instructions.md \
   docs/HARNESS.md \
   docs/observability-and-trace-schema.md; do
   if grep -q 'trace-report\.sh' "${ROOT}/${active_doc}"; then
@@ -386,7 +386,7 @@ end_scenario "no stale IMPLEMENTATION-STATUS references in tracked files"
 # "Teeth-proof evidence" subsection), that every passes:true feature requires
 # Historical feature_start spans remain accepted, but the section must state
 # that they are no longer required for passes:true features.
-DOCTRINE="${ROOT}/.copilot/instructions/harness.instructions.md"
+DOCTRINE="${ROOT}/.github/instructions/harness.instructions.md"
 if [ -f "$DOCTRINE" ]; then
   handback_section="$(awk '
     /^#### Required per-feature handoff sequence/ { f=1 }

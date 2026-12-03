@@ -149,7 +149,7 @@ turn unrelated historical findings into blockers for the current diff.
 
 ## Implementation-Usefulness Grading
 
-Use the grading vocabulary in `.copilot/skills/_audit-conventions.md`: **Fix now**, **Plan first**, and **Defer-accept**.
+Use the grading vocabulary in `.github/skills/_audit-conventions.md`: **Fix now**, **Plan first**, and **Defer-accept**.
 
 - **Fix now** — remove the secret/file, rotate the credential, scrub the soon-to-be-pushed content
   before it lands. Applies to anything not yet pushed.

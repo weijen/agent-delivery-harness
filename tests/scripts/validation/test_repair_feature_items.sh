@@ -212,11 +212,11 @@ grep -q 'repair_items_missing' "${TMP_DIR}/out" \
 emit "pre-era and single-finding traces silent"
 
 # --- S8 doctrine carries the routing contract ---------------------------------
-grep -q 'type: "repair"' "${ROOT}/.copilot/instructions/harness.instructions.md" \
+grep -q 'type: "repair"' "${ROOT}/.github/instructions/harness.instructions.md" \
   || fail "S8: harness.instructions.md lacks the repair-item routing doctrine"
-grep -q 'repair_items_missing' "${ROOT}/.copilot/instructions/harness.instructions.md" \
+grep -q 'repair_items_missing' "${ROOT}/.github/instructions/harness.instructions.md" \
   || fail "S8: harness.instructions.md must name the audit warning"
-grep -q 'type: "repair"' "${ROOT}/.copilot/agents/code-review-subagent.agent.md" \
+grep -q 'type: "repair"' "${ROOT}/.github/agents/code-review-subagent.agent.md" \
   || fail "S8: code-review-subagent.agent.md lacks the payload-to-item mapping"
 emit "doctrine carries the routing contract"
 

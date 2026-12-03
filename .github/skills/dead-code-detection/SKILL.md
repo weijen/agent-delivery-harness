@@ -16,7 +16,7 @@ Find code that is dead in more than one sense:
 - Dynamically dead code: code not executed by representative tests, evals, traces, telemetry, or branch coverage, especially when static references exist only through wrappers, registries, mocks, tests, migrations, or obsolete adapters.
 - Oxbow code: retained legacy compatibility or historical code that may still be intentionally shipped; classify separately instead of deleting by default.
 
-> Apply the shared audit conventions in `.copilot/skills/_audit-conventions.md` (exclusions, "search broadly / judge narrowly", implementation-usefulness priority decisions using the Fix now / Plan first / Defer-accept grading vocabulary, and the report shape) before auditing. This priority grading is separate from severity, and the priority decision does not override severity.
+> Apply the shared audit conventions in `.github/skills/_audit-conventions.md` (exclusions, "search broadly / judge narrowly", implementation-usefulness priority decisions using the Fix now / Plan first / Defer-accept grading vocabulary, and the report shape) before auditing. This priority grading is separate from severity, and the priority decision does not override severity.
 
 ## Core Principle
 

@@ -277,7 +277,7 @@ for index in "${!consumers[@]}"; do
   [ "$invocation_count" -eq 1 ] ||
     fail "${consumer} must invoke ${shared_invocation} exactly once"
 
-  if grep -Fq 'files=(.copilot/agents/*.agent.md .copilot/skills/*/SKILL.md)' "$consumer"; then
+  if grep -Fq 'files=(.github/agents/*.agent.md .github/skills/*/SKILL.md)' "$consumer"; then
     fail "${consumer} still contains the obsolete customization discovery parser"
   fi
 

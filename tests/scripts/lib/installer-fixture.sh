@@ -27,8 +27,8 @@ installer_assert_fresh_layout() {
 	done
 	local entry="${target}/.github/copilot-instructions.md" guide
 	[ -f "$entry" ] || fail "fresh ${profile} lacks the host-discoverable instruction entry point"
-	for guide in .copilot/instructions/harness.instructions.md \
-		.copilot/instructions/workflow-tiers.instructions.md docs/github-copilot.md; do
+	for guide in .github/instructions/harness.instructions.md \
+		.github/instructions/workflow-tiers.instructions.md docs/github-copilot.md; do
 		grep -Fq "](../${guide})" "$entry" && [ -f "${target}/${guide}" ] \
 			|| fail "fresh ${profile} cannot route to ${guide}"
 	done
@@ -69,7 +69,7 @@ installer_assert_fresh_layout() {
 	fi
 	grep -Fq 'reconcile-lib.sh' "$output" || fail "fresh ${profile} missing-dependency diagnostic lost"
 	mv "${target}/reconcile.saved" "${target}/scripts/lib/reconcile-lib.sh"
-	rm "${target}/profiles/go.profile.sh" "${target}/.copilot/instructions/go.instructions.md" "$output"
+	rm "${target}/profiles/go.profile.sh" "${target}/.github/instructions/go.instructions.md" "$output"
 }
 
 installer_fixture_source() {

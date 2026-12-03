@@ -12,7 +12,7 @@ Find implementation shortcuts that may work locally or temporarily but create re
 
 This skill is an audit workflow. It gathers evidence, filters false positives, classifies findings by impact, and recommends concrete next actions. Do not treat keyword hits as findings until the surrounding code has been reviewed.
 
-> Apply the shared audit conventions in `.copilot/skills/_audit-conventions.md` (exclusions, "search broadly / judge narrowly", implementation-usefulness priority decisions using the Fix now / Plan first / Defer-accept grading vocabulary, and the report shape) before auditing. This priority grading is separate from severity, and the priority decision does not override severity.
+> Apply the shared audit conventions in `.github/skills/_audit-conventions.md` (exclusions, "search broadly / judge narrowly", implementation-usefulness priority decisions using the Fix now / Plan first / Defer-accept grading vocabulary, and the report shape) before auditing. This priority grading is separate from severity, and the priority decision does not override severity.
 
 ## When to Use
 

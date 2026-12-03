@@ -122,7 +122,7 @@ additionally enable a branch-protection required check on `main`.
 ## Project Layout
 
 ```text
-.copilot/            # Copilot instructions, prompts, agents, and skills
+.github/             # Copilot instructions, prompts, agents, skills, and workflows
 .github/workflows/   # thin harness-health smoke workflow
 docs/                # harness lifecycle and project-specific docs
 profiles/            # declarative language profile descriptors (+ contract)
@@ -145,4 +145,4 @@ entrypoint copies. Product repositories that adopt this harness can add their ow
   `.copilot-tracking/issues/issue-NN/` records progress, not a repo-wide docs journal.
 - **Agents working on issues** — read [AGENTS.md](AGENTS.md) and follow the
   harness lifecycle in [docs/HARNESS.md](docs/HARNESS.md) and
-  [.copilot/instructions/harness.instructions.md](.copilot/instructions/harness.instructions.md).
+  [.github/instructions/harness.instructions.md](.github/instructions/harness.instructions.md).

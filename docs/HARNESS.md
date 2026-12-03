@@ -5,7 +5,7 @@ project contract in GitHub Issues, the implementation isolated in per-issue work
 agent steering loop grounded in local sensors.
 
 This is the central human workflow guide. The
-[agent lifecycle](../.copilot/instructions/harness.instructions.md) owns operational
+[agent lifecycle](../.github/instructions/harness.instructions.md) owns operational
 requirements; scripts and the [frozen contract](harness-contract.yml) enforce
 mechanically checkable rules. Generic workflow defaults do not replace them.
 For adoption and prerequisites, use [getting started](getting-started.md);
@@ -30,7 +30,7 @@ it. Pending CI calls for waiting, while recoverable failures call for diagnosis
 and repair within existing escalation limits, not indefinite retries or automatic
 handback. One issue's authority never extends to unrelated issues or scope expansion.
 Read-only questions/reviews need no issue pipeline.
-See [Session scope](../.copilot/instructions/harness.instructions.md#1-session-scope).
+See [Session scope](../.github/instructions/harness.instructions.md#1-session-scope).
 
 ```mermaid
 flowchart TD
@@ -106,7 +106,7 @@ authorized scope; a routine milestone is not another approval pause.
 
 | Stage / actor | Input | Action | Evidence or next state |
 | --- | --- | --- | --- |
-| Route / human + agent | Request and authority | Answer read-only work directly. For chat-driven edits, follow [authorization](../.copilot/instructions/harness.instructions.md#authorization). | Approved existing issue or authority to create it; unresolved decisions stop edits. |
+| Route / human + agent | Request and authority | Answer read-only work directly. For chat-driven edits, follow [authorization](../.github/instructions/harness.instructions.md#authorization). | Approved existing issue or authority to create it; unresolved decisions stop edits. |
 | Start / script | Approved issue number | From **main checkout**, `./scripts/start-issue.sh N`; enter printed worktree. Cloud work prefixes startup with `REQUIRE_AZ=1`. | Green preflight, identity, isolated branch/worktree and tracking scaffold. |
 | Resume / agent + script | Existing worktree and tracking | Enter it; `./scripts/init.sh`; read progress, plan, feature list and Git history. | Current environment/state recovered, not assumed from old prose. |
 | Plan/select / agent | `gh issue view N --json body,comments` and project contract | Choose minimum correct path, classify impact, resolve real decisions, derive criteria/sensors; select one unfinished item. | [Breakdown](#the-breakdown-flow-plan--clarify--feature_list) and fixed pre-edit base in local tracking; all-pass entry goes to prepare. |
@@ -136,7 +136,7 @@ New candidate changes need corresponding review, approval and final evidence.
 
 ### Review and recovery
 
-Use the lifecycle's [review acceptance policy](../.copilot/instructions/harness.instructions.md#review-acceptance-policy):
+Use the lifecycle's [review acceptance policy](../.github/instructions/harness.instructions.md#review-acceptance-policy):
 `concise` and `full` change report depth, not the finding pass. Security is
 risk-triggered, including approval controls and CI/workflows. Supported
 BLOCKING/CRITICAL/MAJOR findings need repair; MINOR feedback and unsupported
@@ -218,18 +218,18 @@ and commits them, then gets verdicts for that resulting candidate.
 Final validation failure is not approval: repair with scoped checks, obtain
 relevant repair review and fresh approval, then rerun the applicable final gate.
 Pending CI means wait; red CI means diagnose, not merge. Repeated same-class
-failures require [approach reassessment](../.copilot/instructions/harness.instructions.md#same-class-escalation).
+failures require [approach reassessment](../.github/instructions/harness.instructions.md#same-class-escalation).
 Review reject caps and post-PR round/structural-red caps require a human design
 ruling. A merge failure after green CI freezes further publication rounds;
 do not make speculative commits or silently release the freeze.
-See [publication/merge enforcement](../.copilot/instructions/harness.instructions.md#publication-and-merge-enforcement)
+See [publication/merge enforcement](../.github/instructions/harness.instructions.md#publication-and-merge-enforcement)
 for exact caps, permitted releases and merge provenance.
 
 #### Human-requested replanning at blocked review
 
 This branch starts **only at blocked review/approval**, not at every failed
 test or CI run. The lifecycle's
-[blocked-review recovery rule](../.copilot/instructions/harness.instructions.md#blocked-review-recovery)
+[blocked-review recovery rule](../.github/instructions/harness.instructions.md#blocked-review-recovery)
 owns the decision. Missing verification normally needs verification, not a new
 plan; an incomplete required item cannot be approved.
 
@@ -435,7 +435,7 @@ Use the generator rather than hand-copying assets:
 
 The generator is idempotent and conservative: it refuses unknown profiles, does
 not overwrite project-specific files without `--write`, creates or updates the
-matching `.copilot/instructions/<language>.instructions.md`, reports the gates the
+matching `.github/instructions/<language>.instructions.md`, reports the gates the
 profile adds to `init.sh`, and leaves the issue / worktree / review-gate scripts
 untouched. After adding a profile, add a `tests/scripts/test_<id>_profile.sh`
 regression sensor and extend the multi-surface `tests/scripts/lifecycle/test_init_gates.sh`
@@ -653,7 +653,7 @@ they do not count or attribute its individual assertions.
 The delivering agent derives `feature_list.json` from the issue and chosen approach.
 Planning depth follows behavioral risk; no separate plan file is required for a
 contained low-risk change. Use the
-[workflow classification rubric](../.copilot/instructions/workflow-tiers.instructions.md):
+[workflow classification rubric](../.github/instructions/workflow-tiers.instructions.md):
 clearly read-only work and clearly low-risk corrections route directly;
 other changes need proportionate investigation before determining Tier 2/3.
 Known risks and authorization constraints apply during planning too.
@@ -701,7 +701,7 @@ alternate tier gate or bypass flag.
 
 When authoring the breakdown in step 3, granularity is fixed by one rule (the
 authority is the *What counts as one feature* subsection in
-[.copilot/instructions/harness.instructions.md](../.copilot/instructions/harness.instructions.md)):
+[.github/instructions/harness.instructions.md](../.github/instructions/harness.instructions.md)):
 a feature is one externally observable acceptance criterion mapped to concrete
 executed assertions. Split unrelated concerns, not test files or commands.
 Criteria may share existing sensors. One behavioral test may provide regression
@@ -893,7 +893,7 @@ spans by `scripts/render-action-log.sh` (which log-handback.sh calls after span 
 single source of truth and the Action Log is a human-readable view derived from it. Never hand-author the span or
 the Action Log line separately; always use `scripts/log-handback.sh` so the canonical span and the rendered view
 stay in step. Full conventions (roles, lifecycle steps, deviation recording, token-usage omit-never-fake rule)
-live in [harness.instructions.md §3](../.copilot/instructions/harness.instructions.md).
+live in [harness.instructions.md §3](../.github/instructions/harness.instructions.md).
 
 The harness emits lifecycle and handback spans itself. Deep GitHub Copilot
 tool/model/skill analysis reads native records through the path documented in
@@ -920,9 +920,9 @@ This focused check applies to feature and repair pushes; it is not a full
 independent review per feature. Independent whole-diff exposure review still
 precedes PR publication, and new repair content/PR text needs protection before
 its own publication. See
-[Publication exposure protection](../.copilot/instructions/harness.instructions.md#publication-exposure-protection).
+[Publication exposure protection](../.github/instructions/harness.instructions.md#publication-exposure-protection).
 
-The lifecycle's [Review acceptance policy](../.copilot/instructions/harness.instructions.md#review-acceptance-policy)
+The lifecycle's [Review acceptance policy](../.github/instructions/harness.instructions.md#review-acceptance-policy)
 owns dispositions. Supported BLOCKING/CRITICAL/MAJOR findings require remediation;
 MINOR observations and unresolved suspicions are advisory, not automatic repair
 items or closeout blockers. Evidence can be an executed reproduction or decisive
@@ -950,7 +950,7 @@ that original verdict and bind the exact current candidate, with all scoped
 repair verdicts passing in the same event. Changed or affected features require
 repair review; an unchanged file alone is not evidence of independence.
 Missing, invalid or stale assessments still block approval. See
-[Scoped repair currency](../.copilot/instructions/harness.instructions.md#scoped-repair-currency)
+[Scoped repair currency](../.github/instructions/harness.instructions.md#scoped-repair-currency)
 for the handoff format and compatibility rules.
 
 If the reviewer adds tests, the delivering agent incorporates and validates them,
@@ -1010,7 +1010,7 @@ repair requests or a reason to rewrite old spans. Separate verdict, currency,
 reject-cap and publication-evidence gates keep their existing enforcement.
 Unavailable instrumentation is `trace evidence unavailable`, never an inferred
 pass. The detailed handback fields live in
-[Agent-span conventions](../.copilot/instructions/harness.instructions.md#agent-span-conventions).
+[Agent-span conventions](../.github/instructions/harness.instructions.md#agent-span-conventions).
 
 The log-completeness gate (`review-gate.sh log-completeness`) scans the per-issue Action Log `progress.md` for known
 placeholder signatures that should be filled before closeout: `Recorded on completion below`, `TBD`, and

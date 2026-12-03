@@ -15,7 +15,7 @@ PROFILE_ID="python"
 PROFILE_DETECT="pyproject.toml"
 PROFILE_VARIANTS=""                                   # single package manager (uv); no variants
 PROFILE_TOOL_REQUIREMENTS="uv"
-PROFILE_INSTRUCTIONS=".copilot/instructions/python.instructions.md"
+PROFILE_INSTRUCTIONS=".github/instructions/python.instructions.md"
 PROFILE_FRAMEWORKS="FastAPI Django Flask"
 PROFILE_SURFACE_LABEL="Python surface detected (source or product configuration)"
 # Grep signatures (extended regex) that prove a project-CI workflow runs this

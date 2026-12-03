@@ -44,6 +44,49 @@ test_execution_budget:
 # Canonical layout migration identities. Old paths retire unless an explicit
 # public_entrypoint retains a thin exec wrapper; libraries are sourced directly.
 layout_moves:
+  - from: .copilot/instructions/bash.instructions.md
+    to: .github/instructions/bash.instructions.md
+  - from: .copilot/instructions/harness.instructions.md
+    to: .github/instructions/harness.instructions.md
+  - from: .copilot/instructions/python.instructions.md
+    to: .github/instructions/python.instructions.md
+  - from: .copilot/instructions/tdd.instructions.md
+    to: .github/instructions/tdd.instructions.md
+  - from: .copilot/instructions/terraform-azure.instructions.md
+    to: .github/instructions/terraform-azure.instructions.md
+  - from: .copilot/instructions/workflow-tiers.instructions.md
+    to: .github/instructions/workflow-tiers.instructions.md
+  - from: .copilot/agents/code-review-subagent.agent.md
+    to: .github/agents/code-review-subagent.agent.md
+  - from: .copilot/prompts/session-ritual.prompt.md
+    to: .github/prompts/session-ritual.prompt.md
+  - from: .copilot/prompts/audit-sweep.prompt.md
+    to: .github/prompts/audit-sweep.prompt.md
+    audience: source-only
+  - from: .copilot/skills/_audit-conventions.md
+    to: .github/skills/_audit-conventions.md
+  - from: .copilot/skills/_review-known-false-positives.md
+    to: .github/skills/_review-known-false-positives.md
+  - from: .copilot/skills/code-review/SKILL.md
+    to: .github/skills/code-review/SKILL.md
+  - from: .copilot/skills/copilot-log-review/SKILL.md
+    to: .github/skills/copilot-log-review/SKILL.md
+  - from: .copilot/skills/create-pr/SKILL.md
+    to: .github/skills/create-pr/SKILL.md
+  - from: .copilot/skills/dead-code-detection/SKILL.md
+    to: .github/skills/dead-code-detection/SKILL.md
+  - from: .copilot/skills/find-brute-force/SKILL.md
+    to: .github/skills/find-brute-force/SKILL.md
+  - from: .copilot/skills/find-duplicates/SKILL.md
+    to: .github/skills/find-duplicates/SKILL.md
+  - from: .copilot/skills/find-over-design/SKILL.md
+    to: .github/skills/find-over-design/SKILL.md
+  - from: .copilot/skills/public-exposure-audit/SKILL.md
+    to: .github/skills/public-exposure-audit/SKILL.md
+  - from: .copilot/skills/security-audit/SKILL.md
+    to: .github/skills/security-audit/SKILL.md
+  - from: .copilot/skills/sync-docs/SKILL.md
+    to: .github/skills/sync-docs/SKILL.md
   - from: scripts/sync-version.sh
     to: scripts/maintenance/sync-version.sh
     audience: source-only

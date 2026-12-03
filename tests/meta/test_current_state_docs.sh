@@ -59,13 +59,13 @@ for doc in product-quality-rubric failure-mode-taxonomy observability-and-trace-
     || fail "adapter directory retains duplicate operating authority: ${doc}"
   require scripts/install/install-harness.sh "docs/${doc}.md"
 done
-for consumer in AGENTS.md .copilot/instructions/harness.instructions.md \
-  .copilot/agents/code-review-subagent.agent.md docs/HARNESS.md \
+for consumer in AGENTS.md .github/instructions/harness.instructions.md \
+  .github/agents/code-review-subagent.agent.md docs/HARNESS.md \
   schemas/trace-schema.v1.json; do
   reject_regex "$consumer" 'docs/(evaluation/(product-quality-rubric|failure-mode-taxonomy|observability-and-trace-schema)|runtime-adapters/github-copilot)\.md'
 done
-require .copilot/agents/code-review-subagent.agent.md 'docs/product-quality-rubric.md'
-require .copilot/instructions/harness.instructions.md 'docs/observability-and-trace-schema.md'
+require .github/agents/code-review-subagent.agent.md 'docs/product-quality-rubric.md'
+require .github/instructions/harness.instructions.md 'docs/observability-and-trace-schema.md'
 require docs/github-copilot.md '](observability-and-trace-schema.md)'
 require docs/observability-and-trace-schema.md '](../schemas/trace-schema.v1.json)'
 require docs/failure-mode-taxonomy.md '](../schemas/trace-schema.v1.json)'

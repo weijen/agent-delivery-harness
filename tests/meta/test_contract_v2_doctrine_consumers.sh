@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-REVIEWER="${ROOT}/.copilot/agents/code-review-subagent.agent.md"
+REVIEWER="${ROOT}/.github/agents/code-review-subagent.agent.md"
 fail() { printf 'doctrine-consumers: %s\n' "$*" >&2; exit 1; }
 
 trace_section="$(sed -n '/^## Trace \/ Process Evidence$/,/^## What You Do NOT Check$/p' "$REVIEWER")"

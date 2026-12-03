@@ -39,7 +39,7 @@ Use references for the decision at hand:
 
 - Apply [the product-quality rubric](../../docs/product-quality-rubric.md) to
   affected behavior. Read matching language instructions from the `AGENTS.md`
-  language-file table and `.copilot/instructions/tdd.instructions.md` when
+  language-file table and `.github/instructions/tdd.instructions.md` when
   reviewing or editing those assets. Non-behavioral prose needs semantic review,
   not manufactured tests.
 - For issue lifecycle or evidence questions, use

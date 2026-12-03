@@ -5,7 +5,7 @@
 # templates so adding a language profile no longer requires copy-paste:
 #
 #   - profiles/<id>.profile.sh            (the Bash-sourced profile descriptor)
-#   - .copilot/instructions/<id>.instructions.md  (the matching Copilot guide)
+#   - .github/instructions/<id>.instructions.md  (the matching Copilot guide)
 #
 # The generator is conservative and visible (Delivery Plan step 5 of
 # docs/multi-language-profiles.md § Generator):
@@ -19,7 +19,7 @@
 #     existing asset that differs, printing the diff and asking for --update.
 #   * --update overwrites a differing asset after showing the diff.
 #   * It reports exactly which gates the profile will add to init.sh.
-#   * It only ever writes under profiles/ and .copilot/instructions/. It never
+#   * It only ever writes under profiles/ and .github/instructions/. It never
 #     touches the issue lifecycle, worktree, review-gate, or closeout scripts.
 #
 # The emitted descriptor/instruction files are SKELETONS; the real per-language
@@ -29,7 +29,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PROFILES_DIR="${REPO_ROOT}/profiles"
-INSTRUCTIONS_DIR="${REPO_ROOT}/.copilot/instructions"
+INSTRUCTIONS_DIR="${REPO_ROOT}/.github/instructions"
 
 KNOWN_PROFILES="python go node java ruby"
 
@@ -44,7 +44,7 @@ Usage: scaffold-language.sh <profile> [--write|--update]
   --update    overwrite a differing asset after showing the diff
 
 Generates profiles/<profile>.profile.sh and
-.copilot/instructions/<profile>.instructions.md from skeleton templates.
+.github/instructions/<profile>.instructions.md from skeleton templates.
 USAGE
 }
 
@@ -151,7 +151,7 @@ PROFILE_ID="${id}"
 PROFILE_DETECT="${META_DETECT}"
 PROFILE_VARIANTS=""
 PROFILE_TOOL_REQUIREMENTS="${META_TOOLS}"
-PROFILE_INSTRUCTIONS=".copilot/instructions/${id}.instructions.md"
+PROFILE_INSTRUCTIONS=".github/instructions/${id}.instructions.md"
 PROFILE_FRAMEWORKS="${META_FRAMEWORKS}"
 PROFILE_SURFACE_LABEL="${lang_title} surface detected (${META_DETECT})"
 

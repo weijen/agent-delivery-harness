@@ -65,26 +65,26 @@ docs/github-copilot.md
 schemas/trace-schema.v1.json
 
 # Discoverable instructions, reviewer, operational/audit skills and their helpers.
-.copilot/agents/code-review-subagent.agent.md
-.copilot/instructions/bash.instructions.md
-.copilot/instructions/harness.instructions.md
-.copilot/instructions/python.instructions.md
-.copilot/instructions/tdd.instructions.md
-.copilot/instructions/terraform-azure.instructions.md
-.copilot/instructions/workflow-tiers.instructions.md
-.copilot/prompts/session-ritual.prompt.md
-.copilot/skills/_audit-conventions.md
-.copilot/skills/_review-known-false-positives.md
-.copilot/skills/code-review/SKILL.md
-.copilot/skills/copilot-log-review/SKILL.md
-.copilot/skills/create-pr/SKILL.md
-.copilot/skills/dead-code-detection/SKILL.md
-.copilot/skills/find-brute-force/SKILL.md
-.copilot/skills/find-duplicates/SKILL.md
-.copilot/skills/find-over-design/SKILL.md
-.copilot/skills/public-exposure-audit/SKILL.md
-.copilot/skills/security-audit/SKILL.md
-.copilot/skills/sync-docs/SKILL.md
+.github/agents/code-review-subagent.agent.md
+.github/instructions/bash.instructions.md
+.github/instructions/harness.instructions.md
+.github/instructions/python.instructions.md
+.github/instructions/tdd.instructions.md
+.github/instructions/terraform-azure.instructions.md
+.github/instructions/workflow-tiers.instructions.md
+.github/prompts/session-ritual.prompt.md
+.github/skills/_audit-conventions.md
+.github/skills/_review-known-false-positives.md
+.github/skills/code-review/SKILL.md
+.github/skills/copilot-log-review/SKILL.md
+.github/skills/create-pr/SKILL.md
+.github/skills/dead-code-detection/SKILL.md
+.github/skills/find-brute-force/SKILL.md
+.github/skills/find-duplicates/SKILL.md
+.github/skills/find-over-design/SKILL.md
+.github/skills/public-exposure-audit/SKILL.md
+.github/skills/security-audit/SKILL.md
+.github/skills/sync-docs/SKILL.md
 
 # Core validation and only its actual fixture/helper dependencies.
 scripts/validation/check-shell.sh
@@ -115,6 +115,7 @@ tests/scripts/lifecycle/test_harness_contract.sh
 tests/scripts/test_harness_versioning.sh
 tests/scripts/install/test_install_harness_atomic_write.sh
 tests/scripts/install/test_install_harness_dangling_destination.sh
+tests/scripts/install/test_install_harness_customizations.sh
 tests/scripts/install/test_install_harness_three_way.sh
 tests/scripts/install/test_install_harness.sh
 tests/scripts/test_issue_lib.sh

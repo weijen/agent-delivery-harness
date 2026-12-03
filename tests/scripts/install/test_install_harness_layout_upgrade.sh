@@ -200,10 +200,10 @@ run_upgrade() (
 	entry=scripts/scaffold-language.sh
 		(cd "${target}/unrelated/nested" && "${target}/${entry}" go --write) \
 			>"$layout_log" 2>&1 || fail_layout "${profile} installed scaffolder ${entry}"
-		[ -f "${target}/profiles/go.profile.sh" ] && [ -f "${target}/.copilot/instructions/go.instructions.md" ] \
+		[ -f "${target}/profiles/go.profile.sh" ] && [ -f "${target}/.github/instructions/go.instructions.md" ] \
 			|| fail_layout "${profile} installed scaffolder wrote outside its source"
 		bash -n "${target}/profiles/go.profile.sh" || fail_layout "${profile} generated invalid profile"
-	rm "${target}/profiles/go.profile.sh" "${target}/.copilot/instructions/go.instructions.md"
+	rm "${target}/profiles/go.profile.sh" "${target}/.github/instructions/go.instructions.md"
 	git -C "$target" init -q -b main
 	git -C "$target" config user.name "Harness Test"
 	git -C "$target" config user.email "harness-test@example.invalid"

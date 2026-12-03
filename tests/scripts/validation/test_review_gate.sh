@@ -772,13 +772,13 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 FIX="${TMP_DIR}/repo"
 git clone -q "$REPO" "$FIX"
 git -C "$FIX" remote remove origin
-mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/docs" "${FIX}/.copilot/skills"
+mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/docs" "${FIX}/.github/skills"
 mkdir -p "${FIX}/scripts/trace"
 for f in validation/review-gate.sh lib/issue-lib.sh lib/trace-lib.sh lib/ci-coverage-lib.sh check-trace-consistency.sh trace/check-trace-consistency.sh validation/check-feature-list.sh; do
   [ -f "${ROOT}/scripts/$f" ] && cp "${ROOT}/scripts/$f" "${FIX}/scripts/$f"
 done
 printf 'guide\n' > "${FIX}/docs/guide.md"
-printf 'doctrine\n' > "${FIX}/.copilot/skills/doc.md"
+printf 'doctrine\n' > "${FIX}/.github/skills/doc.md"
 printf 'agents\n' > "${FIX}/AGENTS.md"
 git -C "$FIX" config user.name t; git -C "$FIX" config user.email t@example.invalid
 git -C "$FIX" checkout -q -b feature/issue-77-fixture
@@ -814,9 +814,9 @@ git reset -q --hard HEAD~1
 # 3. doctrine markdown must fail
 fixture_review_pass 77
 ./scripts/validation/review-gate.sh approve >/dev/null 2>&1
-printf 'x\n' >> .copilot/skills/doc.md && git add .copilot/skills/doc.md && git commit -qm "docs: doctrine"
+printf 'x\n' >> .github/skills/doc.md && git add .github/skills/doc.md && git commit -qm "docs: doctrine"
 if ./scripts/validation/review-gate.sh check >/dev/null 2>&1; then
-  fail ".copilot/** markdown must invalidate the approval (doctrine is behavior)"
+  fail ".github/** markdown must invalidate the approval (doctrine is behavior)"
 fi
 git reset -q --hard HEAD~1
 

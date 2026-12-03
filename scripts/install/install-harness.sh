@@ -2,7 +2,7 @@
 # install-harness.sh — copy the real harness assets into a target project (issue #76).
 #
 # Adopting the harness into an existing project is otherwise a manual copy of
-# scripts/, profiles/, tests/, .copilot/, the smoke workflow, and the lifecycle
+# scripts/, profiles/, tests/, .github/ customizations, the smoke workflow, and the lifecycle
 # docs. This installer delivers those *real* assets — verbatim — into a target
 # directory and touches nothing else. The adopter workflow is selected from its
 # checked-in template; other files retain their source paths.
@@ -37,6 +37,10 @@ MANAGED_CLEANUP_PATHS=(
 	tests/harness-dev-sensors.txt
 	tests/fixtures
 	tests/evals/bin tests/evals/manifests tests/evals/fixtures tests/evals/baselines tests/evals/scorecards
+	.github/instructions
+	.github/agents
+	.github/skills
+	.github/prompts
 	.copilot/instructions
 	.copilot/agents
 	.copilot/skills
@@ -415,9 +419,10 @@ sha256_file() {
 	fi
 }
 
-# The retired bundle requires lock ownership even when a tombstone matches.
+# Retired bundles and moved customizations require installed ownership proof.
 retirement_requires_lock() {
 	case "$1" in
+		.copilot/instructions/* | .copilot/agents/* | .copilot/skills/* | .copilot/prompts/* | \
 		scripts/install-harness.claude.assets | scripts/claude-code-trace-hook.sh | \
 		tests/scripts/test_claude_*.sh | \
 		optional/runtime-adapters/claude-* | optional/runtime-adapters/tests/test_claude_*)

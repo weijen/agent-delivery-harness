@@ -535,7 +535,7 @@ Prefer a regression test for a repaired defect. A permanent instruction is optio
 only for recurring, generalizable knowledge not adequately expressed by code or tools.
 Do not turn each local exception into a rule for every future task. If needed, replace
 superseded guidance with one or two lines in `AGENTS.md` or an existing, non-symlinked
-`.copilot/instructions/*.instructions.md` file. Optional `TRACE_DURABLE_RULE_PATH` /
+`.github/instructions/*.instructions.md` file. Optional `TRACE_DURABLE_RULE_PATH` /
 `TRACE_DURABLE_RULE_SUMMARY` remain a validated pair; omit both when no lesson is needed.
 
 ## 4. Sensors — run to self-correct (quality-left)

@@ -110,9 +110,9 @@ rc="$(run_checker "${TMP_DIR}/t3/trace.jsonl")"
 [ "$rc" = "0" ] || fail "T3: expected exit 0 for per-finding spans, got ${rc}: $(cat "${TMP_DIR}/out")"
 grep -q 'aggregate_finding_span' "${TMP_DIR}/out" \
   && fail "T3: per-finding spans must not trip the aggregate rule"
-grep -q 'One Payload Per Finding' "${ROOT}/.copilot/agents/code-review-subagent.agent.md" \
+grep -q 'One Payload Per Finding' "${ROOT}/.github/agents/code-review-subagent.agent.md" \
   || fail "T3: code-review-subagent.agent.md lacks the One Payload Per Finding contract"
-grep -q 'aggregate_finding_span' "${ROOT}/.copilot/instructions/harness.instructions.md" \
+grep -q 'aggregate_finding_span' "${ROOT}/.github/instructions/harness.instructions.md" \
   || fail "T3: harness.instructions.md lacks the one-span-per-finding convention"
 emit "per-finding spans clean; doctrine carries the contract"
 

@@ -723,7 +723,7 @@ cat > "$STATE_FILTER" <<'JQ'
                 or ($drs | test("[\r\n]"))
               then "::durable \($n)\u0009invalid\u0009-"
               elif ($drp == "AGENTS.md")
-                or ($drp | test("^\\.copilot/instructions/[A-Za-z0-9._-]+\\.instructions\\.md$"))
+                or ($drp | test("^\\.(github|copilot)/instructions/[A-Za-z0-9._-]+\\.instructions\\.md$"))
               then "::durable \($n)\u0009target\u0009\($drp)"
               else "::durable \($n)\u0009invalid\u0009-"
               end
@@ -898,10 +898,10 @@ durable_rule_target_valid() {
     AGENTS.md)
       [ -f "${root}/AGENTS.md" ] && [ ! -L "${root}/AGENTS.md" ]
       ;;
-    .copilot/instructions/*.instructions.md)
-      [[ "$path" =~ ^\.copilot/instructions/[A-Za-z0-9._-]+\.instructions\.md$ ]] \
-        && [ ! -L "${root}/.copilot" ] \
-        && [ ! -L "${root}/.copilot/instructions" ] \
+    .github/instructions/*.instructions.md|.copilot/instructions/*.instructions.md)
+      [[ "$path" =~ ^\.(github|copilot)/instructions/[A-Za-z0-9._-]+\.instructions\.md$ ]] \
+        && [ ! -L "${root}/${path%%/*}" ] \
+        && [ ! -L "${root}/${path%%/*}/instructions" ] \
         && [ -f "${root}/${path}" ] \
         && [ ! -L "${root}/${path}" ]
       ;;
