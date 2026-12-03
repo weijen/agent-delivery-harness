@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.51.3 (2026-12-03)
+
+### Bug Fixes
+
+- **#585**: Use native Copilot directories
+  ([#586](https://github.com/weijen/agent-delivery-harness/pull/586),
+  [`565c0cb`](https://github.com/weijen/agent-delivery-harness/commit/565c0cb5cb5a310abbe9156d3517e76430198872))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.51.2
+  ([`884f930`](https://github.com/weijen/agent-delivery-harness/commit/884f930783008c5b99c97514c787df525cf174fe))
+
+
 ## v0.51.2 (2026-11-10)
 
 ### Bug Fixes
