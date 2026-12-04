@@ -261,11 +261,12 @@ if [ "$PREPARE_ONLY" -eq 1 ]; then
 
   trace_span tool "gen_ai.tool.name=create-pr.prepare" "harness.outcome=pass"
   prepared="$(git rev-parse HEAD)"
-  if [ "$prepared" != "$before_sync" ] && \
-      "${SCRIPT_DIR}/validation/review-gate.sh" carry-rebase-approval "$before_sync"; then
+  if [ "$prepared" = "$before_sync" ]; then
+    green "✓ HEAD unchanged. Keep existing approval; obtain independent review if not yet approved."
+  elif "${SCRIPT_DIR}/validation/review-gate.sh" carry-rebase-approval "$before_sync"; then
     green "✓ Prepared ${prepared}; existing review retained. Run fresh applicable pre-PR validation."
   else
-    green "✓ Prepared ${prepared}. Keep current approval if already reviewed; otherwise obtain initial review or scoped review of affected changes. Validate this candidate before publishing."
+    yellow "Prepared ${prepared} without carrying approval. Obtain initial review if none exists, or scoped review of affected changes, then validate this candidate."
   fi
   exit 0
 fi

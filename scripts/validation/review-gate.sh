@@ -824,6 +824,20 @@ write_marker() {
   printf '%s\n%s\n' "$sha" "$patch_id" > "$path"
 }
 
+# The ordinary docs exception is for local edits, not integration. A merge
+# can have a docs-only tip diff while changing the contribution against main.
+ordinary_docs_lineage() {
+  local from="$1" merges old_base new_base
+  git merge-base --is-ancestor "$from" HEAD || return 1
+  merges="$(git rev-list -1 --merges "${from}..HEAD")" || return 1
+  [ -z "$merges" ] || return 1
+  if git remote get-url origin >/dev/null 2>&1 || git rev-parse --verify -q origin/main >/dev/null; then
+    old_base="$(git merge-base --all origin/main "$from")" || return 1
+    new_base="$(git merge-base --all origin/main HEAD)" || return 1
+    [[ "$old_base" != *$'\n'* && "$old_base" == "$new_base" ]] || return 1
+  fi
+}
+
 case "$command" in
   approve)
     TRACE_CMD="approve"
@@ -981,7 +995,7 @@ case "$command" in
       # forward. Reviewing a status paragraph with a fresh model context caught
       # nothing across 11 audited runs and cost a re-review round each time.
       docs_only_carry=0
-      if [ -n "$approved_sha" ]           && git merge-base --is-ancestor "$approved_sha" "$head_sha" 2>/dev/null; then
+      if [ -n "$approved_sha" ] && ordinary_docs_lineage "$approved_sha"; then
         _delta="$(git diff --name-only "${approved_sha}..${head_sha}" 2>/dev/null)"
         if [ -n "$_delta" ]; then
           docs_only_carry=1

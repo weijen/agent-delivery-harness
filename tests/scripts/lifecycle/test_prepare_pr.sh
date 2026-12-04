@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "${ROOT}/tests/scripts/lib/fixture.sh"
 
 fail() { cat "$OUT" >&2; printf 'prepare-pr: %s\n' "$*" >&2; exit 1; }
-for mode in rebase merge conflict merge-conflict dirty; do
+for mode in rebase merge merge-unproved conflict merge-conflict dirty; do
   fixture_repo --with-scripts create-pr.sh,validation/review-gate.sh,lib/trace-lib.sh
   REPO="$FIXTURE_REPO"
   OUT="${FIXTURE_TMP_DIR}/out"
@@ -26,7 +26,7 @@ SH
   cat >"${REPO}/tests/scripts/test_upstream.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-test -f upstream.txt
+test -f upstream.md
 printf 'ran\n' >>"${PREPARE_SENSOR_LOG:?}"
 SH
   git -C "$REPO" add tests
@@ -37,9 +37,9 @@ SH
   git -C "$PEER" config user.name 'Harness Test'
   git -C "$PEER" config user.email 'harness-test@example.invalid'
   git -C "$PEER" config commit.gpgsign false
-  printf 'upstream\n' >"${PEER}/upstream.txt"
+  printf 'upstream\n' >"${PEER}/upstream.md"
   printf 'upstream\n' >"${PEER}/README.md"
-  git -C "$PEER" add upstream.txt README.md
+  git -C "$PEER" add upstream.md README.md
   git -C "$PEER" commit -qm 'test: main advanced'
   git -C "$PEER" push -q origin main
   upstream="$(git -C "$PEER" rev-parse HEAD)"
@@ -52,9 +52,12 @@ SH
   git -C "$REPO" commit -qm 'test: feature candidate'
   before="$(git -C "$REPO" rev-parse HEAD)"
   marker="${REPO}/.copilot-tracking/review-gate/issue-482/approved-head"
-  if [ "$mode" = merge ]; then
+  if [ "$mode" = merge ] || [ "$mode" = merge-unproved ]; then
     (cd "$REPO" && git fetch -q origin main && fixture_review_pass 482 &&
       ./scripts/validation/review-gate.sh approve) >"$OUT" 2>&1 || fail "initial approval failed"
+    if [ "$mode" = merge-unproved ]; then
+      printf '%s\n' "$before" >"$marker" # legacy marker without contribution proof
+    fi
   fi
   if [ "$mode" = dirty ]; then
     printf 'uncommitted\n' >>"${REPO}/README.md"
@@ -63,7 +66,7 @@ SH
   (
     cd "$REPO"
     no_rewrite=0
-    if [ "$mode" = merge ] || [ "$mode" = merge-conflict ]; then no_rewrite=1; fi
+    if [[ "$mode" == merge* ]]; then no_rewrite=1; fi
     env PATH="${FIXTURE_TMP_DIR}/bin:${PATH}" CREATE_PR_NO_REWRITE="$no_rewrite" \
       ./scripts/create-pr.sh --prepare
   ) >"$OUT" 2>&1 || rc=$?
@@ -86,6 +89,13 @@ SH
   fi
   [ "$rc" -eq 0 ] || fail "${mode}: preparation must work before approval"
   git -C "$REPO" merge-base --is-ancestor "$upstream" HEAD || fail "${mode}: main not integrated"
+  if [ "$mode" = merge-unproved ]; then
+    if (cd "$REPO" && ./scripts/validation/review-gate.sh check) >"$OUT" 2>&1; then
+      fail "publication check converted a refused sync into docs-only approval"
+    fi
+    [ "$(sed -n '1p' "$marker")" = "$before" ] || fail "unproved sync changed approval"
+    continue
+  fi
   if [ "$mode" = merge ]; then
     [ "$(git -C "$REPO" rev-parse HEAD^1)" = "$before" ] || fail "non-rewrite mode rewrote history"
     [ "$(sed -n '1p' "$marker")" = "$(git -C "$REPO" rev-parse HEAD)" ] || fail "merge preparation lost approval"
