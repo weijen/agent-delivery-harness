@@ -436,7 +436,8 @@ and an observation inside it; omit a reset rather than reporting negative
 usage. Unavailable inputs produce no native metrics.
 
 A round corresponds to a logical review event, not to each child verdict.
-Any failing child fails the event. An explicit event ID takes precedence;
+An actionable child failure fails the event, as does a legacy failure without
+an actionability field. An explicitly non-actionable failure does not. An explicit event ID takes precedence;
 legacy SHA/mode coordinates can bridge to exactly one matching event, or form
 a legacy group if none matches. Missing or ambiguous identity yields unknown
 rounds with coverage, not a numeric estimate. No verdicts is a measured zero.
