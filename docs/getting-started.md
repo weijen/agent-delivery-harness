@@ -329,6 +329,51 @@ GitHub authentication and detected quality-gate failures are hard failures.
 Signing configuration warns in preflight; signing must still remain enabled
 for delivery. Optional-tool/absent-surface skips are reported explicitly.
 
+### Managed developer devices: install from the configured Python feed
+
+Use this opt-in path when working on the **harness source repository** if your
+device blocks public Python package hosts. Its `uv.lock` records public registry
+and artifact URLs. A plain `uv sync` with a different default index can rewrite
+those URLs; `uv sync --locked` can instead refuse the index mismatch. Neither
+is the right bootstrap for this case.
+
+First configure your organization's approved **default index for uv** using its
+workstation instructions. `uv` does not inherit pip settings. Use an installed
+project-compatible Python interpreter and start at the checkout root. The
+following installs into the checkout's `.venv` only (exact sync removes extra
+packages from that environment):
+
+```bash
+(
+  set -eu
+  requirements=$(mktemp)
+  trap 'rm -f "$requirements"' EXIT
+  uv --no-config --offline --no-python-downloads export --locked --all-groups \
+    --no-emit-project --format requirements-txt --output-file "$requirements" >/dev/null
+  uv --no-python-downloads venv --allow-existing .venv
+  uv --no-python-downloads pip sync --python .venv/bin/python \
+    --require-hashes --only-binary=:all: "$requirements"
+)
+```
+
+Only the **offline export** ignores workstation configuration, so it checks the
+portable lock against the manifest without contacting its recorded registry.
+The install reads the normal uv configuration and verifies the downloaded wheels
+against the exported hashes. Stop if the lock is stale, a wheel is missing, or
+hash verification fails; don't add a fallback index or disable TLS verification.
+
+After a successful bootstrap, run `UV_FROZEN=1 UV_OFFLINE=1 ./scripts/init.sh`
+in that checkout. Use the same command-scoped settings for local lifecycle
+commands that invoke preflight. Repeat the bootstrap in each new worktree and
+after a manifest or lock change; frozen mode alone does not check lock freshness.
+
+This recipe is for the harness's non-installable, single-registry tool
+environment. Do not flatten a project's private/scoped indexes, workspaces,
+editable packages or direct URL dependencies into a single feed. npm/pnpm use
+their own registry configuration. Keep developer feed URLs and credentials out
+of shared files and locks; managed CI needs its **own authenticated, approved
+feed**, not the developer-device configuration.
+
 ## 6. Start your first issue
 
 The harness is issue-driven. Create a GitHub issue with concrete acceptance
