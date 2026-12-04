@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v0.52.0 (2026-12-04)
+
+### Bug Fixes
+
+- **#591**: Check declarations at project root
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+- **#591**: Reject non-string surface IDs
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+- **#591**: Retain Gradle validation requirements
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+- **#591**: Verify declared jobs at merge
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+- **#591**: Verify declared project jobs at merge
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+### Features
+
+- **#591**: Declare project validation jobs
+  ([#603](https://github.com/weijen/agent-delivery-harness/pull/603),
+  [`3837c8b`](https://github.com/weijen/agent-delivery-harness/commit/3837c8b57b68e76175adf80b1090872900d25d04))
+
+
 ## v0.51.7 (2026-12-04)
 
 ### Bug Fixes
