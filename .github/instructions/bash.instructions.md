@@ -123,6 +123,7 @@ The point-in-time triage that applied this rubric lives at
   Fixture subtrees are excluded. Touched shell must be shellcheck-clean.
   Suppress a finding only with a justified, scoped directive
   (e.g. `# shellcheck source=/dev/null` for a dynamically sourced file).
-- Run the **targeted** `tests/scripts/test_*.sh` covering the behavior you
-  touched, then the full suite before closeout. Confirm `git diff --quiet
-  scripts/` when a change should be tests-only.
+- Use scoped sensors for each feature. After independent review and approval,
+  run preflight and final applicable validation under the
+  [shared 900-second budget](harness.instructions.md#shared-test-execution-budget).
+  Confirm `git diff --quiet scripts/` when a change should be tests-only.
