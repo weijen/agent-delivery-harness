@@ -51,6 +51,11 @@ SH
   git -C "$REPO" add .
   git -C "$REPO" commit -qm 'test: feature candidate'
   before="$(git -C "$REPO" rev-parse HEAD)"
+  marker="${REPO}/.copilot-tracking/review-gate/issue-482/approved-head"
+  if [ "$mode" = merge ]; then
+    (cd "$REPO" && git fetch -q origin main && fixture_review_pass 482 &&
+      ./scripts/validation/review-gate.sh approve) >"$OUT" 2>&1 || fail "initial approval failed"
+  fi
   if [ "$mode" = dirty ]; then
     printf 'uncommitted\n' >>"${REPO}/README.md"
   fi
@@ -83,6 +88,9 @@ SH
   git -C "$REPO" merge-base --is-ancestor "$upstream" HEAD || fail "${mode}: main not integrated"
   if [ "$mode" = merge ]; then
     [ "$(git -C "$REPO" rev-parse HEAD^1)" = "$before" ] || fail "non-rewrite mode rewrote history"
+    [ "$(sed -n '1p' "$marker")" = "$(git -C "$REPO" rev-parse HEAD)" ] || fail "merge preparation lost approval"
+  else
+    [ ! -e "$marker" ] || fail "preparation manufactured initial approval"
   fi
   prepared="$(git -C "$REPO" rev-parse HEAD)"
   (

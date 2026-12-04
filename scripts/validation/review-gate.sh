@@ -95,16 +95,15 @@ Usage: ./scripts/validation/review-gate.sh approve|check|ci-gate|trace|log-compl
 Commands:
   approve     Record the current HEAD as reviewed.
   carry-rebase-approval <expected-pre-rebase-head>
-              Carry a prior approval forward across a content-preserving default
-              rebase. Reads the stored patch identity from marker line 2, verifies
+              Carry a prior approval across an unchanged contribution after rebase
+              or merge. Reads the stored exact identity from marker line 2, verifies
               marker line 1 equals the expected pre-rebase HEAD SHA, recomputes
               the current patch identity, and on an exact match: rewrites marker
               line 1 to the current HEAD and emits a carry-annotated
               review_gate_approve span. A nonzero exit means carry was impossible
               (missing/malformed marker, wrong pre-rebase SHA, identity mismatch,
               or computation failure) — the marker is unchanged and no span is
-              emitted. Successful carry is the post-sync approval gate;
-              create-pr.sh calls `check` only when carry is unavailable.
+              emitted. Publication still checks approval and fresh candidate evidence.
   check       Require the recorded approval to match the current HEAD.
               Also runs the ci-gate and the trace gate (warn-only unless
               REQUIRE_TRACE_CONSISTENCY=1).

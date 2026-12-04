@@ -507,8 +507,6 @@ advance_origin_main_unrelated "$RA"
 
 OUT_A="${TMP_DIR}/a.out"
 CALL_LOG_A="${TMP_DIR}/a-review-gate-calls"
-(cd "$RA" && PATH="${BIN}:${PATH}" ./scripts/create-pr.sh --prepare) \
-  >"$OUT_A" 2>&1 || { cat "$OUT_A"; fail "(A) preparation failed"; }
 STATE_A="${RA}/.copilot-tracking/issues/issue-310/feature_list.json"
 cp "$STATE_A" "${TMP_DIR}/reviewed-state-a"
 cp "$MARKER_A" "${TMP_DIR}/approved-marker-a"
@@ -522,7 +520,7 @@ cp "${TMP_DIR}/reviewed-state-a" "$STATE_A"
 (
   cd "$RA"
   PATH="${BIN}:${PATH}" REVIEW_GATE_CALL_LOG="$CALL_LOG_A" \
-    ./scripts/validation/review-gate.sh carry-rebase-approval "$PRE_REBASE_HEAD_A" &&
+    ./scripts/create-pr.sh --prepare &&
   ./scripts/run-sensors.sh --gate pre-pr
 ) >"$OUT_A" 2>&1 || { cat "$OUT_A"; fail "(A) explicit preparation/carry/pre-PR failed"; }
 # Carry remains an explicit compatibility API, not an implicit publish action.
@@ -536,7 +534,7 @@ fi
 
 # Publication performs one authoritative check; it never carries implicitly.
 [ "$(cat "$CALL_LOG_A")" = $'carry-rebase-approval\ncheck' ] \
-  || { cat "$CALL_LOG_A"; fail "(A) expected explicit carry then one publish check"; }
+  || { cat "$CALL_LOG_A"; fail "(A) expected automatic carry then one publish check"; }
 
 # Marker line 1 must be the post-rebase HEAD.
 POST_REBASE_HEAD_A="$(git -C "$RA" rev-parse HEAD)"
