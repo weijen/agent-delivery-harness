@@ -44,23 +44,21 @@ _ci_coverage_workflows() {
 # return 1. Sourced in a subshell so the profile's PROFILE_* never leak into the
 # caller (e.g. init.sh's live Python descriptor).
 _ci_coverage_surface_sigs() {
-  local id="$1" profile="${CI_COVERAGE_PROFILES_DIR}/$1.profile.sh"
-  if [ ! -f "$profile" ]; then
-    # Optional generated profiles need not be installed for their project
-    # markers to be present. Never let a missing descriptor erase a surface.
-    case "$id" in
-      go) [ -f go.mod ] ;;
-      ruby) [ -f Gemfile ] ;;
-      java) [ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ] ;;
-      *) return 2 ;;
-    esac
-    return $?
-  fi
+  local id="$1" profile="${CI_COVERAGE_PROFILES_DIR}/$1.profile.sh" marker=1
+  # A generated descriptor may add project-specific detection, but must not
+  # erase an established marker (e.g. the Maven descriptor in a Gradle repo).
+  case "$id" in
+    go) [ ! -f go.mod ] || marker=0 ;;
+    ruby) [ ! -f Gemfile ] || marker=0 ;;
+    java) if [ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ]; then marker=0; fi ;;
+    *) [ -f "$profile" ] || return 2 ;;
+  esac
+  [ -f "$profile" ] || return "$marker"
   (
     # shellcheck disable=SC1090
     . "$profile" >/dev/null 2>&1 || exit 2
     declare -F profile_detect >/dev/null 2>&1 || exit 2
-    if profile_detect; then
+    if [ "$marker" = 0 ] || profile_detect; then
       printf '%s' "${PROFILE_CI_SIGNATURES:-}"
       exit 0
     else

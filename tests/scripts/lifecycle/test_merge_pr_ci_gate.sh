@@ -200,6 +200,20 @@ rc="${res%%$'\n'*}"
 [ -f "$SENTINEL" ] || fail "merge-pr.sh must call 'gh pr merge' with pass-through flags when checks are green"
 grep -q -- '--squash' "$SENTINEL" || fail "pass-through flags should reach gh pr merge (got: $(cat "$SENTINEL"))"
 
+# Run with the same Java descriptor an adopter generates. Its Maven-specific
+# profile must not make an otherwise applicable Gradle check disappear.
+mkdir -p "$FIXREPO/scripts/"{install,lifecycle,lib} "$FIXREPO/profiles"
+cp "$ROOT/scripts/lifecycle/merge-pr.sh" "$FIXREPO/scripts/lifecycle/"
+cp "$ROOT/scripts/lib/"{ci-coverage,trace,issue,lifecycle-runtime,github-identity,reconcile}-lib.sh "$FIXREPO/scripts/lib/"
+cp "$ROOT/profiles/"{python,node}.profile.sh "$FIXREPO/profiles/"
+cp "$ROOT/scripts/install/scaffold-language.sh" "$FIXREPO/scripts/install/"
+bash "$FIXREPO/scripts/install/scaffold-language.sh" java --write >/dev/null
+touch "$FIXREPO/build.gradle.kts"
+git -C "$FIXREPO" add build.gradle.kts
+git -C "$FIXREPO" commit -qm 'add Gradle project'
+res="$(MERGE_SCRIPT="$FIXREPO/scripts/lifecycle/merge-pr.sh" FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] && [[ "$res" == *'declaration missing for: java'* ]] || fail "Gradle merge did not require a declaration: $res"
+git -C "$FIXREPO" rm -q build.gradle.kts
 touch "$FIXREPO/product.py" "$FIXREPO/package.json"
 git -C "$FIXREPO" add product.py package.json
 git -C "$FIXREPO" commit -qm 'add project surfaces'
