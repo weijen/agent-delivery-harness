@@ -660,13 +660,9 @@ Do not replace `create-pr.sh` with raw `gh pr create`. Changes to the candidate
 require corresponding review and validation again. Dormant toolchain metadata
 alone does not activate Python product gates.
 
-**Project-CI coverage is enforced deterministically.** The `review-gate.sh check` call
-   inside `./scripts/create-pr.sh` runs the fail-closed **`ci-gate`**: if the repo has a code
-   surface (Python/Go/Node/Java/Ruby) but no `.github/workflows/*.y*ml` other than
-   `harness-smoke.yml` running its gates, `create-pr.sh` refuses to open the PR — `harness-smoke.yml`
-   runs the harness's own sensors, not the adopting project's. Add a project-CI workflow, or bypass
-   with `SKIP_CI_GATE=1` (a **logged** escape hatch) when a repo legitimately has no project CI yet.
-   Preflight (`init.sh`) surfaces the same gap earlier as a WARN.
+**Project CI:** preflight signatures are advisory. Before publication `ci-gate` validates
+the [project-owned check declarations](../../docs/HARNESS.md#project-ci-coverage-gate);
+`SKIP_CI_GATE=1` skips this check only, never candidate-bound evidence at merge.
 
 ### Publication and merge enforcement
 

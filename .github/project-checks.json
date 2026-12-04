@@ -1,0 +1,4 @@
+[
+  {"surfaces":["python"],"workflow":"harness-smoke.yml","job":"Harness smoke"},
+  {"surfaces":["python"],"workflow":"python-ci.yml","job":"Python lock integrity"}
+]

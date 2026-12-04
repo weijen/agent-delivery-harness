@@ -35,9 +35,6 @@ SMOKE_PY_WORKFLOW=$'name: harness-smoke\non: [push]\njobs:\n  smoke:\n    runs-o
 # ============================================================================
 # Part A — standalone `ci-gate` subcommand (single git repo)
 # ============================================================================
-cp -R "${ROOT}/profiles" "${A}/profiles"
-git -C "$A" add profiles
-git -C "$A" commit -q -m "add profiles"
 
 OUT="${TMP_DIR}/a.out"
 run_a() { ( cd "$A"; "$@" ) >"$OUT" 2>&1; }
@@ -77,10 +74,11 @@ cp "${TMP_DIR}/python.profile.sh" "${A}/profiles/python.profile.sh"
 grep -qi 'ci-gate.*error' "$OUT" \
   || { cat "$OUT"; fail "surface detector failure must report a ci-gate error"; }
 
-if run_a ./scripts/validation/review-gate.sh ci-gate; then
+mkdir -p "$A/docs"
+if (cd "$A/docs" && "$A/scripts/validation/review-gate.sh" ci-gate) >"$OUT" 2>&1; then
   cat "$OUT"; fail "ci-gate must FAIL CLOSED when a code surface has no project CI"
 fi
-grep -qi "no project CI runs the gates" "$OUT" || { cat "$OUT"; fail "ci-gate failure missing the expected message"; }
+grep -qi "declaration missing for: python" "$OUT" || { cat "$OUT"; fail "ci-gate failure must identify missing declaration"; }
 
 # Only the exact documented value bypasses; other populated values still fail.
 for non_bypass in 0 true yes; do
@@ -99,13 +97,21 @@ if run_a ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "unrelated harness-smoke steps must not count as project CI"
 fi
 
-# 1c. harness-smoke.yml explicitly running the profile gate -> passes
+# A manual-only disabled job with the token in a comment cannot replace a declaration.
+printf '%s\n' $'on: workflow_dispatch\njobs:\n  disabled:\n    if: false\n    steps:\n      - run: echo ok # ./scripts/validation/python-gates.sh' > "${A}/.github/workflows/ci.yml"
+if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "signature substituted for declaration"; fi
+# A project may explicitly declare a combined job.
 printf '%s\n' "$SMOKE_PY_WORKFLOW" > "${A}/.github/workflows/harness-smoke.yml"
+declare_job() {
+  printf '[{"surfaces":%s,"workflow":"%s","job":"%s"}]\n' "$2" "$3" "$4" > "$1/.github/project-checks.json"
+}
+declare_job "$A" '["python"]' harness-smoke.yml 'Harness smoke'
 if ! run_a ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "harness-smoke must count when it explicitly owns the profile gate"
 fi
 
 # 4. SKIP_CI_GATE=1 bypass with a logged WARN
+rm "${A}/.github/project-checks.json"
 printf '%s\n' "$SMOKE_WORKFLOW" > "${A}/.github/workflows/harness-smoke.yml"
 if ! run_a env SKIP_CI_GATE=1 ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "SKIP_CI_GATE=1 must bypass ci-gate (exit 0)"
@@ -114,7 +120,8 @@ grep -qi "SKIP_CI_GATE" "$OUT" || { cat "$OUT"; fail "SKIP_CI_GATE bypass must l
 
 # 2. covering workflow -> passes
 rm "${A}/.github/workflows/harness-smoke.yml"
-printf '%s\n' "$CI_WORKFLOW" > "${A}/.github/workflows/ci.yml"
+printf '%s\n' $'on: pull_request\njobs:\n  test:\n    uses: ./.github/workflows/reusable.yaml' > "${A}/.github/workflows/ci.yml"
+declare_job "$A" '["python"]' ci.yml 'test / Validate'
 if ! run_a ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "ci-gate must pass once a workflow runs the gates"
 fi
@@ -122,6 +129,8 @@ fi
 # 2b. a .yaml (not .yml) workflow is also recognised
 rm "${A}/.github/workflows/ci.yml"
 printf '%s\n' "$CI_WORKFLOW" > "${A}/.github/workflows/ci.yaml"
+if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "nonexistent declaring workflow accepted"; fi
+declare_job "$A" '["python"]' ci.yaml 'Validate'
 if ! run_a ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "ci-gate must recognise .yaml (not just .yml) workflows"
 fi
@@ -132,6 +141,12 @@ if run_a ./scripts/validation/review-gate.sh ci-gate; then
   cat "$OUT"; fail "ci-gate must fail when ANY surface (node) lacks project CI"
 fi
 grep -qi 'missing for:.*node' "$OUT" || { cat "$OUT"; fail "multi-surface failure must name the uncovered surface (node)"; }
+declare_job "$A" '["python","node"]' ci.yaml 'Validate'
+run_a ./scripts/validation/review-gate.sh ci-gate || { cat "$OUT"; fail "combined validation declaration rejected"; }
+declare_job "$A" '["python","node",["python"]]' ci.yaml 'Validate'
+if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "non-string surface ID accepted"; fi
+printf '{}\n' > "${A}/.github/project-checks.json"
+if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "malformed declaration accepted"; fi
 rm "${A}/package.json"
 
 # ============================================================================
@@ -164,7 +179,6 @@ chmod +x "${TMP_DIR}/bin/gh"
 fixture_repo --with-scripts create-pr.sh,validation/review-gate.sh,lib/ci-coverage-lib.sh
 OW="$FIXTURE_REPO"
 mkdir -p "${OW}/docs"
-cp -R "${ROOT}/profiles" "${OW}/profiles"
 printf '# Progress\n\nbaseline\n' > "${OW}/docs/PROGRESS.md"
 git -C "$OW" add docs/PROGRESS.md profiles
 git -C "$OW" commit -q -m "add progress and profiles"
@@ -194,15 +208,16 @@ fixture_review_pass 129
 if ./scripts/create-pr.sh --title "t" --body "b" >"${TMP_DIR}/b-block.out" 2>&1; then
   cat "${TMP_DIR}/b-block.out"; fail "create-pr opened a PR despite missing project CI"
 fi
-grep -qi "no project CI runs the gates" "${TMP_DIR}/b-block.out" \
+grep -qi "declaration missing for: python" "${TMP_DIR}/b-block.out" \
   || { cat "${TMP_DIR}/b-block.out"; fail "create-pr did not stop at ci-gate"; }
 [ ! -s "$GH_LOG" ] || fail "create-pr opened a PR despite the ci-gate block"
 
 # 5b. add a covering workflow -> create-pr opens the PR
 mkdir -p .github/workflows
 printf '%s\n' "$CI_WORKFLOW" > .github/workflows/ci.yml
+declare_job "$R" '["python"]' ci.yml 'Validate'
 printf '# Progress\n\nissue-129 covered\n' > docs/PROGRESS.md
-git add .github/workflows/ci.yml docs/PROGRESS.md
+git add .github/project-checks.json .github/workflows/ci.yml docs/PROGRESS.md
 make_commit "surface + status doc + project CI"
 fixture_review_pass 129
 ./scripts/validation/review-gate.sh approve >/dev/null
@@ -230,7 +245,7 @@ fail() {
 # --- Restricted bin: real coreutils + git, plus controllable fakes -----------
 BIN="${TMP_DIR}/bin"
 mkdir -p "$BIN"
-for tool in bash sh env git basename dirname find grep sed tr cut head cat rm mkdir mktemp ls uname awk sleep printf python3; do
+for tool in bash sh env git basename dirname find grep sed tr cut head cat rm mkdir mktemp ls uname awk sleep printf python3 perl rmdir mv mkfifo; do
   p="$(command -v "$tool" || true)"
   [ -n "$p" ] && ln -sf "$p" "${BIN}/${tool}"
 done
@@ -294,7 +309,7 @@ run_init() {
   ) >"$OUT" 2>&1
 }
 
-COVERAGE_WARN="project CI coverage missing for: python"
+COVERAGE_WARN="no workflow signature found for: python"
 
 # --- 1. Python surface, NO workflows -> WARN (exit 0) ------------------------
 new_repo warn-no-ci

@@ -150,13 +150,15 @@ make_gate_fixture() {
     cp "${ROOT}/scripts/${s}" "${dir}/scripts/${s}"
   done
   cp "$SCHEMA" "${dir}/schemas/trace-schema.v1.json"
+  mkdir -p "$dir/profiles"
+  cp "$ROOT/profiles/"{python,node}.profile.sh "$dir/profiles/"
   git -C "$dir" init -q -b main
   git -C "$dir" config user.name "Harness Test"
   git -C "$dir" config user.email "harness-test@example.invalid"
   printf '/.worktrees/\n.copilot-tracking/\n' > "${dir}/.gitignore"
   printf 'fixture\n' > "${dir}/README.md"
   printf '# Progress\n\nbaseline\n' > "${dir}/docs/PROGRESS.md"
-  git -C "$dir" add .gitignore README.md docs scripts schemas tests
+  git -C "$dir" add .gitignore README.md docs scripts schemas tests profiles
   git -C "$dir" commit -q -m initial
   (cd "$dir" && PATH="$BIN" SKIP_INIT=1 ./scripts/start-issue.sh "$issue" SLUG=fixture) \
     > "${TMP_DIR}/start-${issue}.out" 2>&1 \

@@ -18,11 +18,7 @@ PROFILE_TOOL_REQUIREMENTS="uv"
 PROFILE_INSTRUCTIONS=".github/instructions/python.instructions.md"
 PROFILE_FRAMEWORKS="FastAPI Django Flask"
 PROFILE_SURFACE_LABEL="Python surface detected (source or product configuration)"
-# Grep signatures (extended regex) that prove a project-CI workflow runs this
-# surface's gates — the tokens of the profile_gate_* commands below. Consumed by
-# scripts/lib/ci-coverage-lib.sh (issue #129) for the preflight WARN and Pre-PR
-# ci-gate. Kept here (a profile, not a language-neutral owner script) so the
-# gate scripts stay token-free.
+# Advisory workflow text signatures for preflight, not evidence of execution.
 PROFILE_CI_SIGNATURES="python-gates\\.sh"
 
 # --- Detection ---------------------------------------------------------------

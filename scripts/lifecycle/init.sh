@@ -296,7 +296,7 @@ if declare -F ci_coverage_uncovered_surfaces >/dev/null 2>&1; then
   uncovered_surfaces="$(ci_coverage_uncovered_surfaces 2>/dev/null || true)"
   if [ -n "$uncovered_surfaces" ]; then
     note_warn "$(ci_coverage_message "$(printf '%s' "$uncovered_surfaces" | tr '\n' ' ')")" \
-      "add a .github/workflows/*.yml that runs the project gates; the Pre-PR ci-gate fails closed until then (bypass: SKIP_CI_GATE=1)"
+      "review project validation wiring and .github/project-checks.json; text matches do not prove execution"
   fi
 fi
 

@@ -1101,24 +1101,32 @@ warning), then merge. Out-of-band merging is tolerated under necessity; being in
 
 ### Project-CI coverage gate
 
-`harness-smoke.yml` owns the harness sensors and may also own a project profile gate explicitly.
-It counts as project-CI coverage only for a profile whose `PROFILE_CI_SIGNATURES` command appears
-in that workflow; unrelated harness steps never imply coverage. A repo that ships another code
-surface (Python/Go/Node/Java/Ruby) must add that profile gate to an existing workflow or create a
-separate project workflow. The harness makes a missing project CI visible early and blocking at
-PR time:
+Preflight's `PROFILE_CI_SIGNATURES` search is advisory. Comments can match it, and workflows
+calling wrappers or reusable workflows may not. Neither result establishes execution.
 
-- **Preflight WARN** — `./scripts/init.sh` warns when a code surface is present but no
-  `.github/workflows/*.y*ml` references that surface's gate commands. Seen at the first
-  `start-issue`.
-- **Pre-PR fail-closed `ci-gate`** — `./scripts/validation/review-gate.sh ci-gate` (run inside
-  `review-gate.sh check`, so `./scripts/create-pr.sh` enforces it with no extra step) refuses to
-  open a PR under the same condition. The documented escape hatch is `SKIP_CI_GATE=1`, which
-  bypasses the gate with a **logged** warning for a repo that legitimately has no project CI yet.
+Declare the checks your project relies on in the project-owned `.github/project-checks.json`.
+For example, one job can validate two surfaces:
 
-Detection signatures live in each `profiles/<id>.profile.sh` (`PROFILE_CI_SIGNATURES`); the
-language-neutral gate scripts read them through `scripts/lib/ci-coverage-lib.sh`, so `review-gate.sh`
-and `create-pr.sh` stay free of any language token.
+```json
+[{"surfaces":["python","node"],"workflow":"ci.yml","job":"Validate application"}]
+```
+
+`workflow` names the top-level PR workflow file under `.github/workflows/`; `job` is the
+exact, unambiguous Actions check name, including any caller prefix for a reusable workflow.
+List every required job. A job that calls a wrapper needs no literal gate command in its YAML.
+Applicability is based on the candidate's code surfaces (Python, Go, Node, Java, Ruby), not
+the current diff. A docs-only project needs no entries; a docs-only change to a code project
+retains its checks. The installer does not supply or overwrite the project's declaration.
+
+Before publication, `review-gate.sh ci-gate` checks declarations and workflow paths, not PR
+results. Missing applicable declarations and invalid configuration fail closed. `SKIP_CI_GATE=1`
+can skip this pre-publication check with a logged warning; it is not a merge exemption.
+At merge, the wrapper detects surfaces and reads declarations from a temporary checkout of
+the exact PR head (the commit must be available locally). It verifies every applicable job
+with the same Actions run, job and candidate checks as Harness smoke. A workflow with an
+unsuitable trigger or a skipped job cannot satisfy that requirement.
+The job's wiring to the intended tests remains a reviewed project contract: a successful
+job conclusion alone cannot establish that every intended test step ran.
 
 It is still not:
 

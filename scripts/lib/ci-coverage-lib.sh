@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# ci-coverage-lib.sh — detect code surfaces that lack project-CI coverage.
+# ci-coverage-lib.sh — project CI declarations and advisory workflow signatures.
 #
 # Issue #129. A "code surface" is a language the harness profiles can detect
-# (python, go, node, java, ruby). "Project-CI coverage" means a GitHub Actions
-# workflow (.github/workflows/*.yml|*.yaml) whose text references that surface's
-# gate-command signatures (PROFILE_CI_SIGNATURES, declared in the profile
-# descriptor). A harness-smoke workflow counts only when it explicitly runs the
-# profile gate; its unrelated harness sensors do not imply project coverage.
+# (python, go, node, java, ruby). Signatures are hints, not execution evidence.
+# ci_required_jobs prints applicable workflow/job pairs as TSV for the merge
+# wrapper and fails on missing requirements or invalid project-owned input.
 #
 # This library is the ONE place that references language-specific gate tokens on
 # behalf of scripts/validation/review-gate.sh and scripts/create-pr.sh, which
@@ -46,13 +44,21 @@ _ci_coverage_workflows() {
 # return 1. Sourced in a subshell so the profile's PROFILE_* never leak into the
 # caller (e.g. init.sh's live Python descriptor).
 _ci_coverage_surface_sigs() {
-  local id="$1" profile="${CI_COVERAGE_PROFILES_DIR}/$1.profile.sh"
-  [ -f "$profile" ] || return 1
+  local id="$1" profile="${CI_COVERAGE_PROFILES_DIR}/$1.profile.sh" marker=1
+  # A generated descriptor may add project-specific detection, but must not
+  # erase an established marker (e.g. the Maven descriptor in a Gradle repo).
+  case "$id" in
+    go) [ ! -f go.mod ] || marker=0 ;;
+    ruby) [ ! -f Gemfile ] || marker=0 ;;
+    java) if [ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ]; then marker=0; fi ;;
+    *) [ -f "$profile" ] || return 2 ;;
+  esac
+  [ -f "$profile" ] || return "$marker"
   (
     # shellcheck disable=SC1090
     . "$profile" >/dev/null 2>&1 || exit 2
     declare -F profile_detect >/dev/null 2>&1 || exit 2
-    if profile_detect; then
+    if [ "$marker" = 0 ] || profile_detect; then
       printf '%s' "${PROFILE_CI_SIGNATURES:-}"
       exit 0
     else
@@ -103,5 +109,45 @@ EOF
 # surface ids, with a token-free static prefix so callers (review-gate.sh) can
 # print it verbatim and stay language-neutral.
 ci_coverage_message() {
-  printf 'project CI coverage missing for: %s' "$*"
+  printf 'no workflow signature found for: %s (advisory)' "$*"
+}
+
+ci_required_jobs() {
+  local file=.github/project-checks.json surfaces='' id rc jobs wf job
+  for id in $CI_COVERAGE_SURFACES; do
+    if _ci_coverage_surface_sigs "$id" >/dev/null; then
+      surfaces="${surfaces:+$surfaces }$id"
+    else
+      rc=$?
+      [ "$rc" = 1 ] || { printf 'Surface discovery failed: %s\n' "$id" >&2; return 1; }
+    fi
+  done
+  if [ ! -f "$file" ]; then
+    [ -z "$surfaces" ] && return 0
+    printf 'Project check declaration missing for: %s (%s)\n' "$surfaces" "$file" >&2
+    return 1
+  fi
+  if ! jobs="$(jq -sre --arg detected "$surfaces" --arg known "$CI_COVERAGE_SURFACES" '
+    def invalid: error("invalid .github/project-checks.json");
+    if length != 1 then invalid else .[0] end |
+    if type != "array" or any(.[];
+      type != "object" or keys != ["job","surfaces","workflow"] or
+      (.workflow | type != "string" or (test("^[A-Za-z0-9_-][A-Za-z0-9._-]*\\.ya?ml\\z")|not)) or
+      (.job | type != "string" or (test("\\S")|not) or test("[[:cntrl:]]")) or
+      (.surfaces | type != "array" or length == 0 or any(.[]; . as $id | type != "string" or ($known|split(" ")|index($id)) == null)))
+    then invalid else . end |
+    ($detected | split(" ") | map(select(length>0))) as $need |
+    ($need - [.[].surfaces[]]) as $missing |
+    if ($missing|length)>0 then error("Project check declaration missing for: "+($missing|join(" "))) else . end |
+    [.[] | select(any(.surfaces[]; . as $id | $need | index($id)!=null)) | [.workflow,.job]] |
+    unique | map(join("\t")) | join("\n")
+  ' "$file")"; then return 1; fi
+  [ -n "$jobs" ] || return 0
+  while IFS=$'\t' read -r wf job; do
+    if [ ! -f ".github/workflows/$wf" ]; then
+      printf 'Declared workflow not found: %s\n' "$wf" >&2
+      return 1
+    fi
+    printf '%s\t%s\n' "$wf" "$job"
+  done <<<"$jobs"
 }
