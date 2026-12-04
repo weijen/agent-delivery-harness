@@ -575,9 +575,15 @@ _verdict_content_current() {
     [ "$id_reviewed" = "$id_head" ]
     return
   fi
-  # Without a base, only identical product trees can retain a verdict.
+  # Without a base, allow only a linear sequence of bookkeeping changes.
+  # Equal tip trees may represent different contributions across histories.
+  local merges product_commits
+  git merge-base --is-ancestor "$reviewed" HEAD || return 1
+  merges="$(git rev-list -1 --merges "${reviewed}..HEAD")" || return 1
+  [ -z "$merges" ] || return 1
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  git -C "$top" diff --quiet --ignore-submodules=none "$reviewed" HEAD -- . ":(exclude)${VERDICT_BOOKKEEPING_PATH}" 2>/dev/null
+  product_commits="$(git -C "$top" rev-list -1 "${reviewed}..HEAD" -- . ":(exclude)${VERDICT_BOOKKEEPING_PATH}")" || return 1
+  [ -z "$product_commits" ]
 }
 
 # Keep the original verdict; the assessment belongs to an actual repair event.

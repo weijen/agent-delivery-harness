@@ -105,6 +105,12 @@ fi
 [ -f "$MARKER" ] || fail "S1: approved-head marker missing"
 emit "verdict at HEAD passes"
 
+reviewed="$(git rev-parse HEAD)"
+unrelated="$(git commit-tree 'HEAD^{tree}' -m 'same files, unrelated history')"
+write_verdict "$unrelated"
+if approve; then fail "equal trees without a common base retained a cross-history verdict"; fi
+write_verdict "$reviewed"
+
 git checkout -qb feature/issue-01-whitespace HEAD^
 printf 'message="value  one"\n' > product.txt
 git add product.txt
@@ -139,6 +145,7 @@ emit "repair verdict at HEAD passes"
 printf 'progress note\n' >> "${TRACK_DIR}/progress.md"
 git add -f "${TRACK_DIR}/progress.md"
 git commit -q -m "chore: bookkeeping only"
+git update-ref -d refs/remotes/origin/main
 
 if ! approve; then
   fail "S4: bookkeeping-only commit must carry the verdict"
