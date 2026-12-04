@@ -217,6 +217,10 @@ fixture_repo() {
     [ "$directory" = . ] || "$_fixture_mkdir" -p "${repo}/scripts/${directory}"
     "$_fixture_cp" "${sources[@]}" "${repo}/scripts/${directory}/"
   done
+  if [ -f "${repo}/scripts/validation/review-gate.sh" ]; then
+    "$_fixture_mkdir" -p "${repo}/profiles"
+    "$_fixture_cp" "${FIXTURE_SOURCE_ROOT}/profiles/"{python,node}.profile.sh "${repo}/profiles/"
+  fi
   if [ -f "${repo}/scripts/run-sensors.sh" ]; then
     "$_fixture_mkdir" -p "${repo}/tests/scripts"
     printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' \

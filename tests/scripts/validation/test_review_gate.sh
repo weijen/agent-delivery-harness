@@ -774,6 +774,8 @@ git clone -q "$REPO" "$FIX"
 git -C "$FIX" remote remove origin
 mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/docs" "${FIX}/.github/skills"
 mkdir -p "${FIX}/scripts/trace"
+mkdir -p "$FIX/profiles"
+cp "$ROOT/profiles/"{python,node}.profile.sh "$FIX/profiles/"
 for f in validation/review-gate.sh lib/issue-lib.sh lib/trace-lib.sh lib/ci-coverage-lib.sh check-trace-consistency.sh trace/check-trace-consistency.sh validation/check-feature-list.sh; do
   [ -f "${ROOT}/scripts/$f" ] && cp "${ROOT}/scripts/$f" "${FIX}/scripts/$f"
 done

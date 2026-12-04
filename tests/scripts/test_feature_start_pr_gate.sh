@@ -14,6 +14,8 @@ fail() {
 REPO="${TMP_DIR}/repo"
 mkdir -p "${REPO}/scripts/lib" "${REPO}/scripts/validation" "${REPO}/schemas" "${REPO}/docs" "${REPO}/tests/scripts" "${REPO}/tests/scripts/validation"
 mkdir -p "${REPO}/scripts/trace"
+mkdir -p "$REPO/profiles"
+cp "$ROOT/profiles/"{python,node}.profile.sh "$REPO/profiles/"
 printf '#!/usr/bin/env bash\nbash -n scripts/validation/review-gate.sh\n' >"${REPO}/tests/scripts/test_review_syntax.sh"
 for script in lib/test-budget-lib.sh lib/lifecycle-runtime-lib.sh validation/review-gate.sh check-trace-consistency.sh trace/check-trace-consistency.sh lib/trace-lib.sh \
   lib/issue-lib.sh lib/ci-coverage-lib.sh validation/check-feature-list.sh \
@@ -29,7 +31,7 @@ git -C "${REPO}" config user.email "harness-test@example.invalid"
 git -C "${REPO}" config commit.gpgsign false
 printf '.copilot-tracking/\n' >"${REPO}/.gitignore"
 printf 'fixture\n' >"${REPO}/README.md"
-git -C "${REPO}" add .gitignore README.md scripts schemas tests
+git -C "${REPO}" add .gitignore README.md scripts schemas tests profiles
 git -C "${REPO}" commit -q -m initial
 git -C "${REPO}" checkout -q -b feature/issue-370-fixture
 printf 'feature\n' >>"${REPO}/README.md"

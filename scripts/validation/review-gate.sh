@@ -107,10 +107,8 @@ Commands:
   check       Require the recorded approval to match the current HEAD.
               Also runs the ci-gate and the trace gate (warn-only unless
               REQUIRE_TRACE_CONSISTENCY=1).
-  ci-gate     Fail closed when a code surface is present but no
-              .github/workflows/*.y*ml runs its gates. Harness Smoke counts only
-              when it explicitly runs the profile gate. Bypass with
-              SKIP_CI_GATE=1 (logged).
+  ci-gate     Validate applicable project check declarations before publication.
+              SKIP_CI_GATE=1 skips this stage only (logged).
   trace       Run check-trace-consistency.sh
               for the current issue. Warn-only by default: findings are printed
               with a warning summary and the exit code stays 0. Set
@@ -121,48 +119,25 @@ Commands:
 EOF
 }
 
-# ci_gate — fail closed unless every detected code surface has project-CI
-# coverage (issue #129). A code surface present with no .github/workflows/*.y*ml
-# running its gate commands means the project's own tests/lint/type-check never
-# run in CI, so a PR must not open. Harness Smoke counts only for signatures it
-# explicitly runs. Detection + all language tokens live in ci-coverage-lib.sh;
-# this function stays language-neutral, printing the lib's message via a
-# variable. SKIP_CI_GATE=1 is the documented escape hatch (mirrors FORCE=1): it
-# bypasses the gate with a LOGGED warning, never silently.
+# Publication checks configuration; the merge wrapper checks actual job results.
 ci_gate() {
   TRACE_STAGE="ci_coverage"
 
   if [ "${SKIP_CI_GATE:-0}" = "1" ]; then
-    yellow "⚠ ci-gate: SKIP_CI_GATE=1 set — bypassing the project-CI coverage check (logged)."
+    yellow "⚠ ci-gate: SKIP_CI_GATE=1 skips the pre-PR declaration check only (logged). Merge evidence is still required."
     return 0
   fi
 
-  if ! declare -F ci_coverage_uncovered_surfaces >/dev/null 2>&1; then
+  if ! declare -F ci_required_jobs >/dev/null 2>&1; then
     red "✗ ci-gate error: scripts/lib/ci-coverage-lib.sh not found."
     exit 1
   fi
 
-  local uncovered coverage_rc
-  if uncovered="$(ci_coverage_uncovered_surfaces)"; then
-    coverage_rc=0
-  else
-    coverage_rc=$?
-  fi
-  if [ "$coverage_rc" -ne 0 ]; then
-    red "✗ ci-gate error: project-CI coverage detection failed."
+  if ! ci_required_jobs >/dev/null; then
+    red "✗ ci-gate error: cannot establish applicable project-check declarations."
     exit 1
   fi
-  if [ -z "$uncovered" ]; then
-    green "✓ ci-gate: project CI runs the gates for all detected code surfaces."
-    return 0
-  fi
-
-  local surfaces
-  surfaces="$(printf '%s' "$uncovered" | tr '\n' ' ')"
-  red "✗ ci-gate: no project CI runs the gates for the detected code surface(s)."
-  echo "  $(ci_coverage_message "$surfaces")"
-  echo "  Add a .github/workflows/*.yml that runs the project gates before opening the PR (bypass: SKIP_CI_GATE=1)."
-  exit 1
+  green "✓ ci-gate: applicable project checks are declared; execution is verified at merge."
 }
 
 # trace_gate — two-phase trace gate (issue #103, feature trace-gate-two-phase).

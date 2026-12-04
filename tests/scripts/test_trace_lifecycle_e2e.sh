@@ -175,7 +175,9 @@ git -C "$R" config user.email "harness-test@example.invalid"
 printf '/.worktrees/\n.copilot-tracking/\n' > "${R}/.gitignore"
 printf 'fixture\n' > "${R}/README.md"
 printf '# Progress\n\nbaseline\n' > "${R}/docs/PROGRESS.md"
-git -C "$R" add .gitignore README.md docs/PROGRESS.md scripts schemas tests
+mkdir -p "$R/profiles"
+cp "$ROOT/profiles/"{python,node}.profile.sh "$R/profiles/"
+git -C "$R" add .gitignore README.md docs/PROGRESS.md scripts schemas tests profiles
 git -C "$R" commit -q -m initial
 git clone -q --bare "$R" "${TMP_DIR}/origin.git"
 git -C "$R" remote add origin "${TMP_DIR}/origin.git"
