@@ -63,7 +63,7 @@ trace__gate_exit() {
             "harness.lifecycle_step=review_gate_approve" \
             "harness.review_gate_sha=${head_sha:-}" \
             "harness.review_gate_carry=exact-delta" \
-            "harness.reviewed_sha=${expected_pre_rebase}" \
+            "harness.review_gate_carry_from=${expected_pre_rebase}" \
             "${attrs[@]}"
         fi
         ;;

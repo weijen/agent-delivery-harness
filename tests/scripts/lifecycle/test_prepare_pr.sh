@@ -89,6 +89,12 @@ SH
   if [ "$mode" = merge ]; then
     [ "$(git -C "$REPO" rev-parse HEAD^1)" = "$before" ] || fail "non-rewrite mode rewrote history"
     [ "$(sed -n '1p' "$marker")" = "$(git -C "$REPO" rev-parse HEAD)" ] || fail "merge preparation lost approval"
+    jq -es --arg reviewed "$before" '
+      [.[] | select(has("harness.reviewed_sha")) |
+        [.["harness.lifecycle_step"], .["harness.reviewed_sha"]]]
+      == [["review_verdict", $reviewed]]
+    ' "${REPO}/.copilot-tracking/issues/issue-482/trace.jsonl" >/dev/null ||
+      fail "only the original independent verdict may claim a reviewed SHA"
   else
     [ ! -e "$marker" ] || fail "preparation manufactured initial approval"
   fi
