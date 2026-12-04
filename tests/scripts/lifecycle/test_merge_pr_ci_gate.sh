@@ -152,7 +152,7 @@ rc="${res%%$'\n'*}"
 grep -q 'pr merge' "$SENTINEL" || fail "merge sentinel should record the gh pr merge call"
 grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "merge missing verified head guard"
 
-for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale run-failed; do
+for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale run-failed copied-link; do
   res="$(FAKE_EVIDENCE="$evidence" FAKE_CHECKS_OUT='Other check pass' run_merge "$SENTINEL")"
   [ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "merge attempted for $evidence evidence"
 done
@@ -165,6 +165,10 @@ res="$(FAKE_EVIDENCE=moved FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
 res="$(FAKE_EVIDENCE=other-pending FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
 if [ "${res%%$'\n'*}" = 0 ] || [ -e "$SENTINEL" ]; then
   fail "newer check rollup with pending application tests reached merge"
+fi
+res="$(FAKE_EVIDENCE=empty-association FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+if [ "${res%%$'\n'*}" != 0 ] || [ ! -e "$SENTINEL" ]; then
+  fail "successful current PR job with matching head and empty run.pull_requests was refused"
 fi
 
 # A successful merge command is not authoritative merge confirmation.

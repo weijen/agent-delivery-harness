@@ -229,8 +229,25 @@ require_actions_job() {
     ([$run,$job] | all(.status == "completed" and .conclusion == "success")) and
     ($run.head_sha | test("^[a-f0-9]{40}$")) and $run.head_sha == $job.head_sha and
     ($run.head_sha == $pr.head.sha or $run.head_sha == $pr.merge_commit_sha) and
-    any($run.pull_requests[]; .number == $pr.number and .head.sha == $pr.head.sha)
-  ' >/dev/null
+    ($run.pull_requests | type == "array") and
+    ($run.pull_requests == [] or any($run.pull_requests[]; .number == $pr.number and .head.sha == $pr.head.sha))
+  ' >/dev/null || return 1
+  if jq -e '.pull_requests == []' <<<"$run" >/dev/null; then
+    # GitHub can omit run membership. A URL alone could be copied: require
+    # the actual CheckRun and its suite's WorkflowRun on this PR's rollup.
+    # GraphQL, not Bash, binds the query variables.
+    # shellcheck disable=SC2016
+    gh api graphql --paginate --slurp -F 'owner={owner}' -F 'repo={repo}' -F pr="$pr_number" \
+      -f query='query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
+        repository(owner:$owner,name:$repo){pullRequest(number:$pr){headRefOid statusCheckRollup{
+          contexts(first:100,after:$endCursor){nodes{... on CheckRun{databaseId checkSuite{workflowRun{databaseId}}}}
+            pageInfo{hasNextPage endCursor}}}}}}' |
+      jq -e --arg sha "$head_sha" --argjson rid "$run_id" --argjson jid "$job_id" '
+        length > 0 and all(.[]; .errors == null and .data.repository.pullRequest.headRefOid == $sha) and
+        any(.[].data.repository.pullRequest.statusCheckRollup.contexts.nodes[];
+          .databaseId == $jid and .checkSuite.workflowRun.databaseId == $rid)
+      ' >/dev/null || return 1
+  fi
 }
 current_checks="$(gh pr checks "$pr_number" --json name,state,link)"
 if ! jq -e 'type == "array" and length > 0 and all(.[];

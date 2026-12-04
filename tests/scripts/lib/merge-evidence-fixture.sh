@@ -15,6 +15,10 @@ merge_fixture_response() {
     run-failed) run_conclusion=failure ;;
   esac
   case "$1 $2" in
+    'api graphql')
+      local member=20
+      [ "${FAKE_EVIDENCE:-}" != copied-link ] || member=99
+      printf '[{"data":{"repository":{"pullRequest":{"headRefOid":"%s","statusCheckRollup":{"contexts":{"nodes":[{"databaseId":%d,"checkSuite":{"workflowRun":{"databaseId":10}}}]}}}}}}]\n' "$head" "$member" ;;
     'api repos/{owner}/{repo}/pulls/'*)
       printf '{"number":%d,"state":"open","head":{"sha":"%s"},"merge_commit_sha":"%s"}\n' "${2##*/}" "$head" "$synthetic" ;;
     'pr checks')
@@ -28,6 +32,10 @@ merge_fixture_response() {
     'api repos/{owner}/{repo}/actions/jobs/20')
       printf '{"id":20,"run_id":10,"run_attempt":1,"name":"%s","status":"%s","conclusion":"%s","head_sha":"%s"}\n' "$identity" "$status" "$conclusion" "$tested" ;;
     'api repos/{owner}/{repo}/actions/runs/10')
+      if [[ "${FAKE_EVIDENCE:-}" == empty-association || "${FAKE_EVIDENCE:-}" == copied-link ]]; then
+        printf '{"id":10,"run_attempt":1,"event":"pull_request","path":"%s","status":"completed","conclusion":"success","head_sha":"%s","pull_requests":[]}\n' "$path" "$tested"
+        return
+      fi
       printf '{"id":10,"run_attempt":1,"event":"pull_request","path":"%s","status":"completed","conclusion":"%s","head_sha":"%s","pull_requests":[{"number":%d,"head":{"sha":"%s"}}]}\n' "$path" "$run_conclusion" "$tested" "${FAKE_PR_NUMBER:-123}" "$head" ;;
     *) return 1 ;;
   esac
