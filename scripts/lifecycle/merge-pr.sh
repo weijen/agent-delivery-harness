@@ -57,10 +57,8 @@ Usage: ./scripts/merge-pr.sh [FLAGS...]
 
 Verify the current branch's open PR has green CI checks, then merge it. Takes
 NO PR number — the PR is resolved from the current worktree branch. Any
-argument other than -h/--help is a pass-through flag forwarded to `gh pr
-merge` (run `gh pr merge --help` for its own flag surface), EXCEPT
---delete-branch/-d, which this script handles itself, worktree-safely, after a
-successful merge.
+merge method and commit-message options are forwarded to `gh pr merge`.
+The wrapper owns the target repository, candidate SHA and branch cleanup.
 
 Examples:
   ./scripts/merge-pr.sh
@@ -123,10 +121,13 @@ done
 # after the remote merge has succeeded (§4).
 DELETE_BRANCH_REQUESTED=0
 MERGE_FLAGS=()
+requested_head=''
 for arg in "$@"; do
   case "$arg" in
     --delete-branch | --delete-branch=* | -d) DELETE_BRANCH_REQUESTED=1 ;;
-    *) MERGE_FLAGS+=("$arg") ;;
+    --match-head-commit=*) requested_head="${arg#*=}" ;;
+    --squash|-s|--merge|-m|--rebase|-r|--subject=*|--body=*|--body-file=*|--author-email=*) MERGE_FLAGS+=("$arg") ;;
+    *) red "Unsupported merge option: $arg"; exit 1 ;;
   esac
 done
 
@@ -134,9 +135,16 @@ done
 TRACE_STAGE="resolve_pr"
 trace_lifecycle_arm
 pr_number="$(gh pr view --json number -q .number 2>/dev/null || true)"
-if [ -z "$pr_number" ]; then
+if ! [[ "$pr_number" =~ ^[1-9][0-9]*$ ]]; then
   red "✗ No open PR found for this branch. Open one first: ./scripts/create-pr.sh --title \"…\""
   exit 1
+fi
+snapshot="$(gh api "repos/{owner}/{repo}/pulls/$pr_number")"
+head_sha="$(jq -er --argjson pr "$pr_number" '
+  select(.number == $pr and .state == "open") | .head.sha | select(test("^[a-f0-9]{40}$"))
+' <<<"$snapshot")" || { red "Missing open PR candidate SHA"; exit 1; }
+if [ -n "$requested_head" ] && [ "$requested_head" != "$head_sha" ]; then
+  red "Requested head does not match PR candidate"; exit 1
 fi
 
 # --- 2. Gate on green CI ----------------------------------------------------
@@ -202,7 +210,57 @@ if [ -z "${checks_out//[[:space:]]/}" ]; then
   echo "  Ensure the harness CI workflow ran on this PR before merging."
   exit 1
 fi
-green "✓ CI checks are green for PR #${pr_number}"
+# Use the current PR check as a locator, not as the authority for success.
+# Look up numeric IDs only through this repository's Actions API.
+require_actions_job() {
+  local workflow="$1" job="$2" link run_id job_id run details
+  link="$(jq -er --arg job "$job" '
+    [.[] | select(.name == $job)] | select(length == 1) | .[0] | select(.state == "SUCCESS") | .link
+  ' <<<"$current_checks")" || return 1
+  [[ "$link" =~ /actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)$ ]] || return 1
+  run_id="${BASH_REMATCH[1]}"; job_id="${BASH_REMATCH[2]}"
+  run="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id")" || return 1
+  details="$(gh api "repos/{owner}/{repo}/actions/jobs/$job_id")" || return 1
+  jq -en --argjson run "$run" --argjson job "$details" --argjson pr "$snapshot" \
+    --arg path ".github/workflows/$workflow" --arg name "$job" --argjson rid "$run_id" --argjson jid "$job_id" '
+    $run.id == $rid and $job.id == $jid and $job.run_id == $rid and
+    ($run.run_attempt | type == "number" and . >= 1) and $run.run_attempt == $job.run_attempt and
+    $run.path == $path and $run.event == "pull_request" and $job.name == $name and
+    ([$run,$job] | all(.status == "completed" and .conclusion == "success")) and
+    ($run.head_sha | test("^[a-f0-9]{40}$")) and $run.head_sha == $job.head_sha and
+    ($run.head_sha == $pr.head.sha or $run.head_sha == $pr.merge_commit_sha) and
+    ($run.pull_requests | type == "array") and
+    ($run.pull_requests == [] or any($run.pull_requests[]; .number == $pr.number and .head.sha == $pr.head.sha))
+  ' >/dev/null || return 1
+  if jq -e '.pull_requests == []' <<<"$run" >/dev/null; then
+    # GitHub can omit run membership. A URL alone could be copied: require
+    # the actual CheckRun and its suite's WorkflowRun on this PR's rollup.
+    # GraphQL, not Bash, binds the query variables.
+    # shellcheck disable=SC2016
+    gh api graphql --paginate --slurp -F 'owner={owner}' -F 'repo={repo}' -F pr="$pr_number" \
+      -f query='query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){
+        repository(owner:$owner,name:$repo){pullRequest(number:$pr){headRefOid statusCheckRollup{
+          contexts(first:100,after:$endCursor){nodes{... on CheckRun{databaseId checkSuite{workflowRun{databaseId}}}}
+            pageInfo{hasNextPage endCursor}}}}}}' |
+      jq -e --arg sha "$head_sha" --argjson rid "$run_id" --argjson jid "$job_id" '
+        length > 0 and all(.[]; .errors == null and .data.repository.pullRequest.headRefOid == $sha) and
+        any(.[].data.repository.pullRequest.statusCheckRollup.contexts.nodes[];
+          .databaseId == $jid and .checkSuite.workflowRun.databaseId == $rid)
+      ' >/dev/null || return 1
+  fi
+}
+current_checks="$(gh pr checks "$pr_number" --json name,state,link)"
+if ! jq -e 'type == "array" and length > 0 and all(.[];
+    .state == "SUCCESS" or .state == "NEUTRAL" or .state == "SKIPPED")' \
+    <<<"$current_checks" >/dev/null; then
+  red "Refusing merge: candidate check rollup is missing, malformed, or not green."
+  exit 1
+fi
+if ! require_actions_job harness-smoke.yml 'Harness smoke'; then
+  red "Refusing merge: missing successful candidate-bound Harness smoke workflow/job for $head_sha."
+  exit 1
+fi
+green "✓ CI checks are green for PR #${pr_number} at ${head_sha}"
 
 # _green_freeze <reason> — G3 (issue #450): CI is verified green at this
 # point, so ANY merge failure here is non-CI by construction (branch
@@ -233,7 +291,7 @@ _green_freeze() {
 TRACE_STAGE="merge"
 bold "==> Merging PR #${pr_number}"
 merge_cmd_rc=0
-gh pr merge "$pr_number" ${MERGE_FLAGS[@]+"${MERGE_FLAGS[@]}"} || merge_cmd_rc=$?
+gh pr merge "$pr_number" "--match-head-commit=$head_sha" ${MERGE_FLAGS[@]+"${MERGE_FLAGS[@]}"} || merge_cmd_rc=$?
 if [ "$merge_cmd_rc" -ne 0 ]; then
   _green_freeze "gh pr merge exited ${merge_cmd_rc} with green checks"
   exit 1

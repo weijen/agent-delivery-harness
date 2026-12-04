@@ -63,9 +63,13 @@ TRACK="${FIX}/.copilot-tracking/issues/issue-77"
 mkdir -p "$TRACK"
 
 # Fake gh: GH_MODE selects the scenario.
+export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
 mkdir -p "${TMP_DIR}/bin"
 cat > "${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+source "$MERGE_FIXTURE"
+FAKE_PR_NUMBER=77 merge_fixture_response "$@" && exit 0
 case "$1 ${2:-}" in
   "auth token")
     [ "${3:-} ${4:-}" = '--user fixture-user' ] || exit 1

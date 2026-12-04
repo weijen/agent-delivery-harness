@@ -30,6 +30,7 @@ fail() {
 }
 
 MERGE_SCRIPT="${ROOT}/scripts/merge-pr.sh"
+export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
 [ -f "$MERGE_SCRIPT" ] || fail "scripts/merge-pr.sh: No such file"
 
 # Trace isolation (issue #216): merge-pr.sh emits a pr_merge lifecycle span via
@@ -68,6 +69,9 @@ mkdir -p "$BIN"
 cat > "${BIN}/gh" <<'EOF'
 #!/usr/bin/env bash
 set -uo pipefail
+# shellcheck source=/dev/null
+source "$MERGE_FIXTURE"
+merge_fixture_response "$@" && exit 0
 case "$1 $2" in
   "auth token")
     [ "${3:-} ${4:-}" = '--user fixture-account' ] || exit 1
@@ -90,6 +94,7 @@ case "$1 $2" in
     ;;
   "pr merge")
     printf '%s\n' "$*" >> "${MERGE_SENTINEL:?}"
+    if [ "${FAKE_EVIDENCE:-}" = moved ] && [[ "$*" == *--match-head-commit* ]]; then exit 1; fi
     exit 0
     ;;
 esac
@@ -145,6 +150,26 @@ rc="${res%%$'\n'*}"
 [ "$rc" = "0" ] || fail "merge-pr.sh must succeed when CI checks are green (rc=${rc})"
 [ -f "$SENTINEL" ] || fail "merge-pr.sh must call 'gh pr merge' when CI checks are green"
 grep -q 'pr merge' "$SENTINEL" || fail "merge sentinel should record the gh pr merge call"
+grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "merge missing verified head guard"
+
+for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale run-failed copied-link; do
+  res="$(FAKE_EVIDENCE="$evidence" FAKE_CHECKS_OUT='Other check pass' run_merge "$SENTINEL")"
+  [ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "merge attempted for $evidence evidence"
+done
+res="$(FAKE_EVIDENCE=synthetic FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" = 0 ] || fail "synthetic CI refused"
+grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "synthetic CI must guard the PR head, not the merge SHA"
+res="$(FAKE_EVIDENCE=moved FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" != 0 ] && [ -f "$SENTINEL" ] || fail "server-side candidate movement must reject merge"
+
+res="$(FAKE_EVIDENCE=other-pending FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+if [ "${res%%$'\n'*}" = 0 ] || [ -e "$SENTINEL" ]; then
+  fail "newer check rollup with pending application tests reached merge"
+fi
+res="$(FAKE_EVIDENCE=empty-association FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+if [ "${res%%$'\n'*}" != 0 ] || [ ! -e "$SENTINEL" ]; then
+  fail "successful current PR job with matching head and empty run.pull_requests was refused"
+fi
 
 # A successful merge command is not authoritative merge confirmation.
 SENTINEL="${TMP_DIR}/unconfirmed.log"
@@ -299,6 +324,9 @@ mkdir -p "$BIN"
 cat > "${BIN}/gh" <<'EOF'
 #!/usr/bin/env bash
 set -uo pipefail
+# shellcheck source=/dev/null
+source "$MERGE_FIXTURE"
+FAKE_PR_NUMBER=167 merge_fixture_response "$@" && exit 0
 case "$1 $2" in
   "auth token")
     [ "${3:-} ${4:-}" = '--user fixture-account' ] || exit 1

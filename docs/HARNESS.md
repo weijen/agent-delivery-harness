@@ -118,7 +118,7 @@ authorized scope; a routine milestone is not another approval pause.
 | Final validation / script | Approved unchanged HEAD | Run the shared-budget command below. | Green detected profile checks and runner-owned, nonempty **applicable** pre-PR evidence at that exact HEAD. |
 | Publish / script | Clean approved and validated candidate; protected PR text | `./scripts/create-pr.sh --title "..." --body-file <local-body-file>`. | Exact candidate pushed and PR opened; wrapper verifies evidence, never synchronizes or runs tests. |
 | CI / scripts + agent | Published PR head | Wait for registered checks; investigate red checks under the recovery rules. | Green remote checks, including completed harness CI, before any merge. Pending/red is not merge permission. |
-| Merge / script | Green checks and authorized closeout | `./scripts/merge-pr.sh --squash --delete-branch`. | Authoritative MERGED state and merge SHA, not merely a successful-looking command. |
+| Merge / script | Green checks and authorized closeout | `./scripts/merge-pr.sh --squash --delete-branch` verifies the successful `Harness smoke` Actions job in `harness-smoke.yml` for this PR's head or current test-merge commit. | GitHub must match the captured PR head, then confirm MERGED and the merge SHA. Missing or unsuccessful workflow evidence blocks merge. |
 | Close / script | Live merge evidence | From **main checkout**, `./scripts/finish-issue.sh N`. | Write-once conclusion and durable progress survive safe worktree teardown. Do not stop at "PR ready". |
 
 Final validation is one required run, not separately reset budgets:
