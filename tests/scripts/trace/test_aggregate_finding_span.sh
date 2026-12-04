@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness-sensor-depends: docs/observability-and-trace-schema.md
 # test_aggregate_finding_span.sh — regression sensor for issue #448: one
 # review_verdict/fail span carries ONE finding. The canonical aggregate shape
 # is the Unilever issue-9 round-1 span — one fingerprint, summary "3 critical
@@ -112,8 +113,8 @@ grep -q 'aggregate_finding_span' "${TMP_DIR}/out" \
   && fail "T3: per-finding spans must not trip the aggregate rule"
 grep -q 'One Payload Per Finding' "${ROOT}/.github/agents/code-review-subagent.agent.md" \
   || fail "T3: code-review-subagent.agent.md lacks the One Payload Per Finding contract"
-grep -q 'aggregate_finding_span' "${ROOT}/.github/instructions/harness.instructions.md" \
-  || fail "T3: harness.instructions.md lacks the one-span-per-finding convention"
+grep -q 'aggregate_finding_span' "${ROOT}/docs/observability-and-trace-schema.md" \
+  || fail "T3: trace reference lacks the one-span-per-finding convention"
 emit "per-finding spans clean; doctrine carries the contract"
 
 # --- T4 singular count and identifier-glued digits => clean -------------------

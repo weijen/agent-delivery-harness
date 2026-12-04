@@ -71,7 +71,7 @@ Historical schema values do not authorize new writes or add completion gates.
   `sensor-evidence.jsonl`. Gate evidence is HEAD-bound and mode-specific;
   `scripts/validation/verify-sensor-evidence.sh` verifies it. Review approval never
   executes sensors; `scripts/validation/rebind-evidence.sh` only reads existing
-  evidence. The explicit full pre-PR run follows review approval.
+  evidence. The final applicable pre-PR run follows review approval.
   Agent prose is not substitute evidence.
 - Deeper Copilot analysis reads native records. Runtime tool/model spans are
   not required to prove that the kept semantic spine exists.
@@ -85,6 +85,58 @@ Historical schema values do not authorize new writes or add completion gates.
   See [Scoped repair currency](../.github/instructions/harness.instructions.md#scoped-repair-currency).
   The current lifecycle authority is [HARNESS.md](HARNESS.md), not an
   ordered triple of historical handbacks.
+
+### Review handback records
+
+The delivering agent is the single writer of `deviation` and `review_verdict`
+spans via `scripts/log-handback.sh` (role `conductor`, retained for historical
+compatibility). The independent reviewer returns its own verdict records with
+the reviewed SHA; it does not call the writer or approve the branch. Before
+recording, the delivering agent checks that HEAD is still the reviewed SHA,
+because the writer stamps the invoking checkout's current HEAD. If it changed,
+obtain the relevant re-review rather than attributing an old review to new code.
+Recording a verdict does not replace independent review.
+
+The writer enforces the #318 attribution contract at
+write time (#443): a `review_verdict`/fail missing its failure class, fingerprint, or
+baseline state — or any invalid closed-enum value — is rejected with a corrective error, so
+fix the invocation and re-run. **One `review_verdict`/fail span per finding (#448)**: a
+review round with N findings records N `log-handback.sh` calls, each with its own
+fingerprint, reproduction, and proposed fix — never one span summarizing "3 critical and 4
+warning findings" under a single fingerprint. The writer rejects that aggregate shape at
+write time (same #443 posture — reword or split, then re-run); the checker's
+`aggregate_finding_span` warning only audits historical traces. The aggregate shape starves
+the repair of per-finding context and breaks per-fingerprint reject-cap accounting. Telemetry-format defects in already-written spans are the CI
+trace gate's business, never review findings and never a rewrite-your-spans repair loop. The
+Action Log in `progress.md` is rendered from spans (#332) — never hand-written.
+
+For each logical review event, the reviewer returns per-feature records with reviewed SHA,
+feature ID, outcome, single-finding summary and the following environment-field
+values. The delivering agent records each with
+`scripts/log-handback.sh conductor review_verdict <feature-id> <pass|fail> <summary>`.
+`APPROVED` maps to `pass`; actionable `NEEDS_REVISION` findings map to `fail`.
+
+| Field | Requirement |
+| --- | --- |
+| `TRACE_REVIEW_MODE` | `full`, `concise` or `repair`, matching the review. |
+| `TRACE_REVIEW_EVENT_ID` | One stable event ID shared by all records in this logical review round. |
+| `TRACE_FAILURE_CLASS` | Required on every fail; use the closed `failure_classes` enum in [the trace schema](../schemas/trace-schema.v1.json). |
+| `TRACE_FAILURE_CLASS_DETAIL` | Required when the class is `other`; otherwise optional. |
+| `TRACE_FINDING_FINGERPRINT` | Required on every fail, with no whitespace. Identifies the finding, not the entire round. |
+| `TRACE_FINDING_BASELINE_STATE` | Required on every fail: `new`, `unchanged`, `updated` or `resolved`. Resolve a prior finding with a pass record, its same fingerprint and `resolved`. |
+| `TRACE_ACTIONABLE` | Required on every fail: `true` or `false`. `true` requires reproduction evidence or a proposed fix. Non-actionable observations are advisory, not blockers; any recorded `false` failure is excluded from reject-cap accounting. |
+| `TRACE_FINDING_REPRODUCTION` / `TRACE_FINDING_PROPOSED_FIX` | Supply at least one for an actionable finding; include both when known. |
+| `TRACE_REPEAT_OF` | Prior fingerprint only for the same unrepaired defect; omit for a newly discovered hole. |
+| `TRACE_REPAIR_SCOPE` | Required on every repair-mode record, pass or fail: unique `[A-Za-z0-9._-]+` feature IDs separated by commas, no whitespace or empty tokens. The record's feature ID must be an exact member. Omit for full/concise. |
+| `TRACE_CARRY_FORWARD` | Optional on a passing repair verdict only: JSON array of unaffected `feature_id`, original `reviewed_sha` and concrete `rationale` entries, under [Scoped repair currency](HARNESS.md#scoped-repair-currency). Requires the repair event ID. |
+
+Use a separate non-repair event for a finding outside the declared repair scope.
+The positional feature ID is the actual feature ID, or `unmapped` when no feature
+applies; `-` is invalid on a fail.
+Omit unknown optional fields instead of guessing. The writer validates the
+schema and automatically records `harness.reviewed_sha`; do not hand-author spans
+or translate a malformed invocation into a production finding. Multiple findings
+route through repair items as described above; do not aggregate their records.
 
 ## The Layered Visibility Boundary
 
@@ -365,6 +417,30 @@ with the old `HARNESS_LOG` or payload-cap settings.
 The cloud exporter was removed in #272 and the standalone reporter in #419.
 Historical formats and references are retained for interpretation, not as
 instructions to generate, export or upload these records.
+
+### Retained reporting helpers
+
+No lifecycle entrypoint invokes `scripts/lib/economics-report-lib.sh`. Its
+optional progress block reports elapsed time, active time (adjacent gaps up
+to 30 minutes), review rounds, deviations and feature counts. Token totals
+need observed usage and coverage; missing measurements are omitted, not zero.
+
+The optional native-record join uses the issue trace's time window. Only
+derived aggregates cross into progress, never raw events. Complete
+`subagent.completed` records contribute model, total tokens, tool calls and
+duration, excluding the top-level session. Invalid records are excluded whole;
+input/output splits are not inferred. Display labels strip controls, collapse
+whitespace and cap length at 60 characters without changing raw grouping keys.
+AIU is a cumulative counter delta: require a baseline at/before the window
+and an observation inside it; omit a reset rather than reporting negative
+usage. Unavailable inputs produce no native metrics.
+
+A round corresponds to a logical review event, not to each child verdict.
+An actionable child failure fails the event, as does a legacy failure without
+an actionability field. An explicitly non-actionable failure does not. An explicit event ID takes precedence;
+legacy SHA/mode coordinates can bridge to exactly one matching event, or form
+a legacy group if none matches. Missing or ambiguous identity yields unknown
+rounds with coverage, not a numeric estimate. No verdicts is a measured zero.
 
 ## Relationship To The Action Log
 

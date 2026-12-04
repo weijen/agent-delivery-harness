@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness-sensor-depends: docs/HARNESS.md
 # test_repair_feature_items.sh — regression sensor for issue #449: review
 # findings route through the feature list as type:repair items with the same
 # one-at-a-time discipline features get. Evidence base: Unilever issue-9's
@@ -212,10 +213,10 @@ grep -q 'repair_items_missing' "${TMP_DIR}/out" \
 emit "pre-era and single-finding traces silent"
 
 # --- S8 doctrine carries the routing contract ---------------------------------
-grep -q 'type: "repair"' "${ROOT}/.github/instructions/harness.instructions.md" \
-  || fail "S8: harness.instructions.md lacks the repair-item routing doctrine"
-grep -q 'repair_items_missing' "${ROOT}/.github/instructions/harness.instructions.md" \
-  || fail "S8: harness.instructions.md must name the audit warning"
+grep -q 'type: "repair"' "${ROOT}/docs/HARNESS.md" \
+  || fail "S8: recovery guide lacks the repair-item routing doctrine"
+grep -q 'repair_items_missing' "${ROOT}/docs/HARNESS.md" \
+  || fail "S8: recovery guide must name the audit warning"
 grep -q 'type: "repair"' "${ROOT}/.github/agents/code-review-subagent.agent.md" \
   || fail "S8: code-review-subagent.agent.md lacks the payload-to-item mapping"
 emit "doctrine carries the routing contract"
