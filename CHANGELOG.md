@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v0.51.6 (2026-12-04)
+
+### Bug Fixes
+
+- **#590**: Attribute carry to prior approval
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+- **#590**: Carry approval during explicit sync
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+- **#590**: Compare exact reviewed contributions
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+- **#590**: Keep unproved sync candidates stale
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+- **#590**: Refuse unproved cross-history verdicts
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+- **#590**: Retain approval for unchanged contributions
+  ([#594](https://github.com/weijen/agent-delivery-harness/pull/594),
+  [`dd71c7d`](https://github.com/weijen/agent-delivery-harness/commit/dd71c7d68446e78aa38909cc190f04e7e6e96c1e))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.51.5
+  ([`00e5929`](https://github.com/weijen/agent-delivery-harness/commit/00e5929473965ebb2a283d0260508a9ecdf4cf85))
+
+
 ## v0.51.5 (2026-12-04)
 
 ### Bug Fixes
