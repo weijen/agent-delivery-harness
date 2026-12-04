@@ -418,6 +418,29 @@ The cloud exporter was removed in #272 and the standalone reporter in #419.
 Historical formats and references are retained for interpretation, not as
 instructions to generate, export or upload these records.
 
+### Retained reporting helpers
+
+No lifecycle entrypoint invokes `scripts/lib/economics-report-lib.sh`. Its
+optional progress block reports elapsed time, active time (adjacent gaps up
+to 30 minutes), review rounds, deviations and feature counts. Token totals
+need observed usage and coverage; missing measurements are omitted, not zero.
+
+The optional native-record join uses the issue trace's time window. Only
+derived aggregates cross into progress, never raw events. Complete
+`subagent.completed` records contribute model, total tokens, tool calls and
+duration, excluding the top-level session. Invalid records are excluded whole;
+input/output splits are not inferred. Display labels strip controls, collapse
+whitespace and cap length at 60 characters without changing raw grouping keys.
+AIU is a cumulative counter delta: require a baseline at/before the window
+and an observation inside it; omit a reset rather than reporting negative
+usage. Unavailable inputs produce no native metrics.
+
+A round corresponds to a logical review event, not to each child verdict.
+Any failing child fails the event. An explicit event ID takes precedence;
+legacy SHA/mode coordinates can bridge to exactly one matching event, or form
+a legacy group if none matches. Missing or ambiguous identity yields unknown
+rounds with coverage, not a numeric estimate. No verdicts is a measured zero.
+
 ## Relationship To The Action Log
 
 The human-readable Action Log in `progress.md` and the structured trace are two

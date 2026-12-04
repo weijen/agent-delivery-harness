@@ -832,60 +832,7 @@ is failure-atomic and independently warn-only, but closeout treats a missing,
 unsafe, unwritable, or failed migration as a hard pre-teardown block. This
 prevents worktree removal from destroying the only finalized record.
 
-`scripts/lib/economics-report-lib.sh` retains sourceable helpers that can stamp a **delivery economics** block into an
-issue `progress.md` (between `<!-- delivery-economics:start -->` / `<!-- delivery-economics:end -->` markers,
-idempotently) from the issue trace and `feature_list.json`. No lifecycle entrypoint invokes these helpers after
-the trace reporter's retirement in #419. When invoked directly, the block reports wall-clock span as both
-first→last elapsed time and active time (the sum of chronologically adjacent gaps up to and including 30 minutes;
-gaps over 30 minutes are excluded in full), token totals with run coverage, review rounds, deviations logged, and feature counts (passes:true). Every row obeys the **omit-never-fake / null-never-0** rule: a metric that was not actually
-measured is **omitted entirely** and never fabricated as `0` or a half-present `n/a` placeholder. In particular the
-trace-derived token row appears only when a runtime adapter reported `gen_ai.usage.*` on model spans; otherwise it is
-omitted — issue #329 retired the old `- Tokens: n/a` line, because a half-present field is worse than an absent one.
-These report-time computations and stamps live in
-`scripts/lib/economics-report-lib.sh`; `scripts/lib/finish-lib.sh` remains limited to
-migration, closeout gates, finalization, teardown orchestration, and state
-hygiene.
-
-**Native-record economics join (issue #329).** Because the GitHub Copilot runtime does not carry `gen_ai.usage.*` on
-model spans, the helper can also join real token/model economics from the local Copilot **native session records** at
-`${COPILOT_CLI_STATE_ROOT:-~/.copilot/session-state}/<COPILOT_AGENT_SESSION_ID>/events.jsonl`, rendered as a clearly
-labelled second economics block. Only honest derived aggregates cross into the record, never raw event content: a
-**subagent-only** token total (the single `totalTokens` per `subagent.completed` event — never split into a fabricated
-input/output pair, and excluding the top-level session), the distinct subagent **model** names with per-model
-counts/tokens, and the subagent tool-call and duration sums. A `subagent.completed` record is aggregated **only** when
-all four required economics fields are genuinely present with correct types (a non-empty string `model` and
-non-negative numeric `totalTokens`/`totalToolCalls`/`durationMs`); an incomplete or malformed record is **excluded
-whole**, never mapped to an `unknown` model or a fabricated `0`. The field-presence check is about type/presence, not
-content sanity, so a `model` label — untrusted local text — is rendered through a display-only **sanitization**
-boundary (`sanitize_model` inside `render_native_economics`): every C0 control character (including CR/LF) is
-stripped to a space, runs collapse, ends trim, and the visible label is capped at 60 characters with a `…` marker.
-This keeps the markdown block bounded, single-line, and safe against the `<!-- delivery-economics:start/end -->`
-markers `economics_stamp_into` matches by exact line equality, while the honest join/grouping in
-`compute_native_economics` keeps aggregating on the **raw** model string — cardinality and totals are unaffected by
-this rendering-time transform. The join is **windowed** by the issue trace's own
-first→last timestamp, so events from other issues in a long shared session are excluded. **AIU** is a windowed delta
-of the cumulative `session.usage_checkpoint` / `session.compaction_complete` `totalNanoAiu` counter, emitted **only**
-when a checkpoint at/before the window start gives a baseline, at least one checkpoint inside the window shows
-movement, AND the window-end value has not decreased below the baseline; a decrease (session reset/rollback) omits the
-field entirely (never a negative, never a masked `0`), while an equal value is a genuinely measured zero. When the
-session id, the events file, `jq`, the window, or a
-field is unavailable (CI, adopter machines), every native field/row **fails open and is omitted** — never zeroed,
-never `n/a`. This native-record join **supersedes** the cloud token-capture approach tracked in **#163** (per the #305
-direction): #163 is no longer the prerequisite for non-`n/a` token rows but the complementary cloud-side path the local
-join now stands in for. The frozen `trace-summary.json` contract remains historical; no current lifecycle entrypoint
-generates or aggregates those summaries.
-
-A review round is a distinct logical review event, not a per-feature `review_verdict` span. Events are keyed by
-`harness.review_event_id` when present; historical spans without an explicit ID fall back to
-`(harness.reviewed_sha, harness.review_mode)`. All verdicts sharing one key form one event, and one failing child
-makes the event fail. If any verdict lacks valid and unambiguous event identity — it carries no explicit
-`review_event_id`, no valid SHA/mode pair, or has legacy coordinates shared by multiple explicit-ID events — the
-Markdown count is `n/a` with identity coverage and the numeric count is omitted with matching coverage fields; no
-verdict spans remains a measured `0`. Mixed traces (some explicit IDs, some legacy SHA/mode) use unambiguous bridge
-semantics: a legacy span whose coordinates match exactly one explicit event bridges to that event (same logical
-event, no double-count); pure legacy coordinates with no matching explicit-ID span retain the SHA/mode fallback;
-legacy coordinates shared by multiple explicit-ID events are ambiguous and render the round count `n/a` with the
-numeric count omitted.
+Optional historical metrics are not closeout inputs. See [retained reporting helpers](observability-and-trace-schema.md#retained-reporting-helpers) for interpretation and coverage limits.
 
 `./scripts/validation/check-feature-list.sh <N>` is a lightweight feature-list lifecycle guard. It validates that an issue's
 `feature_list.json` is well formed — valid JSON object; every `.features[]` item has `id`, `title`, an array `steps`,
