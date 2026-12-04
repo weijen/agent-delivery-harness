@@ -289,7 +289,12 @@ completed features remain valid without a start span.
 
 #### Agent-span conventions
 
-Before recording a deviation or review verdict, use [Review handback records](../../docs/observability-and-trace-schema.md#review-handback-records) for fields, examples and validation. Only the delivering agent writes with `scripts/log-handback.sh`. Verify HEAD still equals the independently reviewed SHA. Record one fail per finding; never aggregate or invent verdicts.
+Only the delivering agent writes deviations and verdicts with `scripts/log-handback.sh`.
+For a failed or blocked deviation, follow [Same-Class Escalation](#same-class-escalation)
+for the class, disposition and any research provenance; no reviewer SHA is needed.
+For a verdict, verify HEAD still equals the independently reviewed SHA and use
+[Review handback records](../../docs/observability-and-trace-schema.md#review-handback-records).
+Record one fail per finding; never aggregate or invent verdicts.
 
 ### Scoped repair currency
 
