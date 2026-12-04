@@ -16,36 +16,20 @@ required lifecycle step before continuing.
 
 ## 0. Project shape (read this once)
 
-The harness is designed for incremental, issue-driven delivery. It does not define the product
-domain itself; each repository supplies its own project contract under `docs/` and links the
-important sources of truth from its own `AGENTS.md`.
-
-- One issue ≈ one **deliverable** with clear acceptance criteria and verification sensors.
-- Project-specific phasing, milestones, and external commitments live in `docs/` or the GitHub
-  issue body, not in the harness rules.
-- Issues mechanise the project contract: each one should be small enough to review, test, and
-  merge without leaving half-finished work behind.
+Each repository links its product contract from `AGENTS.md`. Keep project milestones and
+external commitments in its docs or issues. Scope each issue to one testable, mergeable deliverable.
 
 ## 1. Session scope
 
-An authorized issue-delivery session completes all required features sequentially,
-then continues through independent review, required repairs, candidate-bound
-approval, final applicable validation, PR publication, green CI, merge and verified
-closeout (§3). "One feature at a time" defines execution order and verification
-granularity, not one feature per session. After each verified feature, commit,
-push and update progress, then immediately select the next required feature.
-Do not stop or request permission at routine feature boundaries. Repair items
-follow the same sequential discipline; when all items pass on entry, continue
-directly to preparation and review.
+An authorized issue runs through **verified closeout** (§3). Complete features and repairs
+sequentially: verify, protect outgoing content, commit and push, update progress, then
+select the next item without a permission pause. If all items pass, proceed to review.
+Pending CI means wait. Diagnose recoverable failures within escalation limits; never
+bypass gates or fabricate completion.
 
-An explicit planning-only, review-only, one-feature-only or pause request narrows
-the endpoint. The latest explicit user instruction governs, including a pause
-or cancellation after resumption; an approved issue does not override it.
-Genuine safety, authorization and escalation blocks still stop unsafe progress.
-Pending CI is a wait state, not completion or a reason for automatic handback.
-Diagnose and repair recoverable failures within the existing escalation limits;
-never retry indefinitely, bypass gates or fabricate completion. Authorization
-for this issue does not authorize unrelated issues or scope expansion.
+The latest explicit planning-only, review-only, one-feature-only, pause or cancellation
+request governs, even after resumption. Stop for genuine safety, authority or escalation
+blocks; authorization for one issue does not extend to another.
 
 ### Authorization
 
@@ -71,50 +55,25 @@ Use [Agent-span conventions](#agent-span-conventions) for verdict fields and
 Before authenticated GitHub operations call `harness_identity_activate`;
 never run `gh auth switch`.
 
-1. **Get into the right worktree.**
-   - **Starting an issue:** run `./scripts/start-issue.sh <N>` from the **main checkout**. It runs
-     `./scripts/init.sh` and, only on a green environment, creates branch
-    `feature/issue-NN-<slug>` and an isolated worktree at
-    `<repo>/.worktrees/issue-NN`, scaffolds
-     `.copilot-tracking/issues/issue-NN/`, and prints the `cd` path. Work happens **in that
-     worktree**, never directly on the main checkout. For cloud / infrastructure / deploy work
-     (e.g. an Azure / Foundry project), run `REQUIRE_AZ=1 ./scripts/start-issue.sh <N>`.
-   - **Resuming an issue:** `cd` into its existing worktree and run `./scripts/init.sh` for a fresh
-     preflight.
-   - `./scripts/init.sh` is the preflight sensor itself: `gh` login HARD-FAIL, `az` login WARN unless
-     `REQUIRE_AZ=1`, signing WARN, and project-surface gates run when their files exist. It detects
-     docs-only, Python, Go, pnpm, and Terraform surfaces and reports explicit skip reasons for
-     missing optional tools. Fix any hard failure before doing anything else.
-2. Read the project-specific contract docs linked from the project's `AGENTS.md`, then
-  `.copilot-tracking/issues/<issue>/progress.md` and
-   `.copilot-tracking/issues/<issue>/plan.md` (if present), and `git log --oneline -20` for
-   this issue's working state.
-3. Read `feature_list.json`; pick the **highest-priority eligible `passes:false`**
-   feature. Execute one item at a time, then continue selecting under §1.
-4. Read the **GitHub issue itself — description _and_ comments** with
-   `gh issue view <N> --json title,body,comments`. GitHub Issues are the single source of truth for issue
-  requirements; the repo keeps **no** local issue-draft files (don't recreate them). For
-  underlying spec detail, read the relevant project docs under `docs/`.
-5. Run a quick smoke check from the project validation docs, or `./scripts/init.sh` while docs-only,
-  to confirm the repo isn't already broken before you add to it.
-6. Scratch output goes to `.copilot-tracking/tmp/` (gitignored); `/tmp` is read-only in sandboxed runs.
+1. Start from the main checkout with `./scripts/start-issue.sh <N>`. It runs preflight,
+   creates `feature/issue-NN-<slug>` and `.worktrees/issue-NN`, and prints where to work.
+   Never implement on main. To resume, enter the existing worktree and run `./scripts/init.sh`.
+   Set `REQUIRE_AZ=1` for cloud/infrastructure/deployment. GitHub auth is required;
+   Azure auth is otherwise optional, signing warns, and detected project gates apply.
+   Resolve hard preflight failures first.
+2. Read **both description and comments**: `gh issue view <N> --json title,body,comments`.
+   GitHub owns requirements; do not create local issue drafts. Read project contracts
+   linked by `AGENTS.md`, the issue's progress and plan, and `git log --oneline -20`.
+3. Confirm the baseline with the project's smoke check (`./scripts/init.sh` for docs-only).
+   Select the highest-priority eligible `passes:false` item, or prepare for review if done.
+   Put scratch in `.copilot-tracking/tmp/`, not the source tree or `/tmp`.
 
 ### Per-issue working directory (`.copilot-tracking/issues/issue-NN/`)
 
-Every issue gets one local working directory — gitignored, **never committed**, but
-**local-persistent across sessions** so a human can open and read it at any time. It is the
-human-readable companion to the GitHub issue. Standard contents:
-
-- `feature_list.json` — the feature breakdown + per-feature sensors (single source of progress truth).
-- `plan.md` — the implementation plan for the issue: problem statement, approach, the layered/phased
-  steps, key decisions, and verification gates. **Write the plan here, not in a session-scratch
-  folder**, so the human can review and follow it. Create it when you start non-trivial issue work
-  and update it at milestones.
-- `progress.md` — running log: what changed, which features flipped, commit shas, next feature to pick.
-
-Use per-issue progress, not the retired repo-wide `docs/PROGRESS.md` journal.
-The Action Log is rendered from trace spans; the surrounding progress records
-the current state and next step.
+Keep human-readable local tracking here across sessions; never commit it. `feature_list.json`
+owns criterion/sensor state. `progress.md` records changes, evidence, SHAs and next step;
+the Action Log is rendered from spans. For non-trivial work keep the problem, approach,
+decisions and verification plan in `plan.md` and update it at milestones.
 
 ## 3. Deliver the issue (one agent, one context — #352)
 
@@ -214,67 +173,33 @@ Workflow per issue:
 
 ### Shared test execution budget
 
-One required validation run shares a hard 900-second cumulative test wall-time
-budget across profiles, sensors and nested runners. Parallel work counts elapsed
-union. Compose existing budget-aware commands with
-`./scripts/validation/validate.sh bash -euc '<commands>'`; for final local
-validation compose `./scripts/init.sh` and `./scripts/run-sensors.sh --gate pre-pr`
-inside that one session. CI similarly shares profile tests and sensors; release,
-maintenance and explicit evaluation boundaries retain the same budget.
-Separate TDD iterations and local/remote runs are separate sessions, not a
-lifetime issue budget.
+Apply the [shared budget contract](../../docs/HARNESS.md#shared-test-execution-budget):
+one required run has 900 seconds of cumulative test wall time across profiles, sensors
+and nested runners (parallel overlap counts once). 600 seconds is a target, not a cutoff.
+For final local validation run
+`./scripts/validation/validate.sh bash -euc './scripts/init.sh && ./scripts/run-sensors.sh --gate pre-pr'`.
+CI, release, maintenance and explicit evaluation boundaries use the same budget.
+Separate TDD iterations and local/remote runs are distinct sessions. Independent install,
+build, format, lint and typecheck are excluded; preparation inside a test counts.
+Exhaustion stops tests with bounded cleanup and a nonzero diagnostic, never successful
+evidence. Do not reset, extend, split or disable the budget or narrow coverage to fit;
+escalate a genuine conflict to the owner.
 
-600 seconds remains a performance target, not an execution cutoff. Preserve
-required coverage when a run exceeds that target.
-
-Independent dependency installation, build, format, lint and typecheck phases
-are excluded. Preparation performed inside a test command counts. Exhaustion
-stops the active test group with bounded cleanup, exits nonzero with elapsed,
-budget and phase diagnostics, forbids later tests and successful gate evidence.
-Do not extend/reset/disable the limit, split one required run into fresh budgets,
-or narrow coverage to fit. Escalate real coverage/budget conflicts for a human
-scope/design ruling. See [the runtime contract](../../docs/HARNESS.md#shared-test-execution-budget).
-
-**Claims are audited against tool output.** Before reporting any step, feature, or issue as
-complete, verify the claim against an actual tool result (test output, gh state query, file
-content) — never from memory of intending to run it. A status line that names a check must be
-backed by that check's real output in this session; the merge gate (#328) enforces this for
-merges, and the same standard applies to every completion claim. A claim that
-N test files passed requires the matching HEAD-bound
-`SENSORS ... ran=N failed=0` runner output; ad-hoc shell glob output is not evidence, and
-the durable record of that output is the runner's own `sensor-evidence.jsonl` row (#441),
-not an agent transcription.
+Verify every completion claim against actual tool output in this session. A count of
+passing sensors requires the matching HEAD-bound `SENSORS ... ran=N failed=0` and
+runner-written `sensor-evidence.jsonl` row; intentions or hand-copied output do not count.
 
 ### Risk-proportionate delivery
 
-Use the [workflow classification rubric](workflow-tiers.instructions.md) to
-route clearly read-only work and clearly low-risk corrections directly. For
-other changes, investigate enough to choose the approach and determine Tier 2/3
-before implementation. Known risks and authorization limits apply throughout.
-Conclude planning with the tier, its impact-based reason and any missing
-preparation in existing progress or conversation; this is not another gate or
-approval pause. Reuse valid plans and evidence when a suspected risk is ruled
-out; extend only missing preparation when risk increases. Reassess material new
-findings before crossing the affected boundary. Unresolved credible critical
-risk cannot be silently treated as contained work.
-
-For a contained, reversible change with understood behavior and no new material
-trust, data-loss or external-side-effect risk, use a short approach in the existing
-issue progress or conversation instead of a separate `plan.md`. Keep the fixed
-feature base and criterion/sensor record in local tracking. One real criterion
-needs one feature, not an artificial breakdown. Use `concise` independent review:
-it reduces report size, not the finding pass or required verdicts.
-
-Use a fuller plan and `full` review when material risk or consequential unresolved
-contracts warrant them. Investigate uncertainty that could change the approach;
-unfamiliarity, file count or planning depth alone do not establish higher risk.
-Honor deeper-planning requests without automatically escalating classification.
-Ask for human decisions
-when requirements, authorization or consequential tradeoffs remain unresolved,
-not at routine milestones with no decision to make.
-
-Both paths follow §3 without bypass flags, fake evidence, additional tier files
-or an alternate gate engine.
+Use the [workflow tiers](workflow-tiers.instructions.md). Route clear read-only and low-risk
+work directly. Otherwise investigate before classifying; before implementation record the
+tier, impact-based reason and missing preparation in progress or conversation. For contained
+reversible work, a short approach and `concise` review suffice. Use a fuller plan and `full`
+review for material risk or consequential unresolved contracts. Neither changes gate eligibility.
+Honor deeper planning without equating complexity or unfamiliarity with risk. Preserve valid
+evidence; reassess before crossing a newly affected boundary, extending only missing preparation.
+Do not treat unresolved credible critical risk as contained. Ask only for consequential
+decisions, not a routine approval. No additional tier file or gate engine.
 
 **Review profile at issue completion.** At issue completion (all features `passes:true`), the single end-of-issue review
 runs under [Review acceptance policy](#review-acceptance-policy), returning the
