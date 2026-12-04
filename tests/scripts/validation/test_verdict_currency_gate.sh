@@ -92,7 +92,7 @@ approve() {
 }
 
 # --- S1 verdict-at-head -------------------------------------------------------
-printf 'v1\n' > product.txt
+printf 'message="value one"\n' > product.txt
 git add product.txt
 git commit -q -m "feat: product v1"
 write_feature_list
@@ -104,6 +104,13 @@ if ! approve; then
 fi
 [ -f "$MARKER" ] || fail "S1: approved-head marker missing"
 emit "verdict at HEAD passes"
+
+git checkout -qb feature/issue-01-whitespace HEAD^
+printf 'message="value  one"\n' > product.txt
+git add product.txt
+git commit -qm "feat: different literal on same base"
+if approve; then fail "altered string literal reused the original verdict"; fi
+git checkout -q feature/issue-01-fixture
 
 # --- S2 stale-verdict (the issue-21 sequence) ---------------------------------
 marker_before="$(cat "$MARKER")"
