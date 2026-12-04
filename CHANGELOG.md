@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.51.4 (2026-12-04)
+
+### Bug Fixes
+
+- **#587**: Read complete issue requirements
+  ([#592](https://github.com/weijen/agent-delivery-harness/pull/592),
+  [`6a94e56`](https://github.com/weijen/agent-delivery-harness/commit/6a94e56a484ffe6307c88329ff2f129b58a57397))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.51.3
+  ([`9ee21bc`](https://github.com/weijen/agent-delivery-harness/commit/9ee21bc850d6b959a5da1651e23bcba49c87fb8b))
+
+
 ## v0.51.3 (2026-12-03)
 
 ### Bug Fixes
