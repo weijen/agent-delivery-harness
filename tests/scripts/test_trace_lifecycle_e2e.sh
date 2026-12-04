@@ -91,8 +91,12 @@ link_tools() {
 # pr list returns the merged PR record so finish_progress_finalize can
 # confirm the merge evidence.
 write_fake_gh() {
+  export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
   cat > "$1" <<'SH'
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+source "$MERGE_FIXTURE"
+merge_fixture_response "$@" && exit 0
 case "$1 ${2:-}" in
   "issue view") printf 'Lifecycle trace fixture\n'; exit 0 ;;
   "pr view")
@@ -132,7 +136,7 @@ SH
 BIN="${TMP_DIR}/bin"
 link_tools "$BIN" bash sh env git basename dirname mkdir rmdir rm cat sed tr cut \
   grep printf jq date od wc awk sort comm uniq mktemp head tail ls cp mv ln touch \
-  uname true false find shasum sha256sum
+  uname true false find shasum sha256sum perl
 write_fake_gh "${BIN}/gh"
 export GH_STATE="${TMP_DIR}/gh.state"
 export GH_LOG="${TMP_DIR}/gh.log"

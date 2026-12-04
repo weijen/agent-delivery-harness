@@ -213,8 +213,12 @@ run_upgrade() (
 		>"${target}/.github/harness-identity.env"
 	printf '/.github/harness-identity.env\n' >>"${target}/.git/info/exclude"
 	mkdir -p "${TMP_DIR}/preflight-bin" "${target}/tests/scripts/lifecycle"
+	export MERGE_FIXTURE="${target}/tests/scripts/lib/merge-evidence-fixture.sh"
 	cat >"${TMP_DIR}/preflight-bin/gh" <<'SH'
 #!/usr/bin/env bash
+# shellcheck source=/dev/null
+source "$MERGE_FIXTURE"
+FAKE_PR_NUMBER=81 merge_fixture_response "$@" && exit 0
 case "$1" in
 	auth)
 		if [ "${2:-}" = token ]; then
@@ -350,7 +354,7 @@ SH
 		(cd "${linked}/nested/cwd" && PATH="${TMP_DIR}/preflight-bin:${PATH}" \
 			INSTALLED_MERGE_LOG="$merge_log" INSTALLED_CI_GREEN=1 "${linked}/${entry}" --squash) \
 			>"$layout_log" 2>&1 || fail_layout "${profile} installed merge failed despite green checks"
-		if ! grep -q 'pr merge 81 --squash' "$merge_log" || ! grep -q 'PR #81 merged' "$layout_log"; then
+		if ! grep -q 'pr merge 81 --match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --squash' "$merge_log" || ! grep -q 'PR #81 merged' "$layout_log"; then
 			fail_layout "${profile} installed merge lost flags or authoritative confirmation"
 		fi
 	finish_issue=81

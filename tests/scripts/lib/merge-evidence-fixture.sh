@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Shared responses for lifecycle fixtures invoking the merge wrapper.
+merge_fixture_response() {
+  local head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  local synthetic=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  local tested="$head" identity='Harness smoke' path='.github/workflows/harness-smoke.yml'
+  local status=completed conclusion=success
+  case "${FAKE_EVIDENCE:-}" in
+    synthetic) tested="$synthetic" ;;
+    stale) tested=cccccccccccccccccccccccccccccccccccccccc ;;
+    unrelated) path='.github/workflows/other.yml' ;;
+    wrong-job) identity='Other job' ;;
+    skipped|neutral|cancelled|failure) conclusion="$FAKE_EVIDENCE" ;;
+    pending) status=in_progress; conclusion='' ;;
+  esac
+  case "$1 $2" in
+    'api repos/{owner}/{repo}/pulls/'*)
+      printf '{"number":%d,"state":"open","head":{"sha":"%s"},"merge_commit_sha":"%s"}\n' "${2##*/}" "$head" "$synthetic" ;;
+    'pr checks')
+      [[ "$*" == *'--json name,state,link'* ]] || return 1
+      case "${FAKE_EVIDENCE:-}" in
+        malformed) echo 'not JSON' ;;
+        missing) echo '[]' ;;
+        *) echo '[{"name":"Harness smoke","state":"SUCCESS","link":"https://github.com/example/test/actions/runs/10/job/20"}]' ;;
+      esac ;;
+    'api repos/{owner}/{repo}/actions/jobs/20')
+      printf '{"id":20,"run_id":10,"run_attempt":1,"name":"%s","status":"%s","conclusion":"%s","head_sha":"%s"}\n' "$identity" "$status" "$conclusion" "$tested" ;;
+    'api repos/{owner}/{repo}/actions/runs/10')
+      printf '{"id":10,"run_attempt":1,"event":"pull_request","path":"%s","status":"completed","conclusion":"success","head_sha":"%s","pull_requests":[{"number":%d,"head":{"sha":"%s"}}]}\n' "$path" "$tested" "${FAKE_PR_NUMBER:-123}" "$head" ;;
+    *) return 1 ;;
+  esac
+}
