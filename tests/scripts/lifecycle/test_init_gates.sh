@@ -197,7 +197,7 @@ grep -q "node tests passing" "$OUT" || { cat "$OUT"; exit 1; }
 grep -q "terraform fmt clean" "$OUT" || { cat "$OUT"; exit 1; }
 grep -qF "uv run pytest -q" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; exit 1; }
 grep -qF "pnpm run test" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; exit 1; }
-grep -qF "terraform fmt -check -recursive" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; exit 1; }
+grep -qF "fmt -check" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; exit 1; }
 
 # Both paths must inspect their own checkout, even from an unrelated cwd.
 git config user.name "Harness Test"
@@ -353,6 +353,61 @@ if run_init "$r" AZ_OK=0 REQUIRE_AZ=1; then
   cat "$OUT"; fail "REQUIRE_AZ=1 with az down must be a hard failure"
 fi
 grep -qi "REQUIRE_AZ=1" "$OUT" || { cat "$OUT"; fail "missing REQUIRE_AZ hard-fail message"; }
+
+# Required Terraform preflight must inspect each source directory, not $PWD.
+r="$(new_repo terraform)"
+deep="infra/stacks/deep/example stack"
+mkdir -p "$r/$deep/.terraform" "$r/infra/other" "$r/.worktrees/unrelated"
+printf 'output "bad" { value = var.not_declared }\n' >"$r/$deep/main.tf"
+printf '{}\n' >"$r/infra/other/main.tf.json"
+printf 'invalid\n' >"$r/.worktrees/unrelated/main.tf"
+if run_init "$r" REQUIRE_AZ=1; then fail "required Terraform CLI missing but preflight passed"; fi
+grep -qi 'terraform.*not installed' "$OUT" || { cat "$OUT"; fail "missing tool not diagnosed"; }
+run_init "$r" REQUIRE_AZ=0 || fail "optional missing Terraform should warn"
+cat >"$BIN/terraform" <<'SH'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  -chdir=*) cd "${1#-chdir=}"; shift ;;
+esac
+printf '%s|%s\n' "$PWD" "$*" >>"$TF_LOG"
+case "$1" in
+  fmt) [ "$*" = "fmt -check" ];;
+  init) [[ " $* " == *' -backend=false '* && " $* " == *' -input=false '* && " $* " == *' -lockfile=readonly '* ]] &&
+    [ "${BREAK_INIT:-0}" = 0 ] && printf '%s\n' "$PWD" >"$TF_DATA_DIR/proof";;
+  validate) [ "$(cat "$TF_DATA_DIR/proof")" = "$PWD" ] && ! grep -qs 'var.not_declared' main.tf;;
+  *) exit 1;;
+esac
+SH
+chmod +x "$BIN/terraform"
+if run_init "$r" REQUIRE_AZ=1 TF_LOG="$r/log"; then fail "empty root hid invalid nested variable"; fi
+grep -Fq "$deep|validate" "$r/log" || fail "did not validate deep configuration"
+printf 'output "good" { value = 1 }\n' >"$r/$deep/main.tf"
+run_init "$r" REQUIRE_AZ=1 TF_LOG="$r/log" || { cat "$OUT"; fail "independent roots failed"; }
+grep -Fq 'infra/other|validate' "$r/log" || fail "second JSON configuration not validated"
+if grep -Fq '.worktrees/' "$r/log"; then fail "validated unrelated worktree"; fi
+if run_init "$r" REQUIRE_AZ=1 TF_LOG="$r/log" BREAK_INIT=1; then fail "failed init passed"; fi
+grep -qi 'terraform init failed' "$OUT" || fail "failed init not diagnosed"
+rm "$BIN/terraform"
+if command -v terraform >/dev/null 2>&1; then
+  ln -s "$(command -v terraform)" "$BIN/terraform"
+  printf 'output "bad" { value = var.not_declared }\n' >"$r/$deep/main.tf"
+  if run_init "$r" REQUIRE_AZ=1 CHECKPOINT_DISABLE=1; then fail "real Terraform accepted invalid nested root"; fi
+  grep -qi 'undeclared input variable' "$OUT" || { cat "$OUT"; fail "wrong Terraform failure"; }
+  printf 'output "good" { value = 1 }\n' >"$r/$deep/main.tf"
+  run_init "$r" REQUIRE_AZ=1 CHECKPOINT_DISABLE=1 || { cat "$OUT"; fail "valid provider-free Terraform failed"; }
+  rm "$BIN/terraform"
+fi
+mv "$BIN/find" "$BIN/real-find"
+cat >"$BIN/find" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *'*.tf.json'*) exit 1;; esac
+exec real-find "$@"
+SH
+chmod +x "$BIN/find"
+if run_init "$r" REQUIRE_AZ=1; then fail "failed discovery treated as empty"; fi
+grep -qi 'Terraform configuration discovery failed' "$OUT" || fail "missing discovery failure diagnostic"
+mv -f "$BIN/real-find" "$BIN/find"
 
 # --- 3. Commit signing disabled is a WARNING ---------------------------------
 r="$(new_repo signing)"
