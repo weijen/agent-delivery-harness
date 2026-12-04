@@ -391,6 +391,9 @@ grep -qi 'terraform init failed' "$OUT" || fail "failed init not diagnosed"
 rm "$BIN/terraform"
 if command -v terraform >/dev/null 2>&1; then
   ln -s "$(command -v terraform)" "$BIN/terraform"
+  # Terraform loads linked source files too; this must remain a selected root.
+  mv "$r/$deep/main.tf" "$r/shared-source.hcl"
+  ln -s ../../../../shared-source.hcl "$r/$deep/main.tf"
   printf 'output "bad" { value = var.not_declared }\n' >"$r/$deep/main.tf"
   if run_init "$r" REQUIRE_AZ=1 CHECKPOINT_DISABLE=1; then fail "real Terraform accepted invalid nested root"; fi
   grep -qi 'undeclared input variable' "$OUT" || { cat "$OUT"; fail "wrong Terraform failure"; }

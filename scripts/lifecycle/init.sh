@@ -227,7 +227,7 @@ if find . -type d \( -name .git -o -name .terraform -o -name .terragrunt-cache \
     -o -name .worktrees -o -name .copilot-tracking -o -name node_modules \
     -o -name .venv -o -name venv -o -name vendor -o -name build -o -name dist \
     -o -name target -o -name .cache \) -prune -o \
-    -type f \( -name '*.tf' -o -name '*.tf.json' \) -print0 >"$tf_scratch/files"; then
+    \( -name '*.tf' -o -name '*.tf.json' \) \( -type f -o -type l \) -print0 >"$tf_scratch/files"; then
   while IFS= read -r -d '' tf_file; do
     tf_root="${tf_file%/*}"
     ancestor="$tf_root"
@@ -235,6 +235,10 @@ if find . -type d \( -name .git -o -name .terraform -o -name .terragrunt-cache \
       [ ! -e "$ancestor/.git" ] || continue 2
       ancestor="${ancestor%/*}"
     done
+    if [ ! -f "$tf_file" ]; then
+      note_fail "Terraform configuration is not a regular file: $tf_file"
+      continue
+    fi
     for existing in "${tf_roots[@]+"${tf_roots[@]}"}"; do
       [ "$existing" != "$tf_root" ] || continue 2
     done
