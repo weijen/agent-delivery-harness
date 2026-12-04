@@ -133,7 +133,7 @@ ci_gate() {
     exit 1
   fi
 
-  if ! ci_required_jobs >/dev/null; then
+  if ! (cd "$repo_root" && ci_required_jobs >/dev/null); then
     red "✗ ci-gate error: cannot establish applicable project-check declarations."
     exit 1
   fi

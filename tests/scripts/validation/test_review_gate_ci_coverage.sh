@@ -74,7 +74,8 @@ cp "${TMP_DIR}/python.profile.sh" "${A}/profiles/python.profile.sh"
 grep -qi 'ci-gate.*error' "$OUT" \
   || { cat "$OUT"; fail "surface detector failure must report a ci-gate error"; }
 
-if run_a ./scripts/validation/review-gate.sh ci-gate; then
+mkdir -p "$A/docs"
+if (cd "$A/docs" && "$A/scripts/validation/review-gate.sh" ci-gate) >"$OUT" 2>&1; then
   cat "$OUT"; fail "ci-gate must FAIL CLOSED when a code surface has no project CI"
 fi
 grep -qi "declaration missing for: python" "$OUT" || { cat "$OUT"; fail "ci-gate failure must identify missing declaration"; }
