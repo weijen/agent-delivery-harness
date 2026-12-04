@@ -35,7 +35,7 @@ After any context compaction, re-read this block before continuing.
   environment configuration, never hard-coded credentials or raw privileged calls
   from a worktree.
 - GitHub issue descriptions **and comments** are the requirements authority:
-  `gh issue view <N> --comments`. Local tracking is progress, not an issue draft.
+  `gh issue view <N> --json title,body,comments`. Local tracking is progress, not an issue draft.
 - Deliver one criterion-sized `feature_list` item at a time with TDD and scoped
   sensors. `passes:true` requires regression evidence and real runtime evidence
   when a boundary exists. Commit and push each completed feature, update progress,
