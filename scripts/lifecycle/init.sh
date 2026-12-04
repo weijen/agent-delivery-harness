@@ -220,7 +220,34 @@ fi
 [ -f "$PWD/package.json" ] && has_node=1
 [ -f "$PWD/Gemfile" ] && has_ruby=1
 { [ -f "$PWD/pom.xml" ] || [ -f "$PWD/build.gradle" ] || [ -f "$PWD/build.gradle.kts" ]; } && has_java=1
-if find "$PWD" -maxdepth 3 -name '*.tf' -not -path '*/.terraform/*' -print -quit | grep -q .; then has_terraform=1; fi
+tf_scratch="$(mktemp -d)"
+trap 'rm -rf "$tf_scratch"' EXIT
+tf_roots=()
+if find . -type d \( -name .git -o -name .terraform -o -name .terragrunt-cache \
+    -o -name .worktrees -o -name .copilot-tracking -o -name node_modules \
+    -o -name .venv -o -name venv -o -name vendor -o -name build -o -name dist \
+    -o -name target -o -name .cache \) -prune -o \
+    \( -name '*.tf' -o -name '*.tf.json' \) \( -type f -o -type l \) -print0 >"$tf_scratch/files"; then
+  while IFS= read -r -d '' tf_file; do
+    tf_root="${tf_file%/*}"
+    ancestor="$tf_root"
+    while [ "$ancestor" != . ]; do
+      [ ! -e "$ancestor/.git" ] || continue 2
+      ancestor="${ancestor%/*}"
+    done
+    if [ ! -f "$tf_file" ]; then
+      note_fail "Terraform configuration is not a regular file: $tf_file"
+      continue
+    fi
+    for existing in "${tf_roots[@]+"${tf_roots[@]}"}"; do
+      [ "$existing" != "$tf_root" ] || continue 2
+    done
+    tf_roots+=("$tf_root")
+    has_terraform=1
+  done <"$tf_scratch/files"
+else
+  note_fail "Terraform configuration discovery failed" "inspect find diagnostics; partial results cannot establish coverage"
+fi
 
 # The Go, Node, Ruby, and Java descriptors are sourced late (step 6) so they do
 # not clobber Python's PROFILE_* before the Python gate loop runs. Extract just
@@ -350,12 +377,23 @@ else
 
   if [ "$has_terraform" = "1" ]; then
     if command -v terraform >/dev/null 2>&1; then
-      if terraform fmt -check -recursive >/dev/null 2>&1; then note_ok "terraform fmt clean"; else note_fail "terraform fmt failed" "terraform fmt -recursive"; fi
-      if find "$PWD" -name '.terraform' -type d -print -quit | grep -q .; then
-        if terraform validate >/dev/null 2>&1; then note_ok "terraform validate clean"; else note_fail "terraform validate failed" "terraform validate"; fi
-      else
-        note_warn "Terraform surface detected but .terraform is absent — skipping terraform validate" "run terraform init in the relevant module"
-      fi
+      for tf_root in "${tf_roots[@]}"; do
+        if terraform -chdir="$tf_root" fmt -check; then note_ok "terraform fmt clean: $tf_root"; else note_fail "terraform fmt failed: $tf_root"; fi
+        if [ "${REQUIRE_AZ:-0}" != 1 ] && [ ! -d "$tf_root/.terraform" ]; then
+          note_warn "skipping optional Terraform validation (not initialized): $tf_root"
+          continue
+        fi
+        tf_data="$(mktemp -d "$tf_scratch/data.XXXXXX")"
+        if ! TF_DATA_DIR="$tf_data" terraform -chdir="$tf_root" init -backend=false -input=false -lockfile=readonly; then
+          note_fail "terraform init failed: $tf_root" "check module availability and provider locks"
+        elif TF_DATA_DIR="$tf_data" terraform -chdir="$tf_root" validate; then
+          note_ok "terraform validate clean: $tf_root"
+        else
+          note_fail "terraform validate failed: $tf_root"
+        fi
+      done
+    elif [ "${REQUIRE_AZ:-0}" = 1 ]; then
+      note_fail "terraform not installed (REQUIRE_AZ=1)" "install terraform to validate the discovered configurations"
     else
       note_warn "Terraform surface detected but terraform is not installed — skipping Terraform gates" "install terraform to run fmt/validate"
     fi

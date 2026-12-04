@@ -858,7 +858,7 @@ label, dependency sync, and local gate commands:
 - Node.js (`package.json`): prettier, eslint, optional tsc, and the project's test script — pnpm when the project declares it, otherwise npm.
 - Java (scaffold skeleton; `pom.xml`, `build.gradle`, or `build.gradle.kts`): optional Spotless and Checkstyle/PMD/SpotBugs, plus the test task — Maven or Gradle, preferring `./mvnw`/`./gradlew` wrappers.
 - Ruby (scaffold skeleton; `Gemfile`): standardrb or RuboCop and RSpec or Minitest, plus a typecheck gate only when Sorbet/Steep is configured.
-- Terraform: `terraform fmt -check -recursive`, plus `terraform validate` when initialized.
+- Terraform: each directory containing a `*.tf` or `*.tf.json` source file is a validation root, including reusable modules. Discovery has no depth limit and omits dependency caches, generated build output, harness tracking, and other checkouts. Preflight checks formatting per root. With `REQUIRE_AZ=1`, every selected root must initialize and validate; missing tools, discovery errors and unsuccessful initialization or validation fail preflight. Initialization uses a separate temporary data directory, `-backend=false -input=false -lockfile=readonly`, and may need access to locked providers and module sources. In optional mode a missing CLI or a root without its own `.terraform` directory is an explicit skip, not validation evidence. Local validation neither reads production state nor authorizes provisioning.
 
 Missing optional tools are explicit skips or warnings. Hard requirements such as `git`, `gh`, and GitHub auth remain
 hard failures.

@@ -90,7 +90,7 @@ grep -Fq "ShellCheck version mismatch: local unknown, CI ${ci_version}" \
 
 ABSENT="${TMP_DIR}/absent"
 make_fixture "$ABSENT" "absent"
-for tool in awk bash basename dirname find git grep sed tr; do
+for tool in awk bash basename dirname find git grep mktemp rm sed tr; do
   ln -s "$(command -v "$tool")" "${ABSENT}/bin/${tool}"
 done
 (

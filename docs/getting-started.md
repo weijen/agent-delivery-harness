@@ -284,7 +284,9 @@ for **Python and Node.js**; **Go, Java, and Ruby** are generator-supported
 | **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) | Spring Boot, Quarkus |
 | **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep | Rails, Sinatra, Hanami |
 
-Terraform surfaces (`*.tf`) additionally run `terraform fmt`/`validate`. A
+For Terraform work, use `REQUIRE_AZ=1` to require backend-disabled initialization
+and validation in [each configuration directory](HARNESS.md#lifecycle).
+Optional preflight can skip uninitialized roots; it is not provisioning evidence. A
 project can carry more than one surface — `init.sh` detects each and runs the
 matching gates. This repository's Python evaluation source activates sync, ruff
 and mypy. Pytest reports a skip when no Python tests are collected; the
