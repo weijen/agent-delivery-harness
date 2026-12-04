@@ -92,7 +92,7 @@ never run `gh auth switch`.
 3. Read `feature_list.json`; pick the **highest-priority eligible `passes:false`**
    feature. Execute one item at a time, then continue selecting under §1.
 4. Read the **GitHub issue itself — description _and_ comments** with
-   `gh issue view <N> --comments`. GitHub Issues are the single source of truth for issue
+   `gh issue view <N> --json title,body,comments`. GitHub Issues are the single source of truth for issue
   requirements; the repo keeps **no** local issue-draft files (don't recreate them). For
   underlying spec detail, read the relevant project docs under `docs/`.
 5. Run a quick smoke check from the project validation docs, or `./scripts/init.sh` while docs-only,

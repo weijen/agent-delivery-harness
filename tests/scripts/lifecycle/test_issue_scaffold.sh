@@ -10,7 +10,16 @@ TMP_DIR="${ROOT}/.copilot-test-tmp/test-issue-scaffold.$$"
 mkdir -p "$TMP_DIR"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 mkdir -p "${TMP_DIR}/bin"
-printf '#!/usr/bin/env bash\nprintf "Fixture issue\\n"\n' >"${TMP_DIR}/bin/gh"
+cat >"${TMP_DIR}/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  'issue view '*' --json title -q .title') echo 'Fixture issue' ;;
+  'issue view 123 --comments') echo 'Additional requirement' ;;
+  'issue view 123 --json title,body,comments')
+    echo '{"title":"Fixture issue","body":"Primary requirement","comments":[{"body":"Additional requirement"}]}' ;;
+  *) exit 1 ;;
+esac
+SH
 chmod +x "${TMP_DIR}/bin/gh"
 export PATH="${TMP_DIR}/bin:${PATH}"
 
@@ -77,6 +86,12 @@ make_commit "initial"
   >"${TMP_DIR}/start-issue.out"
 WORKTREE="${TMP_DIR}/repo/.worktrees/issue-123"
 FEATURE_LIST="${WORKTREE}/.copilot-tracking/issues/issue-123/feature_list.json"
+
+read -r -a issue_args <<<"$(sed -n 's/^ *gh issue view \([^#]*\).*/\1/p' "${TMP_DIR}/start-issue.out")"
+gh issue view "${issue_args[@]}" | jq -e '
+  .title == "Fixture issue" and .body == "Primary requirement" and
+  [.comments[].body] == ["Additional requirement"]
+' >/dev/null || fail "startup command omitted issue requirements"
 
 for guidance in "${WORKTREE}/.copilot-tracking/issues/issue-123/progress.md" "${TMP_DIR}/start-issue.out"; do
   if grep -Eq 'planning-subagent|human-input gate|conductor authors' "$guidance"; then
