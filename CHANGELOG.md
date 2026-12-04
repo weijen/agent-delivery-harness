@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.51.7 (2026-12-04)
+
+### Bug Fixes
+
+- **#588**: Discover linked Terraform sources
+  ([#600](https://github.com/weijen/agent-delivery-harness/pull/600),
+  [`b2e49b9`](https://github.com/weijen/agent-delivery-harness/commit/b2e49b9dec728e7c86cf784e5fdec70acfad9c98))
+
+- **#588**: Validate actual Terraform roots
+  ([#600](https://github.com/weijen/agent-delivery-harness/pull/600),
+  [`b2e49b9`](https://github.com/weijen/agent-delivery-harness/commit/b2e49b9dec728e7c86cf784e5fdec70acfad9c98))
+
+
 ## v0.51.6 (2026-12-04)
 
 ### Bug Fixes
