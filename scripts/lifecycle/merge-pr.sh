@@ -260,6 +260,33 @@ if ! require_actions_job harness-smoke.yml 'Harness smoke'; then
   red "Refusing merge: missing successful candidate-bound Harness smoke workflow/job for $head_sha."
   exit 1
 fi
+# Read declarations and detect surfaces in the committed candidate, even when
+# invoked from a nested directory or a checkout with local-only changes.
+candidate_jobs() (
+  local root tmp
+  root="$(git rev-parse --show-toplevel)" || return 1
+  tmp="$(mktemp -d)" || return 1
+  trap 'rm -rf "$tmp"' EXIT
+  git clone --quiet --shared --no-checkout -- "$root" "$tmp/tree" || return 1
+  cd "$tmp/tree" || return 1
+  git -c core.hooksPath=/dev/null -c core.symlinks=false checkout --quiet --detach "$head_sha" || return 1
+  # Use the installed detector, not executable scripts from the candidate snapshot.
+  # shellcheck source=scripts/lib/ci-coverage-lib.sh
+  source "$SCRIPT_DIR/lib/ci-coverage-lib.sh" || return 1
+  ci_required_jobs
+)
+if ! project_jobs="$(candidate_jobs)"; then
+  red "Refusing merge: cannot determine required project jobs at $head_sha."
+  exit 1
+fi
+while IFS=$'\t' read -r workflow job; do
+  [ -n "$workflow" ] || continue
+  if [ "$workflow" = harness-smoke.yml ] && [ "$job" = 'Harness smoke' ]; then continue; fi
+  if ! require_actions_job "$workflow" "$job"; then
+    red "Refusing merge: no successful candidate-bound $workflow / $job at $head_sha."
+    exit 1
+  fi
+done <<<"$project_jobs"
 green "✓ CI checks are green for PR #${pr_number} at ${head_sha}"
 
 # _green_freeze <reason> — G3 (issue #450): CI is verified green at this

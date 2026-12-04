@@ -1121,6 +1121,10 @@ retains its checks. The installer does not supply or overwrite the project's dec
 Before publication, `review-gate.sh ci-gate` checks declarations and workflow paths, not PR
 results. Missing applicable declarations and invalid configuration fail closed. `SKIP_CI_GATE=1`
 can skip this pre-publication check with a logged warning; it is not a merge exemption.
+At merge, the wrapper detects surfaces and reads declarations from a temporary checkout of
+the exact PR head (the commit must be available locally). It verifies every applicable job
+with the same Actions run, job and candidate checks as Harness smoke. A workflow with an
+unsuitable trigger or a skipped job cannot satisfy that requirement.
 The job's wiring to the intended tests remains a reviewed project contract: a successful
 job conclusion alone cannot establish that every intended test step ran.
 

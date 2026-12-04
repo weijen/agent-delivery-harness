@@ -150,7 +150,7 @@ rc="${res%%$'\n'*}"
 [ "$rc" = "0" ] || fail "merge-pr.sh must succeed when CI checks are green (rc=${rc})"
 [ -f "$SENTINEL" ] || fail "merge-pr.sh must call 'gh pr merge' when CI checks are green"
 grep -q 'pr merge' "$SENTINEL" || fail "merge sentinel should record the gh pr merge call"
-grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "merge missing verified head guard"
+grep -q -- "--match-head-commit=$(git -C "$FIXREPO" rev-parse HEAD)" "$SENTINEL" || fail "merge missing verified head guard"
 
 for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale run-failed copied-link; do
   res="$(FAKE_EVIDENCE="$evidence" FAKE_CHECKS_OUT='Other check pass' run_merge "$SENTINEL")"
@@ -158,7 +158,7 @@ for evidence in missing malformed unrelated wrong-job skipped neutral cancelled 
 done
 res="$(FAKE_EVIDENCE=synthetic FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
 [ "${res%%$'\n'*}" = 0 ] || fail "synthetic CI refused"
-grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "synthetic CI must guard the PR head, not the merge SHA"
+grep -q -- "--match-head-commit=$(git -C "$FIXREPO" rev-parse HEAD)" "$SENTINEL" || fail "synthetic CI must guard the PR head, not the merge SHA"
 res="$(FAKE_EVIDENCE=moved FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
 [ "${res%%$'\n'*}" != 0 ] && [ -f "$SENTINEL" ] || fail "server-side candidate movement must reject merge"
 
@@ -200,6 +200,23 @@ rc="${res%%$'\n'*}"
 [ -f "$SENTINEL" ] || fail "merge-pr.sh must call 'gh pr merge' with pass-through flags when checks are green"
 grep -q -- '--squash' "$SENTINEL" || fail "pass-through flags should reach gh pr merge (got: $(cat "$SENTINEL"))"
 
+touch "$FIXREPO/product.py" "$FIXREPO/package.json"
+git -C "$FIXREPO" add product.py package.json
+git -C "$FIXREPO" commit -qm 'add project surfaces'
+res="$(SKIP_CI_GATE=1 FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "undeclared project merged with prepublication override"
+mkdir -p "$FIXREPO/.github/workflows"
+printf 'jobs: {}\n' >"$FIXREPO/.github/workflows/application.yml"
+printf '[{"surfaces":["python","node"],"workflow":"application.yml","job":"call / Validate"}]\n' >"$FIXREPO/.github/project-checks.json"
+git -C "$FIXREPO" add .github/project-checks.json .github/workflows/application.yml
+git -C "$FIXREPO" commit -qm 'declare combined validation'
+rm "$FIXREPO/product.py" "$FIXREPO/package.json" "$FIXREPO/.github/project-checks.json"
+for evidence in missing-project project-skipped project-stale; do
+  res="$(FAKE_EVIDENCE="$evidence" FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+  [ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "project merged with $evidence evidence"
+done
+res="$(FAKE_EVIDENCE=project-success FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" = 0 ] && [ -f "$SENTINEL" ] || fail "candidate-bound combined project job refused: $res"
 printf 'merge-pr ci gate passed\n'
 
 (

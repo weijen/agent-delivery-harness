@@ -49,6 +49,8 @@ for s in lib/test-budget-lib.sh create-pr.sh lifecycle/create-pr.sh merge-pr.sh 
   cp "${ROOT}/scripts/${s}" "${FIX}/scripts/${s}"
 done
 cp "${ROOT}/schemas/trace-schema.v1.json" "${FIX}/schemas/"
+mkdir -p "$FIX/profiles"
+cp "$ROOT/profiles/"{python,node}.profile.sh "$FIX/profiles/"
 git -C "$FIX" init -q -b main
 git -C "$FIX" config user.name t; git -C "$FIX" config user.email t@example.invalid
 printf '/.worktrees/\n.copilot-tracking/\n' > "${FIX}/.gitignore"

@@ -354,7 +354,7 @@ SH
 		(cd "${linked}/nested/cwd" && PATH="${TMP_DIR}/preflight-bin:${PATH}" \
 			INSTALLED_MERGE_LOG="$merge_log" INSTALLED_CI_GREEN=1 "${linked}/${entry}" --squash) \
 			>"$layout_log" 2>&1 || fail_layout "${profile} installed merge failed despite green checks"
-		if ! grep -q 'pr merge 81 --match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --squash' "$merge_log" || ! grep -q 'PR #81 merged' "$layout_log"; then
+		if ! grep -q "pr merge 81 --match-head-commit=$(git -C "$linked" rev-parse HEAD) --squash" "$merge_log" || ! grep -q 'PR #81 merged' "$layout_log"; then
 			fail_layout "${profile} installed merge lost flags or authoritative confirmation"
 		fi
 	finish_issue=81
