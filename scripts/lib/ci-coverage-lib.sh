@@ -134,7 +134,7 @@ ci_required_jobs() {
       type != "object" or keys != ["job","surfaces","workflow"] or
       (.workflow | type != "string" or (test("^[A-Za-z0-9_-][A-Za-z0-9._-]*\\.ya?ml\\z")|not)) or
       (.job | type != "string" or (test("\\S")|not) or test("[[:cntrl:]]")) or
-      (.surfaces | type != "array" or length == 0 or any(.[]; . as $id | ($known|split(" ")|index($id)) == null)))
+      (.surfaces | type != "array" or length == 0 or any(.[]; . as $id | type != "string" or ($known|split(" ")|index($id)) == null)))
     then invalid else . end |
     ($detected | split(" ") | map(select(length>0))) as $need |
     ($need - [.[].surfaces[]]) as $missing |

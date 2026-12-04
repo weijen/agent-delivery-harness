@@ -143,6 +143,8 @@ fi
 grep -qi 'missing for:.*node' "$OUT" || { cat "$OUT"; fail "multi-surface failure must name the uncovered surface (node)"; }
 declare_job "$A" '["python","node"]' ci.yaml 'Validate'
 run_a ./scripts/validation/review-gate.sh ci-gate || { cat "$OUT"; fail "combined validation declaration rejected"; }
+declare_job "$A" '["python","node",["python"]]' ci.yaml 'Validate'
+if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "non-string surface ID accepted"; fi
 printf '{}\n' > "${A}/.github/project-checks.json"
 if run_a ./scripts/validation/review-gate.sh ci-gate; then fail "malformed declaration accepted"; fi
 rm "${A}/package.json"
