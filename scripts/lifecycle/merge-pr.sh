@@ -233,6 +233,12 @@ require_actions_job() {
   ' >/dev/null
 }
 current_checks="$(gh pr checks "$pr_number" --json name,state,link)"
+if ! jq -e 'type == "array" and length > 0 and all(.[];
+    .state == "SUCCESS" or .state == "NEUTRAL" or .state == "SKIPPED")' \
+    <<<"$current_checks" >/dev/null; then
+  red "Refusing merge: candidate check rollup is missing, malformed, or not green."
+  exit 1
+fi
 if ! require_actions_job harness-smoke.yml 'Harness smoke'; then
   red "Refusing merge: missing successful candidate-bound Harness smoke workflow/job for $head_sha."
   exit 1

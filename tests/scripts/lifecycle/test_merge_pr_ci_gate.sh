@@ -152,7 +152,7 @@ rc="${res%%$'\n'*}"
 grep -q 'pr merge' "$SENTINEL" || fail "merge sentinel should record the gh pr merge call"
 grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "merge missing verified head guard"
 
-for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale; do
+for evidence in missing malformed unrelated wrong-job skipped neutral cancelled failure pending stale run-failed; do
   res="$(FAKE_EVIDENCE="$evidence" FAKE_CHECKS_OUT='Other check pass' run_merge "$SENTINEL")"
   [ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "merge attempted for $evidence evidence"
 done
@@ -161,6 +161,11 @@ res="$(FAKE_EVIDENCE=synthetic FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINE
 grep -q -- '--match-head-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$SENTINEL" || fail "synthetic CI must guard the PR head, not the merge SHA"
 res="$(FAKE_EVIDENCE=moved FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
 [ "${res%%$'\n'*}" != 0 ] && [ -f "$SENTINEL" ] || fail "server-side candidate movement must reject merge"
+
+res="$(FAKE_EVIDENCE=other-pending FAKE_CHECKS_OUT='checks pass' run_merge "$SENTINEL")"
+if [ "${res%%$'\n'*}" = 0 ] || [ -e "$SENTINEL" ]; then
+  fail "newer check rollup with pending application tests reached merge"
+fi
 
 # A successful merge command is not authoritative merge confirmation.
 SENTINEL="${TMP_DIR}/unconfirmed.log"
