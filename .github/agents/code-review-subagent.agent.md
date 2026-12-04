@@ -54,7 +54,7 @@ Use references for the decision at hand:
 - Apply [security-audit](../skills/security-audit/SKILL.md) when the changed
   surface meets the lifecycle's authoritative audit triggers.
 - When preparing verdict handback, use
-  [Agent-span conventions](../instructions/harness.instructions.md#agent-span-conventions)
+  [Review handback records](../../docs/observability-and-trace-schema.md#review-handback-records)
   for required fields and repair routing. Do not copy the schema into this prompt.
 
 ## Four Review Verdicts
@@ -183,14 +183,9 @@ verdicts and targeted regression judgment. Report new out-of-scope findings as a
 separate non-repair event for their own feature; never expand repair scope silently.
 
 For unaffected features whose original verdict would otherwise become stale,
-apply [Scoped repair currency](../instructions/harness.instructions.md#scoped-repair-currency).
-Assess every intervening change from each original reviewed SHA, including
-shared dependencies/contracts, and return explicit ID/SHA/impact-rationale
-entries for `TRACE_CARRY_FORWARD` on an actual passing repair verdict.
-Do not issue new passing verdicts for these features. Affected features require
-actual repair review, not carry-forward. Include all scoped verdicts under the
-same event ID and candidate SHA; scripts cannot establish independence from
-unchanged paths or verify the truth of your rationale.
+apply [Scoped repair currency](../../docs/HARNESS.md#scoped-repair-currency).
+Assess intervening changes and return the original SHA and impact rationale;
+never issue a fresh passing verdict for work not re-reviewed.
 
 Return one report containing:
 
@@ -210,12 +205,8 @@ context; it does not require duplicate tables or extra investigation.
 ### One Payload Per Finding
 
 Return one structured failure record per finding, never an aggregate fingerprint.
-Every failure needs `TRACE_FAILURE_CLASS`, `TRACE_FINDING_FINGERPRINT`,
-`TRACE_FINDING_BASELINE_STATE` and `TRACE_ACTIONABLE`; actionable findings carry
-reproduction evidence or a proposed fix. Include reviewed SHA, feature ID, mode
-and review event ID. On repair verdicts supply canonical `TRACE_REPAIR_SCOPE`
-containing that feature ID. Use the linked conventions for optional fields,
-closed enums, resolving findings and repeat identity.
+Use [Review handback records](../../docs/observability-and-trace-schema.md#review-handback-records)
+for required attribution, actionable evidence, repair scope and resolution fields.
 
 When two or more findings require repair, the delivering agent maps records 1:1
 to `type: "repair"` feature items, each carrying `finding_fingerprint`. It repairs
