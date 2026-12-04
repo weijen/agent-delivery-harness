@@ -83,6 +83,8 @@ Usage: ./scripts/create-pr.sh [--title TITLE] [--body BODY | --body-file FILE] [
 
 Run --prepare before final review and applicable pre-PR validation. It synchronizes
 the issue branch without requiring approval, running sensors or publishing.
+A changed candidate can retain prior approval for an exact contribution match;
+it always needs fresh applicable validation.
 
 Normal invocation checks current-HEAD review and applicable pre-PR evidence, then
 pushes that candidate without synchronization or test execution. Arguments pass to
@@ -239,6 +241,7 @@ fi
 
 # --- 2. Synchronize only during explicit preparation ------------------------
 if [ "$PREPARE_ONLY" -eq 1 ]; then
+  before_sync="$(git rev-parse HEAD)"
   bold "==> Syncing ${branch} onto latest origin/main"
   git fetch origin main
   # Avoid dropping existing merge commits when main is already contained.
@@ -257,7 +260,14 @@ if [ "$PREPARE_ONLY" -eq 1 ]; then
   fi
 
   trace_span tool "gen_ai.tool.name=create-pr.prepare" "harness.outcome=pass"
-  green "✓ Prepared $(git rev-parse HEAD). Complete review and the applicable pre-PR gate before publishing."
+  prepared="$(git rev-parse HEAD)"
+  if [ "$prepared" = "$before_sync" ]; then
+    green "✓ HEAD unchanged. Keep existing approval; obtain independent review if not yet approved."
+  elif "${SCRIPT_DIR}/validation/review-gate.sh" carry-rebase-approval "$before_sync"; then
+    green "✓ Prepared ${prepared}; existing review retained. Run fresh applicable pre-PR validation."
+  else
+    yellow "Prepared ${prepared} without carrying approval. Obtain initial review if none exists, or scoped review of affected changes, then validate this candidate."
+  fi
   exit 0
 fi
 
@@ -290,7 +300,7 @@ if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
       printf '%s\n' "$push_output" >&2
       red "✗ Remote policy rejected force-with-lease; the verified candidate was not rewritten."
       echo "  If this is a fast-forward, retry publication with CREATE_PR_NO_REWRITE=1."
-      echo "  Otherwise prepare a history-preserving candidate explicitly, then repeat review and pre-PR."
+      echo "  Otherwise prepare a history-preserving candidate explicitly. Review affected changes if approval cannot carry; run fresh pre-PR validation."
       exit 1
     else
       printf '%s\n' "$push_output" >&2

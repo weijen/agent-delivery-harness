@@ -62,7 +62,8 @@ trace__gate_exit() {
           trace_span lifecycle \
             "harness.lifecycle_step=review_gate_approve" \
             "harness.review_gate_sha=${head_sha:-}" \
-            "harness.review_gate_carry=patch-id" \
+            "harness.review_gate_carry=exact-delta" \
+            "harness.review_gate_carry_from=${expected_pre_rebase}" \
             "${attrs[@]}"
         fi
         ;;
@@ -94,16 +95,15 @@ Usage: ./scripts/validation/review-gate.sh approve|check|ci-gate|trace|log-compl
 Commands:
   approve     Record the current HEAD as reviewed.
   carry-rebase-approval <expected-pre-rebase-head>
-              Carry a prior approval forward across a content-preserving default
-              rebase. Reads the stored patch identity from marker line 2, verifies
+              Carry a prior approval across an unchanged contribution after rebase
+              or merge. Reads the stored exact identity from marker line 2, verifies
               marker line 1 equals the expected pre-rebase HEAD SHA, recomputes
               the current patch identity, and on an exact match: rewrites marker
               line 1 to the current HEAD and emits a carry-annotated
               review_gate_approve span. A nonzero exit means carry was impossible
               (missing/malformed marker, wrong pre-rebase SHA, identity mismatch,
               or computation failure) — the marker is unchanged and no span is
-              emitted. Successful carry is the post-sync approval gate;
-              create-pr.sh calls `check` only when carry is unavailable.
+              emitted. Publication still checks approval and fresh candidate evidence.
   check       Require the recorded approval to match the current HEAD.
               Also runs the ci-gate and the trace gate (warn-only unless
               REQUIRE_TRACE_CONSISTENCY=1).
@@ -536,44 +536,17 @@ _main_root_from_common_dir() {
   (cd "$(dirname "$common")" 2>/dev/null && pwd) || return 1
 }
 
-# _patch_id_for_branch — stable ordered patch identity for commits above
-# origin/main, or the deterministic empty-stream identity for a zero-commit
-# branch. Uses Git-only portable primitives (git patch-id --stable, git
-# hash-object --stdin, awk for field extraction); no new/non-POSIX hashing
-# dependency. Prints nothing and returns 1 if origin/main is unavailable or the
-# pipeline cannot run. The caller must record a blank line 2 on failure
-# (fail-closed carry design: carry will refuse rather than silently match an
-# unknown identity). Never substitutes HEAD as a fake base for an origin that
-# cannot be reached.
-#
-# Merge commits are deliberately ineligible for carry: a default rebase
-# flattens the non-merge first-parent patch stream, dropping any content that
-# was introduced ONLY in the merge commit (not in either parent). An approved
-# merge history could carry even though the post-rebase result omits that
-# content — silently misrepresenting what was reviewed. Returns 1 when any
-# merge commit is found in ${base}..HEAD so approve writes a blank identity and
-# carry is permanently blocked for that branch.
-_patch_id_for_branch() {
-  local base raw merge_commits
-  # Fail closed: if origin/main or the merge-base is unavailable, return 1 so
-  # the caller writes a blank identity (carry refuses later, not silently match).
-  base="$(git merge-base origin/main HEAD 2>/dev/null)" || return 1
-  # Fail closed: any merge commit in the range makes identity undefined for
-  # carry (rebase flattens/drops merge-only content). Avoid a pipeline here so
-  # the exit code is directly from git rev-list.
-  merge_commits="$(git rev-list --merges "${base}..HEAD" 2>/dev/null)" || return 1
-  [ -z "$merge_commits" ] || return 1
-  # Use pipefail so a nonzero patch-id/log/awk pipeline returns 1; only
-  # successful empty output means zero commits (deterministic empty-stream hash).
-  raw="$(set -o pipefail; git log --no-merges --reverse "${base}..HEAD" -p 2>/dev/null \
-    | git patch-id --stable 2>/dev/null \
-    | awk '{print $1}' 2>/dev/null)" || return 1
-  if [ -z "$raw" ]; then
-    # Zero commits above origin/main: deterministic identity of the empty stream.
-    git hash-object --stdin </dev/null 2>/dev/null || return 1
-  else
-    printf '%s\n' "$raw" | git hash-object --stdin 2>/dev/null || return 1
-  fi
+# Hash the Git-recorded paths, modes and full before/after object IDs, not
+# formatted patches (stable patch-id even strips whitespace inside literals).
+# Upstream-only paths disappear relative to the candidate's own merge base.
+_contribution_id() {
+  local commit="$1" top base
+  shift
+  top="$(git rev-parse --show-toplevel)" || return 1
+  base="$(git merge-base --all origin/main "$commit")" || return 1
+  [[ "$base" != *$'\n'* ]] || return 1
+  git -C "$top" diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none \
+    "$base" "$commit" -- . "$@" | git hash-object --stdin
 }
 
 # --- Verdict currency (issue #447) -------------------------------------------
@@ -588,57 +561,29 @@ _patch_id_for_branch() {
 # Anti-#442-loop carry rules (a verdict is never invalidated for free):
 #   * bookkeeping-only commits (paths under ${VERDICT_BOOKKEEPING_PATH}) never
 #     invalidate — the identity excludes those paths entirely;
-#   * content-preserving rebases carry — identity is the patch stream above
-#     merge-base(origin/main, X), not the tree;
+#   * content-preserving synchronization carries across unrelated upstream changes;
 #   * anything else owes a REPAIR-MODE verdict at HEAD (scoped, cheap), never
 #     a full re-review; explicitly unaffected verdicts may carry with a
 #     candidate-bound impact assessment from that repair review.
 VERDICT_BOOKKEEPING_PATH=".copilot-tracking"
 
-# _content_patch_id <commit> — product-content patch identity for <commit>:
-# the stable patch-id stream of merge-base(origin/main,<commit>)..<commit>
-# with bookkeeping paths excluded, hashed to a single id. Same fail-closed
-# posture as _patch_id_for_branch: unavailable origin/main or merge-base, or
-# merge commits in the range, return 1 (the caller falls back to a tree diff).
-_content_patch_id() {
-  local commit="$1" top base raw merge_commits
-  # Anchor every pathspec at the repo toplevel: '.' and ':(exclude)…' are
-  # cwd-relative, so an approve from a subdirectory would otherwise compute
-  # the identity over that subtree only and miss root-level product changes.
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  base="$(git -C "$top" merge-base origin/main "$commit" 2>/dev/null)" || return 1
-  merge_commits="$(git -C "$top" rev-list --merges "${base}..${commit}" 2>/dev/null)" || return 1
-  [ -z "$merge_commits" ] || return 1
-  raw="$(set -o pipefail; git -C "$top" log --no-merges --reverse "${base}..${commit}" -p \
-      -- . ":(exclude)${VERDICT_BOOKKEEPING_PATH}" 2>/dev/null \
-    | git patch-id --stable 2>/dev/null \
-    | awk '{print $1}' 2>/dev/null)" || return 1
-  if [ -z "$raw" ]; then
-    git hash-object --stdin </dev/null 2>/dev/null || return 1
-  else
-    printf '%s\n' "$raw" | git hash-object --stdin 2>/dev/null || return 1
-  fi
-}
-
-# _verdict_content_current <reviewed_sha> — 0 iff the verdict recorded at
-# <reviewed_sha> still covers HEAD's product content: same commit, or equal
-# product patch identity (bookkeeping-only commits and content-preserving
-# rebases carry). When the identity is undefined for either side (no
-# origin/main, merge commits in range) fall back to a plain product tree diff:
-# empty diff carries, anything else — including a git error — is stale
-# (fail-closed).
 _verdict_content_current() {
   local reviewed="$1" top="" id_reviewed="" id_head=""
   [ "$reviewed" = "$head_sha" ] && return 0
-  if id_reviewed="$(_content_patch_id "$reviewed")" \
-      && id_head="$(_content_patch_id HEAD)"; then
+  if id_reviewed="$(_contribution_id "$reviewed" ":(exclude)${VERDICT_BOOKKEEPING_PATH}")" \
+      && id_head="$(_contribution_id HEAD ":(exclude)${VERDICT_BOOKKEEPING_PATH}")"; then
     [ "$id_reviewed" = "$id_head" ]
     return
   fi
-  # Toplevel-anchored for the same cwd-relative pathspec reason as
-  # _content_patch_id; an unresolvable toplevel is stale (fail-closed).
+  # Without a base, allow only a linear sequence of bookkeeping changes.
+  # Equal tip trees may represent different contributions across histories.
+  local merges product_commits
+  git merge-base --is-ancestor "$reviewed" HEAD || return 1
+  merges="$(git rev-list -1 --merges "${reviewed}..HEAD")" || return 1
+  [ -z "$merges" ] || return 1
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  git -C "$top" diff --quiet "$reviewed" HEAD -- . ":(exclude)${VERDICT_BOOKKEEPING_PATH}" 2>/dev/null
+  product_commits="$(git -C "$top" rev-list -1 "${reviewed}..HEAD" -- . ":(exclude)${VERDICT_BOOKKEEPING_PATH}")" || return 1
+  [ -z "$product_commits" ]
 }
 
 # Keep the original verdict; the assessment belongs to an actual repair event.
@@ -879,6 +824,20 @@ write_marker() {
   printf '%s\n%s\n' "$sha" "$patch_id" > "$path"
 }
 
+# The ordinary docs exception is for local edits, not integration. A merge
+# can have a docs-only tip diff while changing the contribution against main.
+ordinary_docs_lineage() {
+  local from="$1" merges old_base new_base
+  git merge-base --is-ancestor "$from" HEAD || return 1
+  merges="$(git rev-list -1 --merges "${from}..HEAD")" || return 1
+  [ -z "$merges" ] || return 1
+  if git remote get-url origin >/dev/null 2>&1 || git rev-parse --verify -q origin/main >/dev/null; then
+    old_base="$(git merge-base --all origin/main "$from")" || return 1
+    new_base="$(git merge-base --all origin/main HEAD)" || return 1
+    [[ "$old_base" != *$'\n'* && "$old_base" == "$new_base" ]] || return 1
+  fi
+}
+
 case "$command" in
   approve)
     TRACE_CMD="approve"
@@ -914,10 +873,10 @@ case "$command" in
     fi
     # Approval attests to review. The explicit final pre-PR gate produces the
     # separate computational evidence required by publication.
-    # Compute stable branch patch identity (issue #310); see _patch_id_for_branch.
+    # Store the exact branch contribution in the existing two-line marker.
     # Returns blank when origin/main is unavailable: carry fails closed later.
     _patch_id=""
-    _patch_id="$(_patch_id_for_branch 2>/dev/null)" || _patch_id=""
+    _patch_id="$(_contribution_id HEAD 2>/dev/null)" || _patch_id=""
     # Canonical first: a failed main-root write must not leave a local marker
     # that closeout cannot observe.
     write_marker "$canonical_marker_file" "$head_sha" "$_patch_id"
@@ -972,16 +931,18 @@ case "$command" in
       exit 1
     fi
 
-    # Require: current _patch_id_for_branch computation succeeds and matches stored.
+    # Bind both sides to the stored identity; a legacy lossy identity does
+    # not attest an exact contribution.
     _carry_id=""
-    _carry_id="$(_patch_id_for_branch 2>/dev/null)" || _carry_id=""
+    _carry_id="$(_contribution_id HEAD 2>/dev/null)" || _carry_id=""
     if [ -z "$_carry_id" ]; then
       yellow "⚠ carry-rebase-approval: patch-id computation failed (origin/main unavailable?) — carry impossible"
       exit 1
     fi
 
-    if [ "$_carry_id" != "$stored_patch_id" ]; then
-      yellow "⚠ carry-rebase-approval: patch-id changed — branch diff was altered by the rebase (or a post-rebase amend). Re-run review and approve."
+    if [ "$_carry_id" != "$stored_patch_id" ] || \
+       ! previous_id="$(_contribution_id "$expected_pre_rebase")" || [ "$previous_id" != "$stored_patch_id" ]; then
+      yellow "⚠ Cannot prove the reviewed contribution is unchanged. Review affected changes before approval."
       exit 1
     fi
     required_review_state_gate || exit 1
@@ -1011,8 +972,7 @@ case "$command" in
       # Plain repo or resolved to the same path: write once.
       write_marker "$marker_file" "$head_sha" "$stored_patch_id"
     fi
-    green "✓ carry-rebase-approval: patch-id unchanged — approval carried to ${head_sha}"
-    # EXIT trap emits review_gate_approve lifecycle span with harness.review_gate_carry=patch-id.
+    green "✓ Exact contribution unchanged — approval carried from ${expected_pre_rebase} to ${head_sha}"
     ;;
   check)
     TRACE_CMD="check"
@@ -1035,7 +995,7 @@ case "$command" in
       # forward. Reviewing a status paragraph with a fresh model context caught
       # nothing across 11 audited runs and cost a re-review round each time.
       docs_only_carry=0
-      if [ -n "$approved_sha" ]           && git merge-base --is-ancestor "$approved_sha" "$head_sha" 2>/dev/null; then
+      if [ -n "$approved_sha" ] && ordinary_docs_lineage "$approved_sha"; then
         _delta="$(git diff --name-only "${approved_sha}..${head_sha}" 2>/dev/null)"
         if [ -n "$_delta" ]; then
           docs_only_carry=1

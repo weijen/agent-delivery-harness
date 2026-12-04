@@ -507,8 +507,6 @@ advance_origin_main_unrelated "$RA"
 
 OUT_A="${TMP_DIR}/a.out"
 CALL_LOG_A="${TMP_DIR}/a-review-gate-calls"
-(cd "$RA" && PATH="${BIN}:${PATH}" ./scripts/create-pr.sh --prepare) \
-  >"$OUT_A" 2>&1 || { cat "$OUT_A"; fail "(A) preparation failed"; }
 STATE_A="${RA}/.copilot-tracking/issues/issue-310/feature_list.json"
 cp "$STATE_A" "${TMP_DIR}/reviewed-state-a"
 cp "$MARKER_A" "${TMP_DIR}/approved-marker-a"
@@ -522,7 +520,7 @@ cp "${TMP_DIR}/reviewed-state-a" "$STATE_A"
 (
   cd "$RA"
   PATH="${BIN}:${PATH}" REVIEW_GATE_CALL_LOG="$CALL_LOG_A" \
-    ./scripts/validation/review-gate.sh carry-rebase-approval "$PRE_REBASE_HEAD_A" &&
+    ./scripts/create-pr.sh --prepare &&
   ./scripts/run-sensors.sh --gate pre-pr
 ) >"$OUT_A" 2>&1 || { cat "$OUT_A"; fail "(A) explicit preparation/carry/pre-PR failed"; }
 # Carry remains an explicit compatibility API, not an implicit publish action.
@@ -536,7 +534,7 @@ fi
 
 # Publication performs one authoritative check; it never carries implicitly.
 [ "$(cat "$CALL_LOG_A")" = $'carry-rebase-approval\ncheck' ] \
-  || { cat "$CALL_LOG_A"; fail "(A) expected explicit carry then one publish check"; }
+  || { cat "$CALL_LOG_A"; fail "(A) expected automatic carry then one publish check"; }
 
 # Marker line 1 must be the post-rebase HEAD.
 POST_REBASE_HEAD_A="$(git -C "$RA" rev-parse HEAD)"
@@ -554,12 +552,12 @@ TRACE_A="${RA}/.copilot-tracking/issues/issue-310/trace.jsonl"
 command -v jq >/dev/null 2>&1 || fail "(A) jq required for trace assertions"
 
 # Exactly one carry-annotated span (not zero, not two+).
-CARRY_SPAN_COUNT_A="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "patch-id")' "$TRACE_A" | wc -l | tr -d ' ')"
+CARRY_SPAN_COUNT_A="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "exact-delta")' "$TRACE_A" | wc -l | tr -d ' ')"
 [ "$CARRY_SPAN_COUNT_A" = "1" ] \
   || fail "(A) trace must contain EXACTLY 1 carry-annotated review_gate_approve span, got ${CARRY_SPAN_COUNT_A}"
 
 # That span must have the post-rebase SHA.
-CARRY_SHA_A="$(jq -r 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "patch-id") | .["harness.review_gate_sha"]' "$TRACE_A")"
+CARRY_SHA_A="$(jq -r 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "exact-delta") | .["harness.review_gate_sha"]' "$TRACE_A")"
 [ "$CARRY_SHA_A" = "$POST_REBASE_HEAD_A" ] \
   || fail "(A) carry span must carry post-rebase SHA ${POST_REBASE_HEAD_A}, got ${CARRY_SHA_A}"
 
@@ -651,7 +649,7 @@ MARKER_LINE1_AFTER_B="$(sed -n '1p' "${RB}/.copilot-tracking/review-gate/issue-3
 # No carry span must be emitted.
 TRACE_B="${RB}/.copilot-tracking/issues/issue-310/trace.jsonl"
 if [ -f "$TRACE_B" ] && command -v jq >/dev/null 2>&1; then
-  CARRY_SPANS_B="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "patch-id")' "$TRACE_B" || true)"
+  CARRY_SPANS_B="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "exact-delta")' "$TRACE_B" || true)"
   [ -z "$CARRY_SPANS_B" ] \
     || fail "(B) no carry span must be emitted when carry fails (diff altered)"
 fi
@@ -710,7 +708,7 @@ MAIN_LINE1_WM="$(sed -n '1p' "$MAIN_MARKER_WM" | tr -d '[:space:]')"
 # No carry span must have been emitted (EXIT trap skips span on rc != 0).
 TRACE_WM="${RWM_MAIN}/.copilot-tracking/issues/issue-310/trace.jsonl"
 if [ -f "$TRACE_WM" ] && command -v jq >/dev/null 2>&1; then
-  CARRY_COUNT_WM="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "patch-id")' "$TRACE_WM" | wc -l | tr -d ' ')"
+  CARRY_COUNT_WM="$(jq -rc 'select(.span == "lifecycle" and .["harness.lifecycle_step"] == "review_gate_approve" and .["harness.review_gate_carry"] == "exact-delta")' "$TRACE_WM" | wc -l | tr -d ' ')"
   [ "$CARRY_COUNT_WM" = "0" ] \
     || fail "(Wm) no carry span must be emitted when carry is refused, got ${CARRY_COUNT_WM}"
 fi

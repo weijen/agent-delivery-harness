@@ -171,9 +171,14 @@ Workflow per issue:
    genuine block under §1, not because a feature ended.
 3. **Independent review (gate 3), once, pre-PR:** first run
    `./scripts/create-pr.sh --prepare` to synchronize before final verification,
-   then invoke the `code-review-subagent` in `concise` mode for contained low-risk work,
+   then invoke the `code-review-subagent` for the initial independent review in `concise` mode for contained low-risk work,
    or `full` mode for higher-risk work, over the whole branch diff
    with scoped feature evidence and appropriate cheap syntax/format/lint checks.
+   Do not repeat preparation or review merely because `main` advances. If explicit
+   synchronization changes an approved HEAD, preparation carries its approval only
+   when Git proves its contribution unchanged. Keep the original verdicts and run
+   fresh applicable validation. Changed or unproven contributions need scoped
+   review of affected changes; absent prior approval requires initial review.
    Do not require or run a full suite before review. It issues
    per-feature verdicts (recorded as `review_verdict` spans with the #318 attribution contract).
    A `NEEDS_REVISION` verdict routes the feature back to you; repair it in this same context, and
