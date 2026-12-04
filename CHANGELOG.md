@@ -2,6 +2,32 @@
 
 <!-- version list -->
 
+## v0.51.5 (2026-12-04)
+
+### Bug Fixes
+
+- **#589**: Bind merge to verified Harness CI
+  ([#593](https://github.com/weijen/agent-delivery-harness/pull/593),
+  [`23e20aa`](https://github.com/weijen/agent-delivery-harness/commit/23e20aadd259adf299e590d0b4b9b1c951348899))
+
+- **#589**: Reject blocking checks in final rollup
+  ([#593](https://github.com/weijen/agent-delivery-harness/pull/593),
+  [`23e20aa`](https://github.com/weijen/agent-delivery-harness/commit/23e20aadd259adf299e590d0b4b9b1c951348899))
+
+- **#589**: Require successful candidate-bound Harness CI
+  ([#593](https://github.com/weijen/agent-delivery-harness/pull/593),
+  [`23e20aa`](https://github.com/weijen/agent-delivery-harness/commit/23e20aadd259adf299e590d0b4b9b1c951348899))
+
+- **#589**: Verify PR check identity for Actions
+  ([#593](https://github.com/weijen/agent-delivery-harness/pull/593),
+  [`23e20aa`](https://github.com/weijen/agent-delivery-harness/commit/23e20aadd259adf299e590d0b4b9b1c951348899))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.51.4
+  ([`6944d75`](https://github.com/weijen/agent-delivery-harness/commit/6944d751777aba69b491b8fbccc9581978df1843))
+
+
 ## v0.51.4 (2026-12-04)
 
 ### Bug Fixes
