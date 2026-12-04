@@ -230,7 +230,7 @@ fail() {
 # --- Restricted bin: real coreutils + git, plus controllable fakes -----------
 BIN="${TMP_DIR}/bin"
 mkdir -p "$BIN"
-for tool in bash sh env git basename dirname find grep sed tr cut head cat rm mkdir ls uname awk sleep printf python3; do
+for tool in bash sh env git basename dirname find grep sed tr cut head cat rm mkdir mktemp ls uname awk sleep printf python3; do
   p="$(command -v "$tool" || true)"
   [ -n "$p" ] && ln -sf "$p" "${BIN}/${tool}"
 done
