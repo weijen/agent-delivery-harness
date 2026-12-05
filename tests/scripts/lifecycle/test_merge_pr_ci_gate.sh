@@ -365,9 +365,16 @@ case "$1 $2" in
   "api user")
     [ "${GH_TOKEN:-}" = fixture-token ] || exit 1
     printf 'fixture-account\n'; exit 0 ;;
+  "repo view")
+    printf '{"nameWithOwner":"example/test","defaultBranchRef":{"name":"main"}}\n'; exit 0 ;;
+  "pr list")
+    printf '%s\n' "${FAKE_CLEANUP_PR_JSON:-[]}"; exit 0 ;;
   "pr view")
     case "$*" in
       *"state,mergeCommit"*)
+        if [ -n "${FAKE_REMOTE_MOVE_SHA:-}" ]; then
+          git push -q origin "${FAKE_REMOTE_MOVE_SHA}:refs/heads/${FAKE_CLEANUP_BRANCH:?}" || exit 1
+        fi
         printf '%s\t%s\n' "${FAKE_MERGE_STATE:-MERGED}" "${FAKE_MERGE_SHA:-deadbeef0001cafe}"
         ;;
       *) echo "${FAKE_PR_NUMBER:-167}" ;;
@@ -493,4 +500,48 @@ printf '%s' "$both2" | grep -Eiq 'warn|could not|manually' \
   || fail "a cleanup step that could not run must WARN the user (got: ${both2})"
 
 printf 'merge-pr worktree cleanup passed\n'
+
+for remote_case in stable moved; do
+  dest="${TMP_DIR}/squash-${remote_case}"
+  wt="$(build_fixture "$dest")"
+  primary="${dest}/primary"
+  printf 'squash feature\n' >"${wt}/feature.txt"
+  git -C "$wt" add feature.txt
+  git -C "$wt" commit -q -m feature
+  head="$(git -C "$wt" rev-parse HEAD)"
+  git -C "$wt" push -q origin "$FEATURE_BRANCH"
+  git -C "$primary" merge --squash "$FEATURE_BRANCH" >/dev/null
+  git -C "$primary" commit -q -m squash
+  merged="$(git -C "$primary" rev-parse HEAD)"
+  git -C "$primary" push -q origin main
+  git -C "$primary" branch --set-upstream-to=origin/main "$FEATURE_BRANCH" >/dev/null
+  git -C "$primary" update-ref refs/remotes/origin/main "${merged}^"
+  mkdir -p "${primary}/.copilot-tracking/review-gate/issue-167"
+  printf '%s\nfixture-contribution\n' "$head" \
+    >"${primary}/.copilot-tracking/review-gate/issue-167/approved-head"
+  pr_record="$(jq -nc --arg branch "$FEATURE_BRANCH" --arg head "$head" --arg merge "$merged" \
+    '[{headRefName:$branch,headRefOid:$head,baseRefName:"main",state:"MERGED",
+       mergedAt:"2026-05-01T12:30:00Z",number:167,mergeCommit:{oid:$merge},
+       headRepository:{nameWithOwner:"example/test"},isCrossRepository:false}]')"
+  remote_head=""
+  if [ "$remote_case" = moved ]; then
+    remote_head="$(git -C "$wt" commit-tree "${head}^{tree}" -p "$head" -m concurrent-remote-work)"
+  fi
+  output="${TMP_DIR}/squash-${remote_case}.out"
+  (cd "$wt" && PATH="${BIN}:${PATH}" MERGE_SENTINEL="${TMP_DIR}/squash-${remote_case}.merge" \
+    FAKE_MERGE_SHA="$merged" FAKE_CLEANUP_PR_JSON="$pr_record" \
+    FAKE_REMOTE_MOVE_SHA="$remote_head" FAKE_CLEANUP_BRANCH="$FEATURE_BRANCH" \
+    bash "$MERGE_SCRIPT" --squash --delete-branch) >"$output" 2>&1 \
+    || { cat "$output"; fail "squash-${remote_case}: merge wrapper failed"; }
+  if git -C "$primary" show-ref --verify --quiet "refs/heads/$FEATURE_BRANCH"; then
+    cat "$output"; fail "squash-${remote_case}: verified local head remains"
+  fi
+  remote_ref="$(git -C "$primary" ls-remote --heads origin "refs/heads/$FEATURE_BRANCH")"
+  if [ "$remote_case" = moved ]; then
+    [ "${remote_ref%%$'\t'*}" = "$remote_head" ] \
+      || fail "squash-moved: concurrent remote head was not preserved"
+  else
+    [ -z "$remote_ref" ] || fail "squash-stable: verified remote head remains"
+  fi
+done
 )

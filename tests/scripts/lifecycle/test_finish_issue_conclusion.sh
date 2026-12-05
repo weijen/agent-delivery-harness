@@ -22,6 +22,10 @@ fail() {
 
 cat >"${BIN}/gh" <<'GH'
 #!/usr/bin/env bash
+if [ "${1:-}" = repo ] && [ "${2:-}" = view ]; then
+  printf '{"nameWithOwner":"example/test","defaultBranchRef":{"name":"main"}}\n'
+  exit 0
+fi
 if [ "${1:-}" = "issue" ] && [ "${2:-}" = "view" ]; then
   printf 'fixture issue\n'
   exit 0
@@ -292,5 +296,103 @@ fi
 grep -qi 'contains modified or untracked files' "${TMP_DIR}/worktree-error.out" \
   || { cat "${TMP_DIR}/worktree-error.out"; fail "worktree-error: git reason missing"; }
 assert_contains "${TMP_DIR}/worktree-error.out" 'FORCE=1'
+
+new_squash_fixture() {
+  local issue="$1" main="" wt="" branch="" origin=""
+  new_fixture "squash-${issue}" "$issue"
+  main="$NEW_MAIN"
+  wt="${main}/.worktrees/issue-${issue}"
+  branch="feature/issue-${issue}-fixture"
+  origin="${main}.origin.git"
+  git init -q --bare "$origin"
+  if git -C "$main" remote get-url origin >/dev/null 2>&1; then
+    git -C "$main" remote set-url origin "$origin"
+  else
+    git -C "$main" remote add origin "$origin"
+  fi
+  printf 'implemented feature\n' >"${wt}/feature.txt"
+  git -C "$wt" add feature.txt
+  git -C "$wt" -c commit.gpgsign=false commit -q -m feature
+  SQUASH_HEAD="$(git -C "$wt" rev-parse HEAD)"
+  git -C "$main" merge --squash "$branch" >/dev/null
+  git -C "$main" -c commit.gpgsign=false commit -q -m squash
+  SQUASH_MERGE="$(git -C "$main" rev-parse HEAD)"
+  git -C "$main" push -q origin HEAD:refs/heads/main
+  git -C "$main" branch --set-upstream-to=origin/main "$branch" >/dev/null
+  mkdir -p "${main}/.copilot-tracking/review-gate/issue-${issue}"
+  printf '%s\nfixture-contribution\n' "$SQUASH_HEAD" \
+    >"${main}/.copilot-tracking/review-gate/issue-${issue}/approved-head"
+  SQUASH_PR="$(jq -nc --arg branch "$branch" --arg head "$SQUASH_HEAD" \
+    --arg merge "$SQUASH_MERGE" --argjson number "$issue" \
+    '[{headRefName:$branch,headRefOid:$head,baseRefName:"main",state:"MERGED",
+       mergedAt:"2026-05-01T12:30:00Z",number:$number,mergeCommit:{oid:$merge},
+       headRepository:{nameWithOwner:"example/test"},isCrossRepository:false}]')"
+}
+
+new_squash_fixture 60
+MAIN="$NEW_MAIN"
+FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" 60 "${TMP_DIR}/squash-cleanup.out" env DELETE_BRANCH=1 \
+  || { cat "${TMP_DIR}/squash-cleanup.out"; fail "verified squash cleanup failed"; }
+if git -C "$MAIN" show-ref --verify --quiet refs/heads/feature/issue-60-fixture; then
+  fail "verified squash branch remains"
+fi
+
+for scenario in wrong-base wrong-merge missing-approval moved-head checked-out missing-merge wrong-repository wrong-approval; do
+  case "$scenario" in
+    wrong-base) issue=61; reason='PR base' ;;
+    wrong-merge) issue=62; reason='merge commit' ;;
+    missing-approval) issue=63; reason='review approval' ;;
+    moved-head) issue=64; reason='branch head moved' ;;
+    checked-out) issue=65; reason='checked out' ;;
+    missing-merge) issue=67; reason='merged-PR evidence' ;;
+    wrong-repository) issue=68; reason='merged-PR evidence' ;;
+    wrong-approval) issue=69; reason='review approval' ;;
+  esac
+  new_squash_fixture "$issue"
+  MAIN="$NEW_MAIN"
+  case "$scenario" in
+    wrong-base) SQUASH_PR="$(jq '.[0].baseRefName = "develop"' <<<"$SQUASH_PR")" ;;
+    wrong-merge) SQUASH_PR="$(jq --arg sha "$SQUASH_HEAD" '.[0].mergeCommit.oid = $sha' <<<"$SQUASH_PR")" ;;
+    missing-approval) rm "${MAIN}/.copilot-tracking/review-gate/issue-${issue}/approved-head" ;;
+    moved-head)
+      git -C "${MAIN}/.worktrees/issue-${issue}" -c commit.gpgsign=false commit -q --allow-empty -m later-work
+      ;;
+    checked-out) git -C "$MAIN" worktree add -q --force "${MAIN}/another-worktree" "feature/issue-${issue}-fixture" ;;
+    missing-merge) SQUASH_PR="$(jq '.[0].mergeCommit = null' <<<"$SQUASH_PR")" ;;
+    wrong-repository) SQUASH_PR="$(jq '.[0].headRepository.nameWithOwner = "example/other"' <<<"$SQUASH_PR")" ;;
+    wrong-approval)
+      printf '%s\nfixture-contribution\n' "$SQUASH_MERGE" \
+        >"${MAIN}/.copilot-tracking/review-gate/issue-${issue}/approved-head"
+      ;;
+  esac
+  retained_head="$(git -C "$MAIN" rev-parse "refs/heads/feature/issue-${issue}-fixture")"
+  if FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" "$issue" "${TMP_DIR}/${scenario}.out" env DELETE_BRANCH=1; then
+    fail "${scenario}: unsafe cleanup succeeded"
+  fi
+  assert_contains "${TMP_DIR}/${scenario}.out" "$reason"
+  [ "$(git -C "$MAIN" rev-parse "refs/heads/feature/issue-${issue}-fixture")" = "$retained_head" ] \
+    || fail "${scenario}: branch was changed or removed"
+done
+
+new_squash_fixture 66
+MAIN="$NEW_MAIN"
+race_sha="$(git -C "$MAIN" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  commit-tree "${SQUASH_HEAD}^{tree}" -p "$SQUASH_HEAD" -m concurrent-work)"
+mkdir -p "${TMP_DIR}/race-bin"
+cat >"${TMP_DIR}/race-bin/git" <<'RACE_GIT'
+#!/usr/bin/env bash
+if [ "${1:-}" = update-ref ] && [ "${2:-}" = -d ] && [ "${3:-}" = "${RACE_REF:?}" ]; then
+  "$REAL_GIT" update-ref "$RACE_REF" "$RACE_SHA" || exit 1
+fi
+exec "$REAL_GIT" "$@"
+RACE_GIT
+chmod +x "${TMP_DIR}/race-bin/git"
+if FAKE_GH_PR_JSON="$SQUASH_PR" FINISH_PATH="${TMP_DIR}/race-bin:${BIN}" \
+  run_finish "$MAIN" 66 "${TMP_DIR}/concurrent-head.out" env DELETE_BRANCH=1 \
+  REAL_GIT="$(command -v git)" RACE_REF=refs/heads/feature/issue-66-fixture RACE_SHA="$race_sha"; then
+  fail "concurrent-head: moved ref was deleted"
+fi
+[ "$(git -C "$MAIN" rev-parse refs/heads/feature/issue-66-fixture)" = "$race_sha" ] \
+  || fail "concurrent-head: concurrent work was not preserved"
 
 printf 'finish-issue consolidated closeout contract honored\n'

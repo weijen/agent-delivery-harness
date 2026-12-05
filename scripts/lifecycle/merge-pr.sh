@@ -28,7 +28,7 @@
 # `'main' is already used by worktree` when the primary worktree owns `main`,
 # leaving cleanup for the human. Instead the REMOTE merge runs alone (so its
 # success is never coupled to local cleanup), and only after it succeeds does a
-# warn-only block delete the remote branch and then the local branch — detaching
+# warn-only block delete the verified local branch and then the remote branch — detaching
 # HEAD in the current worktree first so no `main` checkout is ever attempted. A
 # cleanup failure warns with a follow-up command; it never fails the merge.
 #
@@ -353,46 +353,38 @@ fi
 # --- 4. Worktree-safe, decoupled branch cleanup (issue #167) ----------------
 # Reached ONLY after a successful merge, so remote-merge success is never masked
 # by a local-cleanup failure. Each step warns (never `exit`s) and prints a
-# follow-up command; a failure here keeps the overall exit at 0. We temporarily
-# lift `set -e` so a single failed cleanup git call cannot abort the block.
+# follow-up command; a failure here keeps the overall exit at 0.
 if [ "$DELETE_BRANCH_REQUESTED" = "1" ]; then
+  if [ -f "${SCRIPT_DIR}/lib/finish-lib.sh" ]; then
+    # shellcheck source=scripts/lib/finish-lib.sh
+    source "${SCRIPT_DIR}/lib/finish-lib.sh"
+  fi
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
     yellow "! Skipping branch cleanup: current worktree HEAD is not on a named branch."
+  elif [ "$(git rev-parse HEAD)" != "$head_sha" ]; then
+    yellow "! Branch head moved since review; preserving local and remote branch ${branch}."
+  elif ! declare -F finish_delete_merged_branch >/dev/null 2>&1; then
+    yellow "! Branch cleanup helper unavailable; preserving local and remote branch ${branch}."
   else
     bold "==> Cleaning up branch ${branch} (worktree-safe)"
-    set +e
-
-    # Remote branch: gh may have server-side auto-deleted the head on merge; if
-    # not, delete it here. A failure (branch already gone, protected, offline)
-    # only warns — it never blocks the local delete or fails the merge.
-    if push_err="$(git push origin --delete "$branch" 2>&1)"; then
-      green "✓ Deleted remote branch ${branch}"
-    else
-      yellow "! Could not delete remote branch ${branch}: ${push_err}"
-      echo "  If it lingers, remove it with: git push origin --delete ${branch}"
-    fi
-
-    # Local branch: detach the CURRENT worktree's HEAD FIRST so the branch is no
-    # longer checked out anywhere, then force-delete it. This never checks out
-    # `main`, so it cannot collide with the primary worktree that owns `main`.
-    # The worktree is left in a safe detached state (finish-issue removes it).
     if git checkout --detach --quiet 2>/dev/null; then
-      # Safe delete only (#352 hardening): -d refuses to drop unmerged history.
-      # After a squash/rebase merge -d can refuse even though the CONTENT is on
-      # main; that refusal is the honest signal to double-check, not to force.
-      if git branch -d "$branch" >/dev/null 2>&1; then
+      if finish_delete_merged_branch "$branch" "$head_sha" "$merge_sha"; then
         green "✓ Deleted local branch ${branch} (worktree now detached)"
+        if push_err="$(git push "--force-with-lease=refs/heads/${branch}:${head_sha}" \
+          origin ":refs/heads/${branch}" 2>&1)"; then
+          green "✓ Deleted remote branch ${branch}"
+        else
+          yellow "! Remote branch ${branch} retained or already absent: ${push_err}"
+          echo "  Inspect its current head before requesting any further cleanup."
+        fi
       else
-        yellow "! Local branch ${branch} not deleted (unmerged history or squash-merge mismatch)."
-        echo "  Verify the content is on main, then remove it manually: git branch -D ${branch}"
-        echo "  Delete it from the main checkout with: git branch -d ${branch}"
+        yellow "! Local and remote branch ${branch} preserved: cleanup proof or Git safety checks failed."
+        echo "  Inspect the diagnostic above; finish the issue from the main checkout."
       fi
     else
       yellow "! Could not detach HEAD to delete local branch ${branch} safely."
-      echo "  From the main checkout run: git branch -D ${branch}"
+      echo "  From the main checkout use the verified finish-issue cleanup path."
     fi
-
-    set -e
   fi
 fi

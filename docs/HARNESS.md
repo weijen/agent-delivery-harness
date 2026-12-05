@@ -834,6 +834,18 @@ is failure-atomic and independently warn-only, but closeout treats a missing,
 unsafe, unwritable, or failed migration as a hard pre-teardown block. This
 prevents worktree removal from destroying the only finalized record.
 
+Requested branch cleanup retains `git branch -d` as its normal path after
+checking the observed PR head. The squash fallback requires the exact
+independently approved head, a merged PR in the intended repository/default
+base, and its recorded merge commit on that base. It refuses checked-out
+branches and deletes only if the ref still equals the reviewed SHA at the final
+operation. This atomic guard applies to the fallback; ordinary Git deletion
+retains its native race semantics. Merge cleanup preserves an unproven local
+branch and skips remote deletion; after local success, remote deletion is
+conditional on the captured PR head, preserving a subsequently moved remote
+branch. Cleanup refusal warns after a verified merge but fails requested
+`DELETE_BRANCH=1` finish cleanup. Do not bypass refusal with force deletion.
+
 Optional historical metrics are not closeout inputs. See [retained reporting helpers](observability-and-trace-schema.md#retained-reporting-helpers) for interpretation and coverage limits.
 
 `./scripts/validation/check-feature-list.sh <N>` is a lightweight feature-list lifecycle guard. It validates that an issue's
