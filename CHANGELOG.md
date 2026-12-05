@@ -2,6 +2,62 @@
 
 <!-- version list -->
 
+## v0.52.1 (2026-12-05)
+
+### Bug Fixes
+
+- **#608**: Explain missing progress Status
+  ([#611](https://github.com/weijen/agent-delivery-harness/pull/611),
+  [`993c7a5`](https://github.com/weijen/agent-delivery-harness/commit/993c7a5152e49edcb9ae1d16224bf286c6906f7f))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.52.0
+  ([`3316769`](https://github.com/weijen/agent-delivery-harness/commit/33167693e0c70971e2db4d91f8a15dbb6eb04e21))
+
+### Documentation
+
+- **#596**: Align Bash validation stages
+  ([#606](https://github.com/weijen/agent-delivery-harness/pull/606),
+  [`afe00a1`](https://github.com/weijen/agent-delivery-harness/commit/afe00a145e7d4b0dd254d8cc1b1c557e0a4843ef))
+
+- **#596**: Reconcile validation and PR guidance
+  ([#606](https://github.com/weijen/agent-delivery-harness/pull/606),
+  [`afe00a1`](https://github.com/weijen/agent-delivery-harness/commit/afe00a145e7d4b0dd254d8cc1b1c557e0a4843ef))
+
+- **#596**: Thin the PR authoring adapter
+  ([#606](https://github.com/weijen/agent-delivery-harness/pull/606),
+  [`afe00a1`](https://github.com/weijen/agent-delivery-harness/commit/afe00a145e7d4b0dd254d8cc1b1c557e0a4843ef))
+
+- **#597**: Condense normal issue delivery
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#597**: Delegate exceptional protocols
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#597**: Disclose detailed protocols at their point of use
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#597**: Distinguish actionable failed rounds
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#597**: Distinguish deviation handbacks
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#597**: Separate optional reporting history
+  ([#607](https://github.com/weijen/agent-delivery-harness/pull/607),
+  [`9ef545f`](https://github.com/weijen/agent-delivery-harness/commit/9ef545f9b20b18f0ea6486486b844973b34ad580))
+
+- **#604**: Bootstrap through a developer feed
+  ([#605](https://github.com/weijen/agent-delivery-harness/pull/605),
+  [`8f2ea58`](https://github.com/weijen/agent-delivery-harness/commit/8f2ea5898a2654d2da0f9a6dbbf5e7cc47602dba))
+
+
 ## v0.52.0 (2026-12-04)
 
 ### Bug Fixes
