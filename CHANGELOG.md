@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.52.2 (2026-12-05)
+
+### Bug Fixes
+
+- **#609**: Verify squash branch cleanup
+  ([#612](https://github.com/weijen/agent-delivery-harness/pull/612),
+  [`3e143b3`](https://github.com/weijen/agent-delivery-harness/commit/3e143b3574c252f08574285f9a67b0be84ceaa17))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.52.1
+  ([`8af4510`](https://github.com/weijen/agent-delivery-harness/commit/8af4510289033cad18901d5648b7c8c5d0cfaaf4))
+
+
 ## v0.52.1 (2026-12-05)
 
 ### Bug Fixes
