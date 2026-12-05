@@ -229,6 +229,113 @@ finish__progress_path_safe() {
   return 0
 }
 
+finish__merged_branch_record() {
+  local branch="$1" repository="" repo="" base="" records=""
+  if ! repository="$(GH_REPO='' gh repo view --json nameWithOwner,defaultBranchRef)"; then
+    printf 'branch cleanup blocked: repository evidence unavailable.\n' >&2
+    return 1
+  fi
+  repo="$(jq -er '.nameWithOwner | select(type == "string" and length > 0)' <<<"$repository")" \
+    || { printf 'branch cleanup blocked: repository identity missing.\n' >&2; return 1; }
+  base="$(jq -er '.defaultBranchRef.name | select(type == "string" and length > 0)' <<<"$repository")" \
+    || { printf 'branch cleanup blocked: intended base missing.\n' >&2; return 1; }
+  if ! records="$(gh pr list --repo "$repo" --head "$branch" --state merged \
+    --json headRefName,headRefOid,baseRefName,headRepository,isCrossRepository,state,mergedAt,number,mergeCommit --limit 100)"; then
+    printf 'branch cleanup blocked: merged-PR evidence unavailable.\n' >&2
+    return 1
+  fi
+  jq -er --arg branch "$branch" --arg repo "$repo" --arg base "$base" '
+    [.[] | select(.headRefName == $branch and .state == "MERGED"
+      and (.mergedAt | type == "string" and length > 0)
+      and (.headRefOid | type == "string" and test("^[a-f0-9]{40}$"))
+      and (.mergeCommit.oid | type == "string" and test("^[a-f0-9]{40}$"))
+      and (.baseRefName | type == "string" and length > 0)
+      and .isCrossRepository == false and .headRepository.nameWithOwner == $repo)]
+    | select(length == 1) | .[0] + {repository:$repo,intendedBase:$base}
+  ' <<<"$records" \
+    || { printf 'branch cleanup blocked: missing or ambiguous merged-PR evidence.\n' >&2; return 1; }
+}
+
+finish_delete_merged_branch() {
+  local branch="$1" expected_head="${2:-}" recorded_merge="${3:-}" ref="refs/heads/$1"
+  local actual="" record="" base="" merge="" root="" pad="" marker="" approved="" directory="" worktrees=""
+  actual="$(git rev-parse --verify "$ref")" || return 1
+  if [ -z "$expected_head" ]; then
+    if [ "${ABANDONED:-0}" = 1 ]; then
+      expected_head="$actual"
+    else
+      record="$(finish__merged_branch_record "$branch")" || return 1
+      expected_head="$(jq -r '.headRefOid' <<<"$record")"
+    fi
+  fi
+  if [ "$actual" != "$expected_head" ]; then
+    printf 'branch cleanup blocked: branch head moved; preserving %s.\n' "$branch" >&2
+    return 1
+  fi
+  # Retain Git's native ancestry and worktree protections as the normal path.
+  if git branch -d -- "$branch" 2>/dev/null; then
+    return 0
+  fi
+  if [ -z "$record" ]; then
+    record="$(finish__merged_branch_record "$branch")" || return 1
+  fi
+  if [ "$(jq -r '.headRefOid' <<<"$record")" != "$expected_head" ]; then
+    printf 'branch cleanup blocked: merged PR head differs from the reviewed candidate.\n' >&2
+    return 1
+  fi
+  base="$(jq -r '.intendedBase' <<<"$record")"
+  if [ "$(jq -r '.baseRefName' <<<"$record")" != "$base" ]; then
+    printf 'branch cleanup blocked: PR base does not match intended base %s.\n' "$base" >&2
+    return 1
+  fi
+  merge="$(jq -r '.mergeCommit.oid' <<<"$record")"
+  if [ -n "$recorded_merge" ] && [ "$recorded_merge" != "$merge" ]; then
+    printf 'branch cleanup blocked: recorded merge commit conflicts with GitHub.\n' >&2
+    return 1
+  fi
+  if ! [[ "$branch" =~ ^feature/issue-([0-9]+)- ]]; then
+    printf 'branch cleanup blocked: no issue binding for review approval.\n' >&2
+    return 1
+  fi
+  pad="$(printf '%02d' "$((10#${BASH_REMATCH[1]}))")"
+  root="$(finish__resolve_main_root)"
+  [ -n "$root" ] \
+    || { printf 'branch cleanup blocked: main checkout unavailable.\n' >&2; return 1; }
+  marker="${root}/.copilot-tracking/review-gate/issue-${pad}/approved-head"
+  for directory in "${root}/.copilot-tracking" "${root}/.copilot-tracking/review-gate" \
+    "${marker%/*}"; do
+    if [ ! -d "$directory" ] || [ -L "$directory" ]; then
+      printf 'branch cleanup blocked: review approval directory missing or unsafe.\n' >&2
+      return 1
+    fi
+  done
+  if [ ! -f "$marker" ] || [ -L "$marker" ] || ! IFS= read -r approved <"$marker" \
+    || [ "$approved" != "$expected_head" ]; then
+    printf 'branch cleanup blocked: review approval missing, unsafe, or for another head.\n' >&2
+    return 1
+  fi
+  if ! git merge-base --is-ancestor "$merge" "refs/remotes/origin/$base" 2>/dev/null; then
+    if ! git fetch origin "$base"; then
+      printf 'branch cleanup blocked: could not verify merge commit on intended base.\n' >&2
+      return 1
+    fi
+    if ! git merge-base --is-ancestor "$merge" "refs/remotes/origin/$base"; then
+      printf 'branch cleanup blocked: merge commit is not on intended base %s.\n' "$base" >&2
+      return 1
+    fi
+  fi
+  worktrees="$(git worktree list --porcelain)" || return 1
+  if grep -Fxq -- "branch $ref" <<<"$worktrees"; then
+    printf 'branch cleanup blocked: %s is checked out in a worktree.\n' "$branch" >&2
+    return 1
+  fi
+  # An expected old value prevents deletion of a ref moved during verification.
+  if ! git update-ref -d "$ref" "$expected_head"; then
+    printf 'branch cleanup blocked: conditional ref deletion failed; inspect Git error above.\n' >&2
+    return 1
+  fi
+}
+
 finish__atomic_conclusion() {
   local progress_file="$1" conclusion="$2"
   local progress_dir="" existing="" status_count=0 tmp_file="" line=""

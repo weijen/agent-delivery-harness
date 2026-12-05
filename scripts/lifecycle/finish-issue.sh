@@ -185,12 +185,15 @@ rm -f "${ROOT}/.copilot-tracking/issues/issue-${_guardrail_pad}/ci-red-history.t
 TRACE_STAGE="branch_delete"
 if [ "${DELETE_BRANCH:-0}" = "1" ]; then
   if git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
-    if git branch -d "$BRANCH" 2>/dev/null; then
+    if ! declare -F finish_delete_merged_branch >/dev/null 2>&1; then
+      red "✗ Branch cleanup helper unavailable — preserving ${BRANCH}."
+      exit 1
+    fi
+    if finish_delete_merged_branch "$BRANCH"; then
       BRANCH_DELETED=true
       green "✓ Deleted local branch ${BRANCH}"
     else
-      red "✗ Branch ${BRANCH} is not fully merged — not deleting."
-      echo "  Force with: git branch -D ${BRANCH}"
+      red "✗ Branch ${BRANCH} preserved: cleanup proof or Git safety checks failed."
       exit 1
     fi
   else
