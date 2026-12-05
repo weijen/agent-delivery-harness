@@ -191,6 +191,36 @@ PROGRESS="${MAIN}/.worktrees/issue-42/.copilot-tracking/issues/issue-42/progress
 assert_contains "$PROGRESS" 'Status: implementation complete.'
 assert_absent "$PROGRESS" 'Conclusion:'
 
+# A readable record without Status is malformed, not a permission failure.
+new_fixture missing-status 55
+MAIN="$NEW_MAIN"
+PROGRESS="${MAIN}/.worktrees/issue-55/.copilot-tracking/issues/issue-55/progress.md"
+sed -i.bak '/^Status:/d' "$PROGRESS"
+rm -f "${PROGRESS}.bak"
+cp "$PROGRESS" "${TMP_DIR}/missing-status.before"
+if FAKE_GH_PR_JSON='[{"headRefName":"feature/issue-55-fixture","state":"MERGED","mergedAt":"2026-05-01T12:30:00Z","number":455}]' \
+  run_finish "$MAIN" 55 "${TMP_DIR}/missing-status.out" env FORCE=1; then
+  fail "missing-status: malformed progress must block"
+fi
+assert_contains "${TMP_DIR}/missing-status.out" 'Expected a Status: line; none found.'
+assert_absent "${TMP_DIR}/missing-status.out" 'missing, unsafe, or unwritable'
+[ -d "${MAIN}/.worktrees/issue-55" ] || fail "missing-status: worktree must remain"
+cmp "$PROGRESS" "${TMP_DIR}/missing-status.before" \
+  || fail "missing-status: authored progress changed"
+
+# A matching terminal conclusion needs no in-flight Status line.
+new_fixture matching-conclusion 56
+MAIN="$NEW_MAIN"
+PROGRESS="${MAIN}/.worktrees/issue-56/.copilot-tracking/issues/issue-56/progress.md"
+sed -i.bak 's/^Status:.*$/Conclusion: merged; review verdict: APPROVED./' "$PROGRESS"
+rm -f "${PROGRESS}.bak"
+FAKE_GH_PR_JSON='[{"headRefName":"feature/issue-56-fixture","state":"MERGED","mergedAt":"2026-05-01T12:30:00Z","number":456}]' \
+  run_finish "$MAIN" 56 "${TMP_DIR}/matching-conclusion.out" env FORCE=1 \
+  || { cat "${TMP_DIR}/matching-conclusion.out"; fail "matching-conclusion: finish failed"; }
+[ ! -e "${MAIN}/.worktrees/issue-56" ] || fail "matching-conclusion: worktree remains"
+[ "$(grep -c '^Conclusion:' "${MAIN}/.copilot-tracking/issues/issue-56/progress.md")" -eq 1 ] \
+  || fail "matching-conclusion: terminal record duplicated"
+
 # #323: a different pre-existing conclusion is immutable.
 new_fixture write-once 43
 MAIN="$NEW_MAIN"
