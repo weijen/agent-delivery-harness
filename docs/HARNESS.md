@@ -834,6 +834,19 @@ is failure-atomic and independently warn-only, but closeout treats a missing,
 unsafe, unwritable, or failed migration as a hard pre-teardown block. This
 prevents worktree removal from destroying the only finalized record.
 
+If the worktree is already gone, finish enters `closeout_resume` instead of
+trying to copy the removed source. It requires safe saved progress and trace
+files, a matching merged `Conclusion:`, and a successful issue-bound `pr_merge`
+record containing the PR number and merge SHA. The live PR must match that
+identity, the independently approved head, and the intended repository/base
+with verified merge ancestry. Its head branch, not a slug recomputed from the
+issue's current title, identifies remaining cleanup. Missing or conflicting
+proof blocks the retry with a specific diagnostic; no record is reconstructed.
+A verified retry preserves progress byte-for-byte, skips completed
+migration/finalization, and continues requested cleanup. An already-deleted
+branch is a no-op; a moved branch is preserved. Each invocation appends its own
+finish span without claiming another merge.
+
 Requested branch cleanup retains `git branch -d` as its normal path after
 checking the observed PR head. The squash fallback requires the exact
 independently approved head, a merged PR in the intended repository/default

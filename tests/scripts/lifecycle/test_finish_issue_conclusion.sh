@@ -34,6 +34,10 @@ if [ "${1:-}" = "pr" ] && [ "${2:-}" = "list" ]; then
   printf '%s\n' "${FAKE_GH_PR_JSON:-[]}"
   exit 0
 fi
+if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
+  printf '%s\n' "${FAKE_GH_PR_JSON:-[]}" | jq '.[0]'
+  exit 0
+fi
 exit 1
 GH
 chmod +x "${BIN}/gh"
@@ -328,6 +332,83 @@ new_squash_fixture() {
        mergedAt:"2026-05-01T12:30:00Z",number:$number,mergeCommit:{oid:$merge},
        headRepository:{nameWithOwner:"example/test"},isCrossRepository:false}]')"
 }
+
+# Resume the same real closeout after removal but before branch cleanup.
+new_squash_fixture 70
+MAIN="$NEW_MAIN"
+TRACE="${MAIN}/.copilot-tracking/issues/issue-70/trace.jsonl"
+jq -nc --arg merge "$SQUASH_MERGE" \
+  '{span:"lifecycle","harness.issue":70,"harness.lifecycle_step":"pr_merge",
+    "harness.outcome":"pass","harness.pr_number":70,
+    "harness.merge_state":"MERGED","harness.merge_sha":$merge}' >>"$TRACE"
+git -C "$MAIN" worktree add -q --force "${MAIN}/remaining-worktree" feature/issue-70-fixture
+if FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" 70 "${TMP_DIR}/retry-first.out" env DELETE_BRANCH=1; then
+  fail "retry-first: checked-out branch cleanup must fail"
+fi
+[ ! -e "${MAIN}/.worktrees/issue-70" ] || fail "retry-first: primary worktree remains"
+PROGRESS="${MAIN}/.copilot-tracking/issues/issue-70/progress.md"
+cp "$PROGRESS" "${TMP_DIR}/retry-progress.before"
+git -C "$MAIN" worktree remove "${MAIN}/remaining-worktree"
+# The API returns a different title-derived slug; no explicit slug on retry.
+if ! (cd "$MAIN" && PATH="$BIN" FAKE_GH_PR_JSON="$SQUASH_PR" DELETE_BRANCH=1 \
+  ./scripts/finish-issue.sh 70) >"${TMP_DIR}/retry-second.out" 2>&1; then
+  cat "${TMP_DIR}/retry-second.out"
+  fail "retry-second: verified remaining cleanup failed"
+fi
+cmp "$PROGRESS" "${TMP_DIR}/retry-progress.before" || fail "retry rewrote durable progress"
+if git -C "$MAIN" show-ref --verify --quiet refs/heads/feature/issue-70-fixture; then
+  fail "retry did not delete original branch"
+fi
+FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" 70 "${TMP_DIR}/retry-third.out" env DELETE_BRANCH=1 \
+  || { cat "${TMP_DIR}/retry-third.out"; fail "completed retry failed"; }
+cmp "$PROGRESS" "${TMP_DIR}/retry-progress.before" || fail "completed retry rewrote durable progress"
+[ "$(jq -s '[.[] | select(.["harness.lifecycle_step"] == "pr_merge")] | length' "$TRACE")" -eq 1 ] \
+  || fail "retry fabricated another merge"
+assert_absent "${TMP_DIR}/retry-second.out" 'worktree progress.md not found'
+
+issue=70
+for scenario in missing-progress missing-conclusion conflicting-conclusion missing-identity changed-merge moved-branch unsafe-progress; do
+  issue=$((issue + 1))
+  new_squash_fixture "$issue"
+  MAIN="$NEW_MAIN"
+  TRACE="${MAIN}/.copilot-tracking/issues/issue-${issue}/trace.jsonl"
+  jq -nc --arg merge "$SQUASH_MERGE" --argjson issue "$issue" \
+    '{span:"lifecycle","harness.issue":$issue,"harness.lifecycle_step":"pr_merge",
+      "harness.outcome":"pass","harness.pr_number":$issue,
+      "harness.merge_state":"MERGED","harness.merge_sha":$merge}' >>"$TRACE"
+  FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" "$issue" "${TMP_DIR}/retry-setup.out" env \
+    || { cat "${TMP_DIR}/retry-setup.out"; fail "retry setup failed"; }
+  PROGRESS="${MAIN}/.copilot-tracking/issues/issue-${issue}/progress.md"
+  case "$scenario" in
+    missing-progress) rm "$PROGRESS"; reason='saved progress.md is missing or unsafe' ;;
+    missing-conclusion) sed -i.bak '/^Conclusion:/d' "$PROGRESS"; reason='saved Conclusion is missing or conflicting' ;;
+    conflicting-conclusion) sed -i.bak 's/^Conclusion:.*/Conclusion: abandoned; review verdict: APPROVED./' "$PROGRESS"; reason='saved Conclusion is missing or conflicting' ;;
+    missing-identity)
+      jq -c 'select(.["harness.lifecycle_step"] != "pr_merge")' "$TRACE" >"${TRACE}.new"
+      mv "${TRACE}.new" "$TRACE"; reason='saved merge identity is missing or invalid'
+      ;;
+    changed-merge) SQUASH_PR="$(jq --arg sha "$SQUASH_HEAD" '.[0].mergeCommit.oid = $sha' <<<"$SQUASH_PR")"; reason='saved merge identity conflicts with GitHub' ;;
+    moved-branch)
+      later="$(git -C "$MAIN" commit-tree "${SQUASH_HEAD}^{tree}" -p "$SQUASH_HEAD" -m later-work)"
+      git -C "$MAIN" update-ref "refs/heads/feature/issue-${issue}-fixture" "$later"; reason='branch head moved'
+      ;;
+    unsafe-progress)
+      mv "$PROGRESS" "${TMP_DIR}/retry-outside"
+      ln -s "${TMP_DIR}/retry-outside" "$PROGRESS"; reason='saved progress.md is missing or unsafe'
+      ;;
+  esac
+  rm -f "${PROGRESS}.bak"
+  [ ! -f "$PROGRESS" ] || cp "$PROGRESS" "${TMP_DIR}/refusal-progress.before"
+  retained_head="$(git -C "$MAIN" rev-parse "refs/heads/feature/issue-${issue}-fixture")"
+  if FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" "$issue" "${TMP_DIR}/retry-${scenario}.out" env DELETE_BRANCH=1; then
+    fail "${scenario}: unsafe retry succeeded"
+  fi
+  assert_contains "${TMP_DIR}/retry-${scenario}.out" "$reason"
+  [ "$(git -C "$MAIN" rev-parse "refs/heads/feature/issue-${issue}-fixture")" = "$retained_head" ] \
+    || fail "${scenario}: retry discarded branch"
+  [ ! -f "$PROGRESS" ] || cmp "$PROGRESS" "${TMP_DIR}/refusal-progress.before" \
+    || fail "${scenario}: retry rewrote saved progress"
+done
 
 new_squash_fixture 60
 MAIN="$NEW_MAIN"
