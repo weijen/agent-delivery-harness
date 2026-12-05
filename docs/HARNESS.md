@@ -815,15 +815,17 @@ Do not look for either group in the other location. Closeout migrates the finali
 subagent handbacks, verification results, review outcomes, and any deviation stop/report/recover entry.
 
 While an issue is open, the **worktree** copy of `progress.md` is authoritative: `scripts/log-handback.sh` writes
-each Action Log line there (see Trace emission below). Before migration,
-`./scripts/finish-issue.sh` atomically replaces its first in-flight `Status:`
+each Action Log line there (see Trace emission below). Before teardown,
+`./scripts/finish-issue.sh` atomically replaces the migrated copy's first in-flight `Status:`
 line with a write-once `Conclusion:` containing `merged` or `abandoned` and the
 latest trace-derived review verdict (`APPROVED`, `NEEDS_REVISION`, or `n-a`).
 A merged conclusion requires a merged GitHub PR whose head is the exact issue
 branch; abandonment requires explicit `ABANDONED=1`. An identical conclusion is
 idempotent, while a conflicting conclusion is never overwritten.
+When no conclusion exists and the record lacks `Status:`, closeout reports
+`Expected a Status: line; none found.` and leaves the worktree intact.
 
-`./scripts/finish-issue.sh` then migrates that worktree `progress.md` before `git worktree remove`.
+`./scripts/finish-issue.sh` migrates the worktree `progress.md` before finalizing the durable copy and running `git worktree remove`.
 Its `progress_migrate` stage calls `best_effort_progress_migrate` (`scripts/lib/finish-lib.sh`) to copy the file verbatim
 into the issue's tracking directory at the **main checkout** root. This mirrors `trace.jsonl`'s survival rationale — a linked worktree is
 deleted by teardown, so the migrated main-root `progress.md` survives it the same way `trace.jsonl` does, staying

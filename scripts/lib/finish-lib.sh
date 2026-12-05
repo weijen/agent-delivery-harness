@@ -250,7 +250,7 @@ finish__atomic_conclusion() {
     return 0
   fi
 
-  [ "$status_count" -ge 1 ] || return 1
+  [ "$status_count" -ge 1 ] || return 3
   command -v mktemp >/dev/null 2>&1 && command -v mv >/dev/null 2>&1 \
     || return 1
   tmp_file="$(mktemp "${progress_dir}/.progress-conclusion.XXXXXX" 2>/dev/null)" \
@@ -340,6 +340,9 @@ finish_progress_finalize() {
     0) return 0 ;;
     2)
       red "✗ progress conclusion blocked: a different Conclusion already exists."
+      ;;
+    3)
+      red "✗ progress conclusion blocked: Expected a Status: line; none found."
       ;;
     *)
       red "✗ progress conclusion blocked: progress.md is missing, unsafe, or unwritable."
