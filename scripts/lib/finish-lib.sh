@@ -230,7 +230,7 @@ finish__progress_path_safe() {
 }
 
 finish__merged_branch_record() {
-  local branch="$1" repository="" repo="" base="" records=""
+  local branch="$1" pr_number="${2:-}" repository="" repo="" base="" records="" record=""
   if ! repository="$(GH_REPO='' gh repo view --json nameWithOwner,defaultBranchRef)"; then
     printf 'branch cleanup blocked: repository evidence unavailable.\n' >&2
     return 1
@@ -239,13 +239,25 @@ finish__merged_branch_record() {
     || { printf 'branch cleanup blocked: repository identity missing.\n' >&2; return 1; }
   base="$(jq -er '.defaultBranchRef.name | select(type == "string" and length > 0)' <<<"$repository")" \
     || { printf 'branch cleanup blocked: intended base missing.\n' >&2; return 1; }
-  if ! records="$(gh pr list --repo "$repo" --head "$branch" --state merged \
+  if [ -n "$pr_number" ]; then
+    if ! record="$(gh pr view "$pr_number" --repo "$repo" \
+      --json headRefName,headRefOid,baseRefName,headRepository,isCrossRepository,state,mergedAt,number,mergeCommit)"; then
+      printf 'branch cleanup blocked: recorded PR evidence unavailable.\n' >&2
+      return 1
+    fi
+    records="$(jq -ec --arg number "$pr_number" \
+      'select((.number | tostring) == $number) | [.]' <<<"$record")" || {
+      printf 'branch cleanup blocked: recorded PR identity conflicts with GitHub.\n' >&2
+      return 1
+    }
+  elif ! records="$(gh pr list --repo "$repo" --head "$branch" --state merged \
     --json headRefName,headRefOid,baseRefName,headRepository,isCrossRepository,state,mergedAt,number,mergeCommit --limit 100)"; then
     printf 'branch cleanup blocked: merged-PR evidence unavailable.\n' >&2
     return 1
   fi
   jq -er --arg branch "$branch" --arg repo "$repo" --arg base "$base" '
-    [.[] | select(.headRefName == $branch and .state == "MERGED"
+    [.[] | select((($branch == "") or .headRefName == $branch) and .state == "MERGED"
+      and (.headRefName | type == "string" and length > 0)
       and (.mergedAt | type == "string" and length > 0)
       and (.headRefOid | type == "string" and test("^[a-f0-9]{40}$"))
       and (.mergeCommit.oid | type == "string" and test("^[a-f0-9]{40}$"))
@@ -256,29 +268,9 @@ finish__merged_branch_record() {
     || { printf 'branch cleanup blocked: missing or ambiguous merged-PR evidence.\n' >&2; return 1; }
 }
 
-finish_delete_merged_branch() {
-  local branch="$1" expected_head="${2:-}" recorded_merge="${3:-}" ref="refs/heads/$1"
-  local actual="" record="" base="" merge="" root="" pad="" marker="" approved="" directory="" worktrees=""
-  actual="$(git rev-parse --verify "$ref")" || return 1
-  if [ -z "$expected_head" ]; then
-    if [ "${ABANDONED:-0}" = 1 ]; then
-      expected_head="$actual"
-    else
-      record="$(finish__merged_branch_record "$branch")" || return 1
-      expected_head="$(jq -r '.headRefOid' <<<"$record")"
-    fi
-  fi
-  if [ "$actual" != "$expected_head" ]; then
-    printf 'branch cleanup blocked: branch head moved; preserving %s.\n' "$branch" >&2
-    return 1
-  fi
-  # Retain Git's native ancestry and worktree protections as the normal path.
-  if git branch -d -- "$branch" 2>/dev/null; then
-    return 0
-  fi
-  if [ -z "$record" ]; then
-    record="$(finish__merged_branch_record "$branch")" || return 1
-  fi
+finish__verify_merge_record() {
+  local record="$1" branch="$2" expected_head="$3" recorded_merge="${4:-}"
+  local base="" merge="" root="" pad="" marker="" approved="" directory=""
   if [ "$(jq -r '.headRefOid' <<<"$record")" != "$expected_head" ]; then
     printf 'branch cleanup blocked: merged PR head differs from the reviewed candidate.\n' >&2
     return 1
@@ -324,6 +316,32 @@ finish_delete_merged_branch() {
       return 1
     fi
   fi
+}
+
+finish_delete_merged_branch() {
+  local branch="$1" expected_head="${2:-}" recorded_merge="${3:-}" ref="refs/heads/$1"
+  local actual="" record="" worktrees=""
+  actual="$(git rev-parse --verify "$ref")" || return 1
+  if [ -z "$expected_head" ]; then
+    if [ "${ABANDONED:-0}" = 1 ]; then
+      expected_head="$actual"
+    else
+      record="$(finish__merged_branch_record "$branch")" || return 1
+      expected_head="$(jq -r '.headRefOid' <<<"$record")"
+    fi
+  fi
+  if [ "$actual" != "$expected_head" ]; then
+    printf 'branch cleanup blocked: branch head moved; preserving %s.\n' "$branch" >&2
+    return 1
+  fi
+  # Retain Git's native ancestry and worktree protections as the normal path.
+  if git branch -d -- "$branch" 2>/dev/null; then
+    return 0
+  fi
+  if [ -z "$record" ]; then
+    record="$(finish__merged_branch_record "$branch")" || return 1
+  fi
+  finish__verify_merge_record "$record" "$branch" "$expected_head" "$recorded_merge" || return 1
   worktrees="$(git worktree list --porcelain)" || return 1
   if grep -Fxq -- "branch $ref" <<<"$worktrees"; then
     printf 'branch cleanup blocked: %s is checked out in a worktree.\n' "$branch" >&2
@@ -537,6 +555,53 @@ finish__safe_tracking_dir() {
   printf '%s' "$physical"
 }
 
+finish_resume_verified_closeout() {
+  local root="" directory="" progress="" trace="" identity="" number="" merge="" issue_pad=""
+  local record="" branch="" head="" conclusion="" saved=""
+  issue_pad="$(printf '%02d' "$ISSUE_NUM")"
+  root="$(finish__resolve_main_root)"
+  directory="$(finish__safe_tracking_dir "$root" "$issue_pad")"
+  progress="${directory}/progress.md"
+  trace="${directory}/trace.jsonl"
+  if [ -z "$directory" ] || [ ! -f "$progress" ] || [ -L "$progress" ] || [ ! -r "$progress" ]; then
+    red "✗ closeout retry blocked: saved progress.md is missing or unsafe."
+    return 1
+  fi
+  if [ ! -f "$trace" ] || [ -L "$trace" ] || ! identity="$(jq -es --argjson issue "$ISSUE_NUM" '
+    [.[] | select(.span == "lifecycle" and .["harness.issue"] == $issue
+      and .["harness.lifecycle_step"] == "pr_merge" and .["harness.outcome"] == "pass")]
+    | last | select(.["harness.merge_state"] == "MERGED"
+      and (.["harness.pr_number"] | tostring | test("^[1-9][0-9]*$"))
+      and (.["harness.merge_sha"] | type == "string" and test("^[a-f0-9]{40}$")))
+  ' "$trace")"; then
+    red "✗ closeout retry blocked: saved merge identity is missing or invalid."
+    return 1
+  fi
+  number="$(jq -r '.["harness.pr_number"]' <<<"$identity")"
+  merge="$(jq -r '.["harness.merge_sha"]' <<<"$identity")"
+  record="$(finish__merged_branch_record "" "$number")" || return 1
+  branch="$(jq -r '.headRefName' <<<"$record")"
+  head="$(jq -r '.headRefOid' <<<"$record")"
+  if [[ "$branch" != "feature/issue-${issue_pad}-"* ]] \
+    || [ "$(jq -r '.mergeCommit.oid' <<<"$record")" != "$merge" ]; then
+    red "✗ closeout retry blocked: saved merge identity conflicts with GitHub."
+    return 1
+  fi
+  finish__verify_merge_record "$record" "$branch" "$head" "$merge" || return 1
+  conclusion="Conclusion: merged; review verdict: $(finish__review_verdict "$trace")."
+  saved="$(grep '^Conclusion:' "$progress" || true)"
+  if [ "$saved" != "$conclusion" ]; then
+    red "✗ closeout retry blocked: saved Conclusion is missing or conflicting."
+    return 1
+  fi
+  BRANCH="$branch"
+  # shellcheck disable=SC2034 # consumed by finish-issue.sh's remaining cleanup
+  FINISH_RECORDED_HEAD="$head"
+  # shellcheck disable=SC2034 # consumed by finish-issue.sh's remaining cleanup
+  FINISH_RECORDED_MERGE="$merge"
+  green "✓ Verified saved closeout for PR #${number}; preserving progress and skipping completed finalization."
+}
+
 # Best-effort pre-teardown progress.md migration (issue #290). The worktree
 # record is copied atomically to the main checkout before teardown removes its
 # source. Reporting may later stamp the surviving copy.
@@ -661,6 +726,12 @@ best_effort_progress_migrate() {
 # teardown orchestrator. Analytics run separately after teardown and cannot
 # block it.
 finish_closeout_orchestrate() {
+  if [ ! -e "$WORKTREE_DIR" ]; then
+    # shellcheck disable=SC2034 # TRACE_STAGE read by finish-issue.sh EXIT trap
+    TRACE_STAGE="closeout_resume"
+    finish_resume_verified_closeout
+    return $?
+  fi
   # shellcheck disable=SC2034 # TRACE_STAGE read by finish-issue.sh EXIT trap
   TRACE_STAGE="progress_migrate"
   best_effort_progress_migrate

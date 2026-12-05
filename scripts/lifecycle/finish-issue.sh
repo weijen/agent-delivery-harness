@@ -189,7 +189,7 @@ if [ "${DELETE_BRANCH:-0}" = "1" ]; then
       red "✗ Branch cleanup helper unavailable — preserving ${BRANCH}."
       exit 1
     fi
-    if finish_delete_merged_branch "$BRANCH"; then
+    if finish_delete_merged_branch "$BRANCH" "${FINISH_RECORDED_HEAD:-}" "${FINISH_RECORDED_MERGE:-}"; then
       BRANCH_DELETED=true
       green "✓ Deleted local branch ${BRANCH}"
     else
