@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.52.3 (2026-12-05)
+
+### Bug Fixes
+
+- **#610**: Resume verified closeout safely
+  ([#613](https://github.com/weijen/agent-delivery-harness/pull/613),
+  [`53eb9d1`](https://github.com/weijen/agent-delivery-harness/commit/53eb9d1758a3c88c1970544e915dc7911b90a45c))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.52.2
+  ([`2a3992c`](https://github.com/weijen/agent-delivery-harness/commit/2a3992c14d25ea2805db73cf024ca3953e0df96b))
+
+
 ## v0.52.2 (2026-12-05)
 
 ### Bug Fixes
