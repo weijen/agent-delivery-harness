@@ -15,9 +15,11 @@ Keep this workflow in the skill; use relevant format-specific skills as well.
    context and any accessibility, template or format requirements. Respect
    explicit user and project requirements. Ask only when a missing decision
    would materially change the result; otherwise state useful assumptions.
+   Consider what a specific reader already knows and what context they need.
 2. Select a document type and structure for the reader: for example, a
    procedure for a task, a guide for learning, or a report for a decision.
-   Put the information the reader needs first and use descriptive headings.
+   Identify the main point or task, put the information the reader needs first
+   and use descriptive headings.
 3. Choose a format that fits how the document will be used. Markdown suits
    version-controlled text; HTML suits navigable web content; PDF suits a
    fixed-layout deliverable. A user-specified format takes precedence. Check
@@ -32,6 +34,15 @@ Keep this workflow in the skill; use relevant format-specific skills as well.
   Explain necessary technical terms. Preserve factual accuracy, warnings,
   units and distinctions; do not invent facts or remove essential detail to
   make the text shorter. Mark unknowns and identify their sources.
+- Collaborate in the way the user needs: help develop an outline, edit a
+  draft or create one. Preserve the author's voice and supplied perspective
+  where relevant; invite their review and input when those matter. Never invent
+  personal experiences, measurements or opinions on their behalf. Do not
+  force personal stories or a persuasive stance into a procedural document.
+- Prefer concrete, attributable details to generic claims. Remove repetition
+  and empty phrasing, but retain useful nuance. Make the connection between
+  ideas clear without inventing causes or certainty. Vary sentence rhythm when
+  natural, and avoid formulaic language that obscures the author's meaning.
 - Use a diagram when it makes a relationship, process or architecture easier
   to understand. Select a suitable form, such as a flowchart or sequence
   diagram, and label it clearly. Prefer editable text-based diagrams such as
