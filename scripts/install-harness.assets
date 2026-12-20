@@ -79,6 +79,7 @@ schemas/trace-schema.v1.json
 .github/skills/copilot-log-review/SKILL.md
 .github/skills/create-pr/SKILL.md
 .github/skills/dead-code-detection/SKILL.md
+.github/skills/document-writing/SKILL.md
 .github/skills/find-brute-force/SKILL.md
 .github/skills/find-duplicates/SKILL.md
 .github/skills/find-over-design/SKILL.md

@@ -10,3 +10,6 @@ For other work, use the [workflow routing guide](../.github/instructions/workflo
 
 Host-specific discovery and prompt invocation are documented in the
 [Copilot guide](../docs/github-copilot.md).
+
+For writing or revising reader-focused documents, use the
+[document-writing skill](skills/document-writing/SKILL.md).

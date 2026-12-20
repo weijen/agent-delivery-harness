@@ -29,6 +29,11 @@ point's links to load the relevant details; they are not all automatically loade
 In VS Code, use **Chat: Open Customizations** to inspect discovered instructions,
 agents, skills, and prompts. Discovery does not prove that a model followed them.
 
+For reader-focused documents, request the
+[`document-writing` skill](../.github/skills/document-writing/SKILL.md). It
+guides document type, format, diagrams and ASD-STE100 verification; use it
+alongside any applicable format-specific skill.
+
 Both installer profiles ship the entry point, lifecycle, workflow guide and
 session prompt. Normal installer reconciliation preserves differing adopter
 instructions and reports conflicts; resolve those by incorporating the routing
