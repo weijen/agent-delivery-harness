@@ -39,6 +39,10 @@ default_target="${TMP_DIR}/default"
 source "${ROOT}/tests/scripts/lib/installer-fixture.sh"
 installer_assert_fresh_layout "$default_target" default
 
+document_skill=".github/skills/document-writing/SKILL.md"
+cmp -s "${ROOT}/${document_skill}" "${default_target}/${document_skill}" \
+  || fail "default install must ship the document-writing skill unchanged"
+
 # Check the unbound identity contract before this default fixture is mutated.
 TEMPLATE="${default_target}/.github/harness-identity.env.example"
 [ -f "$TEMPLATE" ] || fail "installer must ship harness-identity.env.example"

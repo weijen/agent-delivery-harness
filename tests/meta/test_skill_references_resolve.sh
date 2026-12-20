@@ -66,6 +66,17 @@ if [ -f "$cr" ]; then
     || note "$cr frontmatter name: must be code-review (kebab-case)"
 fi
 
+# Document writing has a discoverable skill and a dedicated STE section.
+document_skill="${skills_dir}/document-writing/SKILL.md"
+if [ ! -f "$document_skill" ]; then
+  note "missing document-writing skill"
+else
+  bash tests/evals/bin/validate-customization-frontmatter.sh "$document_skill" \
+    || note "invalid document-writing skill frontmatter"
+  grep -Eq '^## ASD-STE100([[:space:]]|$)' "$document_skill" \
+    || note "document-writing skill is missing its ASD-STE100 section"
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "skill-references-resolve sensor FAILED"
   exit 1
