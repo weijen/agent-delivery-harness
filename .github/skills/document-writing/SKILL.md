@@ -20,6 +20,11 @@ Keep this workflow in the skill; use relevant format-specific skills as well.
    procedure for a task, a guide for learning, or a report for a decision.
    Identify the main point or task, put the information the reader needs first
    and use descriptive headings.
+   For a guide with several entry points, name the reader's choices and
+   link each to the next action. Read the main path straight through, too.
+   Move history and uncommon variants to a linked reference, but leave
+   decisions and safety limits where the reader needs them.
+   If a summary repeats step numbers, make them match the procedure.
 3. Choose a format that fits how the document will be used. Markdown suits
    version-controlled text; HTML suits navigable web content; PDF suits a
    fixed-layout deliverable. A user-specified format takes precedence. Check
@@ -72,6 +77,15 @@ general readability check as proof of compliance. For other languages, write
 clearly but do not claim ASD-STE100 conformance.
 
 ## Verify and deliver
+
+Walk through a procedure from the reader's actual starting state. Before
+each action, check where it happens, what must already be true and which
+warnings or exceptions apply. Follow links to the specific instructions,
+not just the right page. Compare examples with the authoritative procedure;
+distinguish a partial check from the full requirement.
+If readers can take a wrong turn, show how to recognize success or failure
+and where to recover. Separate alternatives that could be mistaken for a
+sequence, especially commands that change state.
 
 Check the document against the user's purpose, factual sources, chosen format
 and accessibility needs. Check procedures for order and completeness, and

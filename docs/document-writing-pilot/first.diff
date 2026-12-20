@@ -1,0 +1,69 @@
+--- a/README.md
++++ b/README.md
+@@ -3,3 +3,10 @@
+-A reusable, **language-agnostic** harness for issue-driven agent work: preflight
+-checks, isolated worktrees, per-issue progress tracking, deterministic quality
+-gates, and PR closeout. Language support is declarative — the core ships
++Give an agent a GitHub issue. The harness checks your environment, creates
++a separate working directory (a Git worktree) for that issue and records
++progress there. Checks and independent review precede the pull request.
++
++- **New project?** [Adopt the harness](docs/getting-started.md).
++- **Already set up?** [Follow an issue through merge and cleanup](docs/HARNESS.md#lifecycle).
++- **Working as an agent or contributor?** Start at [AGENTS.md](AGENTS.md).
++- **Evaluating the harness?** See [maintainer tools](docs/eval-tooling.md).
++
++The harness is language-agnostic. The core ships
+@@ -10,10 +17,2 @@
+-> For agents and contributors, start at [AGENTS.md](AGENTS.md). Project-specific
+-> product specs, architecture notes, validation plans, and delivery milestones
+-> should live under `docs/` and be linked from the repository map.
+-
+-**Follow the workflow:** [Central Harness guide](docs/HARNESS.md#lifecycle) —
+-roles, commands, sequential feature delivery, review/repair and verified closeout.
+-New projects first use [getting started](docs/getting-started.md) for adoption,
+-prerequisites and language setup.
+-For implemented maintainer evaluation commands and contracts, see
+-[docs/eval-tooling.md](docs/eval-tooling.md).
++Link project specs, architecture, validation plans and milestones under `docs/`
++from the repository map.
+@@ -64,0 +64,6 @@
++```
++
++Before the first check, [bind your GitHub account](docs/getting-started.md#bind-the-repositorys-github-identity).
++Keep the binding local. Never put a token in it.
++
++```sh
+--- a/docs/HARNESS.md
++++ b/docs/HARNESS.md
+@@ -3,3 +3,9 @@
+-This repository is a reusable harness for issue-driven Copilot work. The harness keeps the
+-project contract in GitHub Issues, the implementation isolated in per-issue worktrees, and the
+-agent steering loop grounded in local sensors.
++Keep requirements in GitHub Issues. Work on each issue in its own Git
++worktree. Use local checks (sensors) to decide when to proceed.
++
++| Your task | Start here |
++| --- | --- |
++| Start or resume work | [Workflow stages](#workflow-stages) |
++| Break an issue into features | [Planning reference](#planning-reference) |
++| Investigate a failing check | [Sensor diagnostics](#sensor-diagnostics) |
++| Act on review findings or a blocked merge | [Review and recovery](#review-and-recovery) |
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -6,3 +6,12 @@
+-This guide walks through standing up a new project on the harness: adopting the
+-harness, choosing a language, scaffolding the matching profile, running
+-preflight, and starting your first issue. It is the onboarding companion to the
++# Start your first project
++
++Your goal is a separate working directory for one GitHub issue.
++If you already have the harness, start at step 2.
++
++1. [Choose how to install](#1-decide-how-to-adopt-the-harness).
++2. [Check tools and bind your account](#2-check-prerequisites).
++3. [Choose a language](#3-choose-a-language) and generate any missing profile.
++4. [Check your environment](#5-run-preflight).
++5. [Start an issue](#6-start-your-first-issue).
++
++For background, see the

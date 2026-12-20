@@ -1,8 +1,7 @@
 # Copilot Harness Lifecycle
 
-This repository is a reusable harness for issue-driven Copilot work. The harness keeps the
-project contract in GitHub Issues, the implementation isolated in per-issue worktrees, and the
-agent steering loop grounded in local sensors.
+Read the GitHub issue and its comments for requirements. Use the issue's
+Git worktree for changes and its local tracking files to see where work stopped.
 
 This is the central human workflow guide. The
 [agent lifecycle](../.github/instructions/harness.instructions.md) owns operational
@@ -12,6 +11,14 @@ For adoption and prerequisites, use [getting started](getting-started.md);
 for prompt invocation, use the [Copilot guide](github-copilot.md).
 
 ## Lifecycle
+
+| Your situation | Next action |
+| --- | --- |
+| Starting or resuming an issue | [Find the command and expected result](#workflow-stages). |
+| Choosing what to implement | [Break the issue into verifiable features](#planning-reference). |
+| A local sensor failed | [Find its log](#sensor-diagnostics) before changing code. |
+| Review, final validation or merge stopped | [Choose a recovery action](#review-and-recovery). |
+| Looking for the CI requirements | [Check what runs on the pull request](#ci-boundary). |
 
 One delivering agent owns an issue; a fresh-context independent reviewer judges
 the completed diff. An authorized delivery completes all required features
@@ -31,6 +38,9 @@ and repair within existing escalation limits, not indefinite retries or automati
 handback. One issue's authority never extends to unrelated issues or scope expansion.
 Read-only questions/reviews need no issue pipeline.
 See [Session scope](../.github/instructions/harness.instructions.md#1-session-scope).
+
+The diagram shows who acts at each decision. For the same sequence in
+text, go to [Workflow stages](#workflow-stages).
 
 ```mermaid
 flowchart TD
@@ -136,6 +146,14 @@ New candidate changes need corresponding review, approval and final evidence.
 
 ### Review and recovery
 
+| What happened? | What to do |
+| --- | --- |
+| Review found a required defect | Repair it and request scoped re-review. For multiple findings, follow the repair sequence below. [Check which verdicts still apply](#scoped-repair-currency). |
+| Final validation failed | Repair with scoped checks, obtain re-review and approval, then repeat final validation on the repaired candidate. |
+| CI is pending | Wait. Do not merge. |
+| CI failed | Diagnose the failed check. [Check the escalation limits](../.github/instructions/harness.instructions.md#publication-and-merge-enforcement) before another attempt. |
+| Merge failed after green CI | Stop new publication rounds. Do not push speculative fixes or release the freeze without a human ruling. |
+
 Use the lifecycle's [review acceptance policy](../.github/instructions/harness.instructions.md#review-acceptance-policy):
 `concise` and `full` change report depth, not the finding pass. Security is
 risk-triggered, including approval controls and CI/workflows. Supported
@@ -208,15 +226,19 @@ flowchart TD
   S7 -->|Yes| S9
 ```
 
-**Multi-finding rounds route through the feature list (#449).** When one review round yields
-**two or more findings requiring remediation**, author them as feature-list items — `type: "repair"`, ids `R1…Rn`,
-each carrying the finding's `finding_fingerprint` and steps derived from its
-reproduction/proposed-fix — then repair with the SAME discipline features get: **one item at a
-time, scoped sensors green per item before the next**, not a batch fix. After the last item goes green, run
-**one** batch-end `repair`-mode review; its per-feature verdicts stamp the new HEAD (the
-evidence the #447 currency gate consumes at approve). Repair items count toward completion
-(no finish with an open repair item) but are excluded from the issue-sizing guideline; the
-checker's warn-only `repair_items_missing` audits the routing.
+**Two or more required findings in one review (#449)**
+
+1. Add one feature-list item per finding. Use `type: "repair"` and IDs
+   `R1…Rn`. Include each `finding_fingerprint` and steps based on the
+   reproduction or proposed fix.
+2. Repair one item at a time. Get a scoped green result, protect the outgoing
+   content, commit and push before starting the next item.
+3. After the last item passes, request one `repair` review for the batch.
+   Record the returned per-feature verdicts for the new HEAD. The approval
+   gate checks their currency (#447).
+
+Open repairs block completion but do not count toward the issue size limit.
+The `repair_items_missing` diagnostic is a warning.
 
 Optional observations never become repair items or block completion merely
 because there are several. Add them only when explicitly accepted into scope.
@@ -627,7 +649,8 @@ the same limit. Selection and assertions are not reduced to fit the deadline.
 exceed that target while retaining all required coverage; the hard limit remains
 900 seconds.
 
-Use the single-purpose session entrypoint to compose existing budget-aware gates:
+When shell checks apply, include them in the same validation session.
+This example adds syntax and lint to [final validation](#workflow-stages):
 
 ```sh
 ./scripts/validation/validate.sh bash -euc '
