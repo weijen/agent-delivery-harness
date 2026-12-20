@@ -466,10 +466,18 @@ lifecycle span still has a surviving top-level `Status:` line in `progress.md`.
 
 ## Validating A Trace
 
-From the checkout root, run `./scripts/check-trace-consistency.sh N`.
-Replace `N` with the issue number to select `trace.jsonl` in the main
-checkout, or supply a trace path instead. The check runs offline and
-reports findings without modifying the trace.
+**For an active issue**, run `./scripts/check-trace-consistency.sh N` from
+the issue worktree root. Replace `N` with the issue number. The checker
+reads the trace from the main checkout. If `progress.md` is missing there,
+it looks for progress and feature records in the invoking worktree.
+
+**After closeout**, run the same command from the main checkout if it
+contains the saved progress record. **For a standalone trace**, use
+`./scripts/check-trace-consistency.sh path/to/trace.jsonl` only when
+`progress.md` is beside the trace. Put `feature_list.json` there too for
+feature checks. An explicit path never checks the worktree for missing records.
+
+The check runs offline and does not modify the trace.
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
