@@ -1,8 +1,12 @@
 # Tech Debt Tracker
 
-Knowingly-deferred Minor/Low (or human-agreed Medium) findings from the Pre-PR
-verify gate. Each row names the finding, its origin, severity, and a clearing
-condition. Fix opportunistically; do not let rows rot.
+Record accepted work here only when the owner agrees to defer it. An
+optional review suggestion does not need an entry. A required fix still
+blocks approval; listing it here does not resolve it.
+
+Give each entry an ID, origin, severity, finding and a condition for closing
+it. When that condition is met, move the row to **Resolved** and cite the
+evidence. Keep historical severity labels as recorded.
 
 This is project-owned state, created on first need. The harness installer does
 not distribute this repository's findings or overwrite an adopter's tracker.
