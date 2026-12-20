@@ -8,6 +8,7 @@ a separate working directory (Git worktree) for your first issue.
 
 | What do you have? | Where to start |
 | --- | --- |
+| A new project based on the harness itself | [Clone it as your project root](#1-decide-how-to-adopt-the-harness). |
 | An existing project without the harness | [Install from a harness checkout](#1-decide-how-to-adopt-the-harness). |
 | A project that already has the harness | [Check tools and bind your account](#2-check-prerequisites). |
 | An older installation to update | [Read the upgrade and conflict rules](#installer-options-and-upgrades) before changing files. |
@@ -65,31 +66,32 @@ Check the tools for your project (see also the
 - Bash, jq and ShellCheck for the harness checks.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/) (`az login`) only once
   Azure / Terraform work starts — run `REQUIRE_AZ=1 ./scripts/init.sh` then.
-- Language toolchains are needed only once that language's code exists (for
-  example [uv](https://docs.astral.sh/uv/) for Python). Until then preflight
-  warns and carries on.
+- Install the tools for the [profiles your project activates](#3-choose-a-language).
+  For example, Python source **or configuration** can make
+  [uv](https://docs.astral.sh/uv/) mandatory before you add another line of code.
 
 ### Bind the repository's GitHub identity
 
-Every developer checkout requires a binding, even with only one authenticated
-GitHub account. In the **main checkout**, ignore `.github/harness-identity.env`
-in `.gitignore` first. Copy the template only if the binding does not exist.
-Set the account this repository must use. Never put a token in this file.
+Every developer needs a local binding, even with just one account. Work in
+the **main checkout**. Add `.github/harness-identity.env` to `.gitignore`
+before creating the file. Never commit the binding or put a token in it.
+
+If the file already exists, check its values instead of overwriting it.
+Otherwise copy the template:
 
 ```sh
 cp .github/harness-identity.env.example .github/harness-identity.env
-# Fill HARNESS_GH_ACCOUNT, HARNESS_GIT_NAME, and HARNESS_GIT_EMAIL.
-gh auth login --hostname github.com # authenticate that account if needed
 ```
 
-The binding is **machine-local**: keep it **untracked** and **gitignored**.
-Commit only the placeholder `.github/harness-identity.env.example`, never a
-developer's filled-in binding. Add `.github/harness-identity.env` to your
-`.gitignore` before committing. An installer rerun appends this rule when the
-target is a Git repository with an existing binding and `.gitignore`; it does
-not create the ignore file for you. Cloned repositories need the same rule.
-A tracked binding can select an account unavailable on another developer's
-machine, even when its values are public. Never put a token in it.
+Set `HARNESS_GH_ACCOUNT`, `HARNESS_GIT_NAME` and `HARNESS_GIT_EMAIL`.
+If necessary, authenticate that account with `gh auth login --hostname github.com`.
+Check that Git ignores the filled file and that it is untracked. Only the
+placeholder `.github/harness-identity.env.example` belongs in version control.
+An installer rerun appends the ignore rule only in a Git repository with
+both a binding and a `.gitignore`. It does not create `.gitignore` for you.
+
+**How account selection works.** A shared binding could select an account
+that another developer cannot use, even if its values are public.
 Lifecycle scripts mint the bound account's token with
 `gh auth token --user` and inject it only into their own process. The harness
 never runs `gh auth switch`; another repository can therefore use a different
@@ -127,7 +129,7 @@ for **Python and Node.js**; **Go, Java, and Ruby** are generator-supported
 
 | Language | Status | Detect | Gates | Web framework hints |
 | --- | --- | --- | --- | --- |
-| **Python** | shipped | `pyproject.toml` | ruff format, ruff check, mypy, pytest (via `uv`) | FastAPI, Django, Flask |
+| **Python** | shipped | [Python source or configuration](../profiles/README.md#python-applicability-pythonprofilesh) | ruff format, ruff check, mypy, pytest (via `uv`) | FastAPI, Django, Flask |
 | **Node.js** | shipped | `package.json` | prettier, eslint, optional tsc, test script (pnpm/npm) | Next.js, Express, NestJS |
 | **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, optional golangci-lint, go test | Gin, Echo, Chi, net/http |
 | **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) | Spring Boot, Quarkus |
@@ -136,8 +138,8 @@ for **Python and Node.js**; **Go, Java, and Ruby** are generator-supported
 For Terraform work, use `REQUIRE_AZ=1` to require backend-disabled initialization
 and validation in [each configuration directory](HARNESS.md#gates-and-sensors).
 Optional preflight can skip uninitialized roots; it is not provisioning evidence. A
-project can carry more than one surface — `init.sh` detects each and runs the
-matching gates. This repository's Python evaluation source activates sync, ruff
+project can use multiple profiles. Check the preflight output for each one.
+The upstream harness's Python evaluation source activates sync, ruff
 and mypy. Pytest reports a skip when no Python tests are collected; the
 evaluation oracle is exercised by its shell sensor.
 Harness shell changes still require `shellcheck`.
@@ -148,17 +150,22 @@ the full per-profile gate list, and
 
 ## 4. Scaffold the profile (only if it is missing)
 
-The Python and Node.js profiles ship under `profiles/`; Go, Java, and Ruby are
-generator-supported. You only need the generator when you want to (re)create a
-profile's descriptor and its matching Copilot instruction file:
+If your descriptor and Copilot instructions are present, [run preflight](#5-run-preflight).
+Otherwise, from the project root, preview the files the generator would
+create. This example uses `go`; substitute `python`, `node`, `java` or
+`ruby` as needed.
 
 ```sh
-./scripts/scaffold-language.sh <python|go|node|java|ruby>          # dry run — prints what it would do
-./scripts/scaffold-language.sh <profile> --write                  # create missing assets
-./scripts/scaffold-language.sh <profile> --update                 # overwrite a differing asset (after showing the diff)
+./scripts/scaffold-language.sh go
 ```
 
-The generator is idempotent and conservative: it refuses unknown profiles, only
+To create missing files, run `./scripts/scaffold-language.sh go --write`.
+It leaves identical files alone. If it reports a difference, review the
+diff and keep any local changes you need. **Do not run `--update` as a
+routine next step.** `./scripts/scaffold-language.sh go --update` shows
+the diff and overwrites differing assets without waiting for approval.
+
+The generator refuses unknown profiles, only
 writes under `profiles/` and `.github/instructions/`, reports the gates the
 profile adds to `init.sh`, and never touches the issue lifecycle scripts. To add
 support for a language beyond the built-in five, follow
@@ -241,7 +248,8 @@ with `REQUIRE_AZ=1`.
                               # feature/issue-01-<slug> + an isolated worktree
 ```
 
-Use the path printed after successful startup. For a new worktree for issue 1:
+If startup fails, correct the reported preflight or checkout problem before
+trying again. On success, enter the path it prints. For a new worktree for issue 1:
 
 ```sh
 cd .worktrees/issue-01
@@ -252,6 +260,8 @@ worktrees out of the main checkout's status. Existing in-flight worktrees in
 the historical sibling `<repo>-worktrees/issue-NN` layout remain discoverable
 for resume and teardown; only newly created worktrees use `.worktrees/`.
 
+On a managed device, repeat the [source bootstrap](#managed-developer-devices-install-from-the-configured-python-feed)
+in a new harness source worktree before its first preflight.
 From there, follow the central guide's [workflow stages](HARNESS.md#workflow-stages)
 for roles, inputs, commands and evidence, including sequential feature delivery
 through verified closeout and explicit narrower stopping points.

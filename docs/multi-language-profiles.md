@@ -2,24 +2,31 @@
 
 ## Current profile workflow
 
-Language profiles and the scaffolder are implemented. The descriptor interface
-has one current authority: [profiles/README.md](../profiles/README.md).
-`scripts/init.sh` uses explicit marker-file detection, then reads the selected
-profile's labels, dependency sync and quality gates. Profile metadata does not
-replace those detection branches.
+Check each language in your project separately. Adding a profile file
+alone does not make `scripts/init.sh` select it.
 
-Python and Node.js descriptors ship with the harness.
-Go, Java and Ruby remain generator-supported scaffold skeletons, not committed production profiles.
-Use [`scripts/scaffold-language.sh`](../scripts/scaffold-language.sh)
-with a profile name for a dry run, `--write` to create missing assets, or
-`--update` for a visible update. It produces the descriptor and matching
-instruction file, not a new application or arbitrary version-pin files.
+| Language | How preflight selects it | What you need |
+| --- | --- | --- |
+| Python | The descriptor checks source and project configuration. Dormant tool metadata alone is not enough. | Shipped profile |
+| Node.js | `package.json` | Shipped profile |
+| Go, Java, Ruby | `go.mod`, `pom.xml` or `build.gradle[.kts]`, `Gemfile`, respectively | Generate the matching skeleton and review its checks. |
+
+Preview a missing profile with [`scripts/scaffold-language.sh`](../scripts/scaffold-language.sh)
+and the language ID. Follow the [scaffolding procedure](getting-started.md#4-scaffold-the-profile-only-if-it-is-missing):
+`--write` creates missing files; `--update` can overwrite local edits.
+The generator produces a descriptor and an instruction file, not an
+application or version pins.
+
+Run `./scripts/init.sh` and check which gates ran or skipped. If the
+wrong language appears, check its detection rule before editing gate
+commands. Use [profiles/README.md](../profiles/README.md) for the descriptor
+interface, dependency sync and individual checks.
 
 [`docs/harness-contract.yml`](harness-contract.yml) already defines the frozen
 lifecycle. [`tests/scripts/lifecycle/test_harness_contract.sh`](../tests/scripts/lifecycle/test_harness_contract.sh)
 guards it; `tests/scripts/lifecycle/test_init_gates.sh` covers marker detection and gate
 execution. Changes to profiles must preserve those contracts.
-Current review approvals live at
+When checking a review, look for the current approval at
 `.copilot-tracking/review-gate/issue-NN/approved-head`; the historical unscoped
 marker is a read-only fallback, not the place to write new approvals.
 

@@ -1,5 +1,10 @@
 # GitHub Copilot
 
+To work on an authorized issue, [run the session prompt](#running-the-task-prompts).
+If the prompt or a project instruction is missing, check what your host
+discovered in this checkout. To investigate a past run, use
+[runtime records](#runtime-records).
+
 ## Instruction discovery
 
 The shared entry point is
@@ -19,15 +24,16 @@ Harness customizations use Copilot's native repository locations:
 | Skills | `.github/skills/<name>/SKILL.md` |
 | Task prompts | `.github/prompts/*.prompt.md` |
 
-No editor-specific location settings or duplicate customization copies are
-required. Personal `~/.copilot/` configuration and runtime records are separate
-from these project assets. CLI also reads root `AGENTS.md`; adopters retain
-their own map rather than receiving this source repository's map.
-Use `copilot instruction list --json` from the checkout to inspect what that CLI
-process discovers (host-projected instructions are excluded). Follow the entry
-point's links to load the relevant details; they are not all automatically loaded.
-In VS Code, use **Chat: Open Customizations** to inspect discovered instructions,
-agents, skills, and prompts. Discovery does not prove that a model followed them.
+- **CLI:** Run `copilot instruction list --json` in the checkout. The list
+  excludes host-projected instructions. The CLI also reads the project's
+  root `AGENTS.md`; the installer leaves that map to the project.
+- **VS Code:** Open **Chat: Open Customizations**. Check the instructions,
+  agents, skills and prompts for the selected workspace.
+
+Follow the links in the entry point. Discovery does not load every linked
+file or prove the model followed it. You do not need duplicate copies or
+custom editor paths. Keep personal `~/.copilot/` settings and runtime
+records separate from project assets.
 
 For reader-focused documents, request the
 [`document-writing` skill](../.github/skills/document-writing/SKILL.md). It
@@ -41,10 +47,9 @@ links into the project's existing instructions rather than overwriting them.
 
 ## Running the task prompts
 
-The [central workflow guide](HARNESS.md#lifecycle) explains stage ownership,
-commands and evidence; its [recovery flow](HARNESS.md#review-and-recovery) covers
-requested changes and blocked validation/CI/merge. This page owns host discovery,
-invocation and runtime records, not another lifecycle.
+Use the issue number you are authorized to deliver. Replace both occurrences
+of `568` in the CLI example. If you want only a plan, a review or one feature,
+say so in the request. For a read-only question, skip the session prompt.
 
 | Host | Invocation |
 | --- | --- |
@@ -58,11 +63,13 @@ CLI `-p` sends a request to read the file; it does not claim native prompt-file
 slash commands or automatic `${input:...}` substitution. To reuse a workflow as
 a native CLI skill, follow that host's skill documentation separately.
 
-The session prompt delivers all required features sequentially, verifying,
-committing, pushing and updating progress after each, then continues through
-review, repairs, approval, final validation, PR/green CI, merge and verified
-closeout. Feature boundaries and compaction/resumption are not new authorization
-boundaries. Explicit narrower requests or pauses and genuine blocks still apply;
+By default the prompt covers the [whole lifecycle](HARNESS.md#lifecycle),
+not just the first feature. The agent verifies, commits and pushes each
+feature, updates progress and continues through review, approval, final
+validation, publication, green CI, merge and verified closeout. For required
+repairs or a blocked step, follow [review and recovery](HARNESS.md#review-and-recovery).
+Resuming work or compacting context does not change the authorized scope.
+Explicit limits, pauses and genuine blocks still apply;
 see [Session scope](../.github/instructions/harness.instructions.md#1-session-scope).
 The audit prompt only invokes the source-only driver and reports findings;
 it never authorises remediation.
@@ -75,9 +82,9 @@ cross-host reliability through a model execution benchmark.
 
 ## Runtime records
 
-No runtime adapter setup is required. The harness emits its kept semantic spine
-directly from lifecycle scripts, `scripts/lib/trace-lib.sh`, and
-`scripts/log-handback.sh`.
+To check which lifecycle steps ran, read the harness trace. Lifecycle
+scripts, `scripts/lib/trace-lib.sh` and `scripts/log-handback.sh` write it
+directly. You do not need a runtime adapter.
 
 Copilot tool, model, skill, and subagent analysis reads the runtime's native
 records through

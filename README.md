@@ -10,7 +10,9 @@ independent review, local checks and CI.
 | Use the harness in your project | [Choose an installation path](docs/getting-started.md). |
 | Work on this repository | Read [AGENTS.md](AGENTS.md), then [set up your checkout](#first-time-setup). |
 | Start, resume or recover an issue | [Find your stage in the lifecycle](docs/HARNESS.md#lifecycle). |
+| Run an issue from VS Code or the CLI | [Choose the Copilot prompt for your host](docs/github-copilot.md#running-the-task-prompts). |
 | Evaluate the harness | [Run the maintainer tools](docs/eval-tooling.md). |
+| Check whether a change triggers a release | [Look up the commit type](docs/RELEASING.md#how-an-automatic-release-happens). |
 
 ## Sensitivity
 
@@ -20,21 +22,22 @@ independent review, local checks and CI.
 
 ## Language profiles
 
-The harness core is language-neutral. `./scripts/init.sh` detects a project's
-surfaces and runs the matching gates through declarative descriptors in
-`profiles/<id>.profile.sh` — it does not assume any one language. Python and
-Node.js ship in `profiles/`; Go, Java, and Ruby are **generator-supported**
-(regenerate any with `./scripts/scaffold-language.sh <id> --write`):
+One project can use several languages. `./scripts/init.sh` checks which
+ones it finds and runs the checks in each installed `profiles/<id>.profile.sh`.
+Python and Node.js profiles ship with the harness. For Go, Java or Ruby,
+[preview and create the missing profile](docs/getting-started.md#4-scaffold-the-profile-only-if-it-is-missing)
+before relying on preflight. A skipped check tells you nothing about the code.
 
 | Profile | Status | Detect | Gates |
 | --- | --- | --- | --- |
-| **Python** | shipped | `pyproject.toml` | ruff format, ruff check, mypy, pytest (via `uv`) |
+| **Python** | shipped | Python source or [project configuration](profiles/README.md#python-applicability-pythonprofilesh) | ruff format, ruff check, mypy, pytest (via `uv`) |
 | **Node.js** | shipped | `package.json` | prettier, eslint, optional tsc, test script (pnpm/npm) |
 | **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, optional golangci-lint, go test |
 | **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) |
 | **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep |
 
-Terraform surfaces (`*.tf`) additionally run `terraform fmt`/`validate`. See
+For Terraform (`*.tf` or `*.tf.json`), [check which roots preflight validates](docs/HARNESS.md#gates-and-sensors).
+Optional runs can skip uninitialized roots. See
 [profiles/README.md](profiles/README.md) for the descriptor contract and
 [docs/HARNESS.md](docs/HARNESS.md) for how to add a profile with
 `./scripts/scaffold-language.sh`. **Azure AI Foundry**, **Terraform**, and
@@ -46,6 +49,7 @@ them — they are not required by the harness itself.
 - macOS or Linux (Windows via WSL2 untested).
 - [GitHub CLI](https://cli.github.com/) — `gh auth login`. **Hard-required.**
 - Git with commit signing configured (SSH or GPG).
+- Bash, jq and ShellCheck for harness checks.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/) — `az login`. Required
   once Foundry / Terraform work starts (`REQUIRE_AZ=1 ./scripts/init.sh`).
 - [uv ≥ 0.11.9](https://docs.astral.sh/uv/getting-started/installation/) —
@@ -106,8 +110,9 @@ if you want Markdown style feedback:
 markdownlint 'docs/**/*.md' '*.md'    # optional docs hygiene (not a gate)
 ```
 
-When a language surface is present, `init.sh` runs that profile's gates
-automatically. For example, a Python surface (`pyproject.toml`) runs:
+To investigate a Python failure, run the relevant check in the configured
+environment. These examples are individual checks, not a substitute for
+the [shared validation run](docs/HARNESS.md#shared-test-execution-budget):
 
 ```sh
 uv run ruff format --check .   # auto-format check
@@ -116,10 +121,8 @@ uv run mypy                    # strict type-check
 uv run pytest                  # suite
 ```
 
-Node.js surfaces run their own gates the same way; missing optional tools warn
-or skip rather than failing. Go, Java, and Ruby are generator-supported —
-`scaffold-language.sh` regenerates their profiles on demand. See
-[profiles/README.md](profiles/README.md) for the full per-profile gate list.
+For Node.js and other languages, check the
+[profile reference](profiles/README.md) for required tools and optional checks.
 
 ## Harness smoke workflow
 
