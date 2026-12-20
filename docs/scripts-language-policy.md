@@ -3,21 +3,16 @@
 **Status:** policy of record for `scripts/`.
 **Rationale:** [docs/archive/scripts-portfolio-review.md](archive/scripts-portfolio-review.md) (§2.5, P-6, P-7, P-8).
 
-This page records, in one place, what language `scripts/` is written in, what may
-change, and when the directory is allowed to grow structure — so future sessions
-do not relitigate it. The *why* lives in the portfolio review; this page is the
-short, enforceable verdict.
-
-The portfolio is really **two codebases sharing one directory**: a **lifecycle
-core** (orchestration of git / `gh` / worktrees) and a **trace subsystem** (half
-orchestration, half data programs written as jq-inside-bash). The two clusters get
-opposite answers, so the policy is stated per cluster.
+Choose the language by the job the script does. Keep lifecycle commands
+and trace writers in Bash. Only the two trace analysis tools below are
+candidates for a Python pilot. For a move or a new command, use the
+[directory rules](#3-structure--shallow-responsibility-groups) even if the
+language stays the same.
 
 ## 1. Stays bash — indefinitely
 
-These never migrate. They are orchestration glue where bash is the right tool, and
-the architecture (frozen contract, zero-toolchain installer, session-safe hooks)
-depends on them staying interpreter-free:
+Keep these commands in Bash. The installer and lifecycle must not acquire
+a Python dependency:
 
 - **Lifecycle core:** `init.sh`, `start-issue.sh`, `finish-issue.sh`,
   `create-pr.sh`, `merge-pr.sh`, `review-gate.sh`, the sourced libs
@@ -27,17 +22,14 @@ depends on them staying interpreter-free:
 - **Optional runtime adapter examples:** when present, their session-safety
   contract remains exit 0 with empty stdout on every path. Copilot deep
   analysis reads native records; see
-  [`runtime-adapters/github-copilot.md`](github-copilot.md).
+  [the Copilot guide](github-copilot.md).
 
 ## 2. May become Python — trigger-based, never wholesale
 
 Only the surviving trace-analytics surfaces are candidates:
 `check-trace-consistency.sh` and the sourced `economics-report-lib.sh`.
-They are already "Python programs wearing a bash
-costume" (~600 lines of jq in heredocs, no types, no debugger, no unit-test
-seams).
-
-Migration is allowed **only** under all of these conditions:
+Their data processing uses `jq` inside Bash. A long script alone does not
+justify a rewrite. A migration must meet **all** of these conditions:
 
 - **Behind the existing CLI contracts** — same args, same exit codes (0 / 1 / 2),
   same output files — with the current **bash test suite as the regression
@@ -70,10 +62,9 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
 
 ## 3. Structure — shallow responsibility groups
 
-- **`review-gate.sh` splits into `review-gate.d/`** gate files (with
-  `review-gate.sh` as the dispatcher) **when the next gate is added — not
-  before.** Five gates in one file is defensible today (shared approval-marker
-  state, shared trap).
+- **Split `review-gate.sh` when adding the next gate**, not before. Keep
+  `review-gate.sh` as the dispatcher and put the gates in `review-gate.d/`.
+  Preserve shared approval state and trap handling.
 - **Separate commands from sourced libraries.** The adopter-discoverability
   migration (#472) uses shallow `lifecycle`, `validation`, `install`, `trace`,
   `maintenance` and `lib` categories where responsibilities justify them.
@@ -110,9 +101,8 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
   Recursive discovery must preserve every sensor identity exactly once and
   reject nested failures. The portfolio's earlier flat-layout recommendation
   remains historical rationale, not a conflicting active requirement.
-- **No unified `harness` mono-CLI.** Single-purpose scripts invoked piecemeal (by
-  agents, docs, and CI) are a feature: each is independently promptable and
-  testable. A branded dispatch layer adds no capability. Skip it.
+- **Keep commands independent.** Agents, documentation and CI must be able
+  to invoke and test each command directly. Do not add a unified `harness` CLI.
 
 ---
 

@@ -1,57 +1,60 @@
 # Releasing
 
-The harness version is released automatically by
-[python-semantic-release](https://python-semantic-release.readthedocs.io/) (PSR).
-You do not bump version numbers by hand — the version is **decided at commit time**
-by the [Conventional Commits](https://www.conventionalcommits.org/) type on each
-change, and cut in CI by [`.github/workflows/release.yml`](../.github/workflows/release.yml)
-on every push to `main`.
+Choose the [commit type](../AGENTS.md#commit-message-convention-conventional-commits)
+that describes the change. Do not edit the version by hand. On each push
+to `main`, [the release workflow](../.github/workflows/release.yml) asks
+[python-semantic-release](https://python-semantic-release.readthedocs.io/)
+(PSR) to evaluate the [Conventional Commits](https://www.conventionalcommits.org/)
+since the last tag.
 
-See [AGENTS.md](../AGENTS.md#commit-message-convention-conventional-commits) for the
-required commit format.
+If you expected a release but see no tag, check the plan first. A successful
+workflow can mean that no release was due. If a tag exists but the Python
+lock check fails, see [Lock integrity](#lock-integrity).
 
 ## How an automatic release happens
-
-1. A `fix:` or `feat:` (or `BREAKING CHANGE`) commit lands on `main`.
-2. `release.yml` invokes the pinned PSR action in `no_operation_mode` to determine
-   whether a release is planned, without writing version files, commits or tags.
-3. Only a planned release runs `./scripts/run-sensors.sh --gate release`.
-   This includes real historical upgrade acceptance and release/retirement
-   contracts. A failure stops the job before release writes.
-4. The regular PSR action then runs `semantic-release version`, which:
-   - computes the next SemVer from the commits since the last tag,
-   - writes `pyproject.toml` `[project].version` (the single source of truth) and
-     mirrors it into the root `VERSION` file via `scripts/maintenance/sync-version.sh`,
-   - updates `CHANGELOG.md`, commits, and tags `vX.Y.Z`,
-   - creates the matching GitHub Release.
-5. Pushes that carry only non-releasing types (`chore:`, `docs:`, `test:`,
-   `refactor:`, `ci:`, `build:`, `style:`) are a **no-op** — no upgrade replay,
-   bump, tag, or release. This does not add tested-base freshness or protection
-   prerequisites; it preserves the existing release trigger and permissions.
 
 | Commit type | Bump |
 |---|---|
 | `fix:` | patch |
 | `feat:` | minor |
 | `feat!:` / `BREAKING CHANGE:` | minor on `0.x`; major after `1.0.0` |
+| Non-breaking `chore:`, `docs:`, `test:`, `refactor:`, `ci:`, `build:`, `style:` | None |
+
+1. **Plan.** The pinned PSR action runs in `no_operation_mode`. It writes
+   no version files, commits or tags. If no commit calls for a release,
+   the workflow skips upgrade checks and publication.
+2. **Validate.** For a planned release, CI runs
+   `./scripts/validation/validate.sh ./scripts/run-sensors.sh --gate release`.
+   A failed historical upgrade, release or retirement check stops the job
+   before it writes a release.
+3. **Publish.** `semantic-release version` updates `[project].version`
+   in `pyproject.toml`. `scripts/maintenance/sync-version.sh` mirrors it
+   into `VERSION`. PSR updates `CHANGELOG.md`, commits, tags `vX.Y.Z`
+   and creates the GitHub Release.
+
+The release checks do not establish that a PR was tested against every
+later base commit. They do not change branch protection or permissions.
 
 ## The 1.0.0 policy — a manual decision
 
-Promotion from `0.x` to **1.0.0 is a deliberate human decision, not a mechanical
-bump.** Under SemVer, `1.0.0` is a stability promise about the harness's public
-surface (its lifecycle scripts, sensor contract, and profile interface), so it is
-cut on purpose — the planned trigger is the skill-eval milestone — never as an
-accidental side effect of a `BREAKING CHANGE` footer slipping into a routine commit.
+**Only a maintainer can approve 1.0.0.** It promises stability for the
+lifecycle scripts, sensor contract and profile interface. The skill-eval
+milestone is the planned decision point, not an automatic release trigger.
 
 The configuration in `pyproject.toml` sets `allow_zero_version=true` and
 `major_on_zero=false`: breaking changes bump the minor while on `0.x`.
 A `BREAKING CHANGE:` footer does not override that policy. When the maintainer
 decides the surface is stable, cut `1.0.0`
-manually, for example:
+manually. Run the checks first. Stop if they fail.
 
 ```sh
 # From a checkout of main, with python-semantic-release available:
 ./scripts/run-sensors.sh --gate release
+```
+
+Only after a successful gate and explicit maintainer approval, run:
+
+```sh
 semantic-release version --major
 ```
 
@@ -81,10 +84,12 @@ relying on an unlocked environment sync to hide the inconsistency.
 
 ## Operational notes
 
-- **Branch protection.** `release.yml` pushes the `chore(release): X.Y.Z` commit and
-  the tag with the default `GITHUB_TOKEN`. This works only while `main` accepts direct
-  pushes from Actions. If you later protect `main` with "require a pull request" or
-  "require status checks", that push is rejected and the release step fails with no tag
-  or Release — wire in a PAT / GitHub App token with bypass and pass it to both
-  `actions/checkout` and the PSR action. (A `GITHUB_TOKEN` push does **not** retrigger
-  workflows, which is what stops `release.yml` from looping on its own release commit.)
+**If GitHub rejects the release push**, check whether `main` permits the
+workflow to push `chore(release): X.Y.Z` and its tag. The default
+`GITHUB_TOKEN` does not override branch protection. Its pushes also do not
+retrigger this workflow.
+
+If protection requires a different release identity, stop and consult the
+repository owner. Any exception must be explicitly authorized. An approved
+GitHub App token or PAT would need the required permissions for both
+`actions/checkout` and PSR. Check retrigger behavior before changing credentials.

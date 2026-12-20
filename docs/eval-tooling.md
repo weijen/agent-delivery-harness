@@ -3,24 +3,39 @@ title: Evaluation tooling
 description: Maintainer reference for the implemented local evaluation commands and contracts
 ---
 
-The local evaluation tools wrap deterministic harness sensors in JSON manifests
-and emit scorecards. They do not measure runtime agent quality, internal IDE
-skill selection, or comparative model cost.
+Use these tools to check a manifest or run a deterministic harness test
+and inspect its [scorecard](#scorecard-contract). They cannot tell you
+which skill an IDE selected, how well a model performed or what it cost.
 
-This is a source-only maintainer reference. The developer installation includes
-the portable L0 tools and manifests through
-[install-harness.dev.assets](../scripts/install-harness.dev.assets); the default
-adopter installation does not include those evaluation tools. Current lifecycle
-requirements remain in [HARNESS.md](HARNESS.md).
+Use the source checkout or a developer installation with the
+[portable L0 assets](../scripts/install-harness.dev.assets). The default
+adopter install omits these tools. This guide stays in the source repository.
+For issue delivery, follow [HARNESS.md](HARNESS.md).
 
 ## Commands
 
-Run from the repository or developer installation root with Bash, Git and `jq`
-available:
+Work from the checkout or developer installation root with Bash, Git and
+`jq`. **Use only trusted repository manifests.** The runner executes shell
+commands. Validation checks the manifest structure, not whether a command
+is safe. Choose the command that answers your question.
+
+**Check the manifest without running its grader:**
 
 ```bash
 bash tests/evals/bin/validate-manifest.sh tests/evals/manifests/scripts/l0-feature-list.json
+```
+
+**Run one case** and read `status` and `blocking_decision` in the result.
+A zero exit can include a warning or a case that did not run.
+
+```bash
 bash tests/evals/bin/run-evals.sh tests/evals/manifests/scripts/l0-feature-list.json
+```
+
+**Run the full L0 suite** when you need all the reports. It includes the
+case above. Each scorecard is a separate JSON document.
+
+```bash
 bash tests/evals/bin/run-l0-suite.sh
 ```
 
@@ -33,7 +48,6 @@ bash tests/evals/bin/run-l0-suite.sh
 The five shipped manifests cover feature-list validation, the harness contract,
 issue scaffolding, lifecycle order, and review gates. Graders own their fixtures
 and assertions. The runner does not execute `fixture.builder` separately.
-Manifests execute shell commands and must come from trusted repository content.
 
 Ordinary source gates run functional sensors once through discovery. They do
 not rerun the full L0 suite to generate reports. Small recording workloads
@@ -83,11 +97,11 @@ The [runner](../tests/evals/bin/run-evals.sh) emits schema version `1`, suite
 | Result | `case_id`, `target`, `capability`, `boundary`, `label`, `prediction`, `observable_signal`, `grader`, `status`, `blocking_decision`, `trials`, `duration_ms`, `skip_reason`, `failure_type`, `evidence` |
 | Aggregates | `total_cases`, `passed`, `failed`, `skipped`, `false_positive`, `false_negative` |
 
-`label` is the manifest's expected outcome; `prediction` is the runner status,
-not an independently classified domain outcome. `observable_signal` is
-`["exit_code"]`, `trials` is `1`, and duration has whole-second resolution.
-False-positive and false-negative counts are zero placeholders, not measured
-classification accuracy.
+Compare `label` (the expected outcome) with `prediction` (the runner status).
+The runner observes the exit code, not an independent assessment of the
+result. It reports `observable_signal: ["exit_code"]` and `trials: 1`.
+Duration has whole-second resolution. Zeros for false positives and false
+negatives are placeholders, not accuracy measurements.
 
 | Condition | Status / failure type | Blocking decision |
 | --- | --- | --- |

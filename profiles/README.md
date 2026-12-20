@@ -1,14 +1,30 @@
 # Harness language profiles
 
-Profile test slots join the core's shared hard 900-second test budget, with
-600 seconds retained as a performance target rather than a cutoff. `init.sh`
-wraps the `test` slot, and shipped/generated direct test commands also enforce
-it. Compose profiles and sensors with `scripts/validation/validate.sh` for one
-required run; independently executed sync/build/static phases are excluded,
-while preparation inside a test command counts (including Go/Maven compilation).
-Python `python-gates.sh static` runs only format/lint/typecheck; `all` retains
-those checks plus tests. Source CI runs tests once in the shared sensor session.
-See [the runtime contract](../docs/HARNESS.md#shared-test-execution-budget).
+Use this reference to change the checks for a language. If you just want
+to enable a language, [check how preflight selects it](../docs/multi-language-profiles.md#current-profile-workflow)
+first. A descriptor describes the checks; it does not register a new
+language with `scripts/init.sh`.
+
+1. Check `profiles/<id>.profile.sh`. The harness ships `python` and `node`.
+   For `go`, `ruby` and `java`, generate a starting descriptor (#274).
+2. Preview the descriptor and instruction file with `scripts/scaffold-language.sh <profile>`.
+   Use `--write` for missing files. Use `--update` only to replace local
+   versions: it prints the diff and overwrites differing files. The generator
+   is idempotent and never edits the lifecycle scripts.
+3. Compare the descriptor with the [file format](#file-format) below.
+   Run `./scripts/init.sh` in the project and check the reported language,
+   dependency sync and gate results. If a check skipped, find out why before
+   relying on it.
+
+**Test time.** Use `scripts/validation/validate.sh` to run profiles and
+sensors under [one budget](../docs/HARNESS.md#shared-test-execution-budget).
+The hard limit is 900 seconds; 600 seconds is a target. `init.sh` wraps the
+`test` slot. Shipped and generated test commands also enforce the limit
+when called directly. Separate sync, build and static checks do not count.
+Preparation inside a test, including Go or Maven compilation, does.
+
+For Python, `python-gates.sh static` checks formatting, lint and types.
+`all` adds tests. Source CI runs the tests once in the shared sensor session.
 
 CI installs pinned ShellCheck and uv with
 [`scripts/install-ci-tool.sh`](../scripts/install-ci-tool.sh) on Linux x86_64.
@@ -19,35 +35,12 @@ Corrupt archives and permanent HTTP errors fail explicitly. SHA-pinned cache
 actions retain tool archives and applicable uv dependencies; no test gate or
 shared test budget is bypassed.
 
-This directory holds the harness's **language profile descriptors** and is the
-current descriptor-interface authority. `scripts/init.sh` uses the Python
-descriptor's applicability function and explicit marker checks for the other
-project surfaces. The selected descriptor supplies the surface label,
-dependency sync and quality gates. The lifecycle core stays language-neutral.
-
-**Shipped vs generator-supported (issue #274).** Only **Python** and **Node.js**
-ship committed descriptors (`python.profile.sh`, `node.profile.sh`). **Go,
-Ruby, and Java are generator-supported**: their `*.profile.sh` descriptors are
-**not** shipped — run `scripts/scaffold-language.sh <id> --write` to generate a
-starting descriptor on demand. The reference designs for those three languages
-below document the shape a complete profile takes once scaffolded.
-
-This is the descriptor format introduced in issue #35; the Python profile is the
-first descriptor. Later issues added the Node.js profile and a generator
-(`scripts/scaffold-language.sh`) that scaffolds Go, Ruby, and Java on demand.
-
-> **Scaffolding a new profile:** run `scripts/scaffold-language.sh <profile>`
-> (one of `python go node java ruby`) to preview the skeleton descriptor and
-> instruction file it would create; add `--write` to apply, or `--update` to
-> overwrite an existing asset after showing the diff. The generator is
-> idempotent and never touches the issue lifecycle scripts.
-
 ## File format
 
-Each profile is a Bash-sourced descriptor named `<id>.profile.sh` (for example
-`python.profile.sh`). `scripts/init.sh` sources the descriptor and reads its
-variables / calls its functions. Bash was chosen so command invocation stays
-byte-identical to the previous hard-coded branches and no parser is required.
+This is the descriptor interface introduced with Python in #35.
+`scripts/init.sh` sources the Bash file `<id>.profile.sh`, reads its variables
+and calls its functions. Python supplies its own applicability function.
+For the other languages, preflight checks marker files explicitly.
 
 A descriptor declares these **Profile Interface** fields:
 
@@ -107,9 +100,9 @@ or ruff/mypy/pytest configuration activates the profile. Source discovery
 excludes dependency environments, other issue worktrees and local tracking.
 A non-package uv environment (`[tool.uv] package = false`) containing only
 release metadata and dormant tool dependencies does not activate product gates.
-The harness root uses this shape; add actual source or product configuration
-when a Python component is introduced. No repository name or custom opt-out
-flag controls detection.
+The harness source repository has a non-package environment **and** Python
+evaluation code. That code activates the checks. Detection does not depend
+on a repository name or a custom opt-out flag.
 
 Preflight, CI-coverage detection and `python-gates.sh` share the descriptor.
 Without an applicable surface, the direct `all` command reports a skip without

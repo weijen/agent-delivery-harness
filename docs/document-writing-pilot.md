@@ -1,10 +1,10 @@
 # Which writing guidance helped readers find the next action?
 
-Use the third revision for these three guides. In the final blind comparison
-it beat the original by **29 points for the README, 13.5 for setup and 12.5
-for the lifecycle**. It also beat a rewrite without the skill on each task.
-The strongest change was practical: a new contributor now learns to bind an
-account *before* running a check that requires it.
+The third revision won all three reader tasks in the final blind comparison.
+It scored **29 points above the original README, 13.5 above the setup guide
+and 12.5 above the lifecycle guide**. It also beat the no-skill rewrite on
+each task. One change illustrates what the scores capture: the README put
+account binding before the first check that requires it.
 
 This was a [bounded pilot](https://github.com/weijen/agent-delivery-harness/issues/617),
 not a test of general writing ability. It measured a judge's assessment of
@@ -196,9 +196,11 @@ observe readers completing tasks. No automatic rollout.
 
 ## Replay the exact drafts
 
-Use the tree that introduced this report and the selected documents on
-`main` for X. For each other rewrite, start with a separate disposable
-export of the baseline. Download the raw patch for the
+To inspect X, use the [merged pilot tree](https://github.com/weijen/agent-delivery-harness/tree/924d6851c8c6d3ba83475cddf64759b311435648),
+not today's `main`. Later edits were not part of the comparison.
+
+To reconstruct any other rewrite, start with a separate disposable export
+of the [baseline](#reproduce-the-comparison). Download the raw patch for the
 [control K/R/V](document-writing-pilot/control.diff),
 [first round J](document-writing-pilot/first.diff) or
 [second round Q/U](document-writing-pilot/second.diff).

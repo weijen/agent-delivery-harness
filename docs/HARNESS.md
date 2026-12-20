@@ -20,23 +20,24 @@ for prompt invocation, use the [Copilot guide](github-copilot.md).
 | Review, final validation or merge stopped | [Choose a recovery action](#review-and-recovery). |
 | Looking for the CI requirements | [Check what runs on the pull request](#ci-boundary). |
 
-One delivering agent owns an issue; a fresh-context independent reviewer judges
-the completed diff. An authorized delivery completes all required features
-sequentially, then review, repairs, approval, final applicable validation, PR,
-green CI, merge and verified closeout. After each verified feature, commit, push
-and update progress, then immediately select the next required feature.
-"One feature at a time" means execution order and verification granularity, not
-one feature per session.
+For a question or read-only review, answer directly. For an authorized
+issue, one agent delivers the work. A separate reviewer examines the
+completed changes with fresh context.
 
-No routine permission request is needed between features or delivery stages.
-Compaction and resumption preserve the authorized objective. Explicit planning-only,
-review-only, one-feature-only or pause requests narrow the endpoint; genuine
-safety, authorization and escalation blocks remain blocking. The latest explicit
-user instruction governs, including cancellation; issue approval does not override
-it. Pending CI calls for waiting, while recoverable failures call for diagnosis
-and repair within existing escalation limits, not indefinite retries or automatic
-handback. One issue's authority never extends to unrelated issues or scope expansion.
-Read-only questions/reviews need no issue pipeline.
+1. **Check the scope.** The latest explicit request sets the stopping
+   point. Respect a request for planning, review or one feature only.
+   Honor pauses and cancellations. Resuming or compacting context neither
+   extends nor cancels authorization. It never covers unrelated work.
+2. **Work one feature at a time.** Verify it, protect the outgoing content,
+   commit, push and update progress. Select the next required feature
+   immediately. A feature boundary does not end the session.
+3. **Finish delivery.** Obtain independent review, repair as needed and
+   get approval. Run final validation, open the PR and wait for green CI.
+   Merge and verify closeout.
+
+Do not ask for routine permission between steps. Diagnose recoverable
+failures within the [recovery limits](#review-and-recovery). Stop for safety,
+authorization or escalation blocks, not just because a check is pending.
 See [Session scope](../.github/instructions/harness.instructions.md#1-session-scope).
 
 The diagram shows who acts at each decision. For the same sequence in
@@ -397,8 +398,12 @@ Both write modes also prune eligible obsolete assets. Repeat the developer flag
 on upgrades to retain that profile; omitting it makes previously installed
 developer assets candidates for ownership-safe removal.
 
-Most of the implementation defines helper functions. Execution starts with
-argument parsing near the bottom:
+The installer selects assets, checks the target and its lock, then identifies
+excluded and retired files. In update mode it shows the classification
+before reconciling files. Write modes prune eligible files, save the lock
+and configure an existing identity binding when applicable. **Exit 1 does
+not roll back safe changes.** Inspect the target and resolve conflicts before
+retrying. Exit 0 means no unresolved failures.
 
 ```mermaid
 flowchart TD
@@ -495,13 +500,11 @@ separate from replaceable language support and project-specific conventions:
   bash, what may become Python (trigger-based), and the split thresholds — is
   recorded in
   [the upstream contributor policy](https://github.com/weijen/agent-delivery-harness/blob/main/docs/scripts-language-policy.md).
-- **Language Profiles** — declarative descriptors in `profiles/<id>.profile.sh`
-  that supply surface labels, dependency sync, and gate commands after
-  `init.sh`'s explicit marker checks select a project surface. The
-  shipped set is **Python and Node.js** (proven adopters); **Go, Java, and Ruby**
-  are generator-supported — regenerate them on demand with
-  `scaffold-language.sh`. The lifecycle core stays language-neutral, while the
-  current preflight enumerates marker files and loads the matching profile. See
+- **Language Profiles** — `init.sh` uses the Python descriptor's detection
+  function and checks marker files for the other languages. Each installed
+  `profiles/<id>.profile.sh` supplies labels, dependency sync and gate commands.
+  Python and Node.js ship with the harness. Generate Go, Java and Ruby
+  profiles on demand with `scaffold-language.sh`. See
   [profiles/README.md](../profiles/README.md) for the descriptor contract and
   [docs/multi-language-profiles.md](multi-language-profiles.md) for the design.
 - **Framework Templates** — project-specific conventions layered on top of a
@@ -511,19 +514,19 @@ separate from replaceable language support and project-specific conventions:
 
 ### Adding or updating a language profile
 
-Use the generator rather than hand-copying assets:
+For `python`, `go`, `node`, `java` or `ruby`, follow the
+[scaffolding procedure](getting-started.md#4-scaffold-the-profile-only-if-it-is-missing).
+Preview with `./scripts/scaffold-language.sh <profile>`. Choose **one** mode:
 
-```sh
-./scripts/scaffold-language.sh <python|go|node|java|ruby>          # dry run
-./scripts/scaffold-language.sh <profile> --write                  # create missing assets
-./scripts/scaffold-language.sh <profile> --update                 # overwrite a differing asset (after showing the diff)
-```
+| Goal | Command | Effect on local edits |
+| --- | --- | --- |
+| Create missing files | `./scripts/scaffold-language.sh <profile> --write` | Refuses to overwrite a differing file. |
+| Replace the generated assets | `./scripts/scaffold-language.sh <profile> --update` | Shows the diff and overwrites differing files. Save any edits you need first. |
 
-The generator is idempotent and conservative: it refuses unknown profiles, does
-not overwrite project-specific files without `--write`, creates or updates the
-matching `.github/instructions/<language>.instructions.md`, reports the gates the
-profile adds to `init.sh`, and leaves the issue / worktree / review-gate scripts
-untouched. After adding a profile, add a `tests/scripts/test_<id>_profile.sh`
+The generator rejects unknown profiles. It manages the descriptor and
+`.github/instructions/<language>.instructions.md`, reports the gates and
+leaves lifecycle scripts alone. When extending the harness to support a
+new profile, add a `tests/scripts/test_<id>_profile.sh`
 regression sensor and extend the multi-surface `tests/scripts/lifecycle/test_init_gates.sh`
 e2e fixture so the new surface is exercised.
 
@@ -799,15 +802,16 @@ before retiring a case. Repeated local/TDD/CI execution is not duplicate definit
 
 ## Agent Topology (#352: one agent + one reviewer)
 
-The lifecycle is delivered by **one agent in one continuous context** per issue. It plans,
-authors the breakdown, implements with TDD, runs scoped sensors, records its own
-`deviation` spans, and drives the boundary scripts. The **only other model
-invocation** is `code-review-subagent` — invoked once, pre-PR, over the whole branch diff, in a
-fresh context with no visibility into the delivery conversation (that independence is what made
-it the harness's most effective defect catcher). `repair`-mode re-reviews after a
-`NEEDS_REVISION` are scoped to the revised features. If the runner does not register the
-`code-review-subagent` agent name from its `.agent.md` file, the fallback is unchanged: invoke a
-fresh (blank/current) subagent and paste the full role contract from the agent file.
+Keep delivery in one continuous context. The delivering agent plans the
+work, writes the feature list, uses TDD, runs scoped sensors, records
+`deviation` spans and runs the lifecycle scripts.
+
+The only other model calls are for independent review. Before the PR,
+invoke `code-review-subagent` once on the whole branch diff. Give it fresh
+context without the delivery conversation. After `NEEDS_REVISION`, limit
+`repair` review to the revised or affected features. If the runner does
+not register the agent, start a fresh subagent and supply the full
+[reviewer contract](../.github/agents/code-review-subagent.agent.md).
 
 The retired conductor/generator/planning role choreography (late-2025 pattern) and its handback
 payload protocol are documented in git history; historical traces carrying those role names
@@ -815,16 +819,14 @@ remain valid.
 
 ## Local Tracking
 
-`.copilot-tracking/` is gitignored local state. It is persistent on the developer machine but never pushed.
+Look under `.copilot-tracking/issues/issue-NN/` in the checkout that owns
+the record. Git ignores these files. Never push them.
 
-During an active issue, the artifacts are deliberately split between checkouts:
-
-- `trace.jsonl` lives under `.copilot-tracking/issues/issue-NN/` in the **main checkout**.
-- `feature_list.json`, `plan.md`, and `progress.md` live under the same relative path in the
-  **issue worktree**.
-
-Do not look for either group in the other location. Closeout migrates the finalized
-`progress.md` to the main checkout before removing the worktree, as described below.
+| What are you looking for? | Where to look |
+| --- | --- |
+| Next feature or unfinished repair | Issue worktree: `feature_list.json`, `progress.md` and, when needed, `plan.md` |
+| Lifecycle events and executed sensor evidence | Main checkout: `trace.jsonl` and `sensor-evidence.jsonl` |
+| Final outcome after teardown | Main checkout: migrated `progress.md`. Do not rely on a file left only in the removed worktree. |
 
 | Path | Purpose |
 | --- | --- |
@@ -1015,10 +1017,11 @@ review evidence block approval, including at unchanged HEAD. Rejection cannot
 create or carry a marker. Optional trace telemetry cannot substitute for required
 review evidence; ordinary in-progress completion warnings remain usable.
 See [blocked-review recovery](#human-requested-replanning-at-blocked-review).
-After review and repairs, explicitly run the final
-`./scripts/run-sensors.sh --gate pre-pr` once on the successful unchanged candidate.
-If that gate fails, repair with scoped checks, obtain relevant re-review, then
-run it again on the repaired final candidate; a failed attempt is never green evidence.
+After approval, use the [shared-budget command](#workflow-stages) to run
+preflight and `./scripts/run-sensors.sh --gate pre-pr` together. One
+successful run covers the unchanged candidate. On failure, repair with
+scoped checks, obtain the relevant re-review and approval, then rerun
+final validation. A failed run never counts as passing evidence.
 Normal `./scripts/create-pr.sh` checks that approval and verifies a successful,
 applicable, nonempty `pre-pr` evidence row for the same HEAD. Missing, stale, malformed,
 tampered, wrong-mode or wrong-scope evidence stops publication with a diagnostic.
@@ -1188,21 +1191,21 @@ workflow.
 
 ## Harness Versioning & Releases
 
-The top-level `VERSION` file is the authoritative **SemVer** release identity for the harness. It is the source of
-truth that `scripts/lib/trace-lib.sh` reads for the `harness.version` stamped on every trace span; the exact commit
-behind that release is carried separately by the optional `harness.commit` field (the short git SHA of the harness
-scripts at emit time).
+To identify the harness release used by a run, read `harness.version`.
+`scripts/lib/trace-lib.sh` copies it from `VERSION`. The optional
+`harness.commit` identifies the scripts at emission time by short Git SHA.
+Several commits can share a release number.
 
-Bumping `VERSION` is **automated** (#257): python-semantic-release computes the next SemVer from the
-Conventional Commits landed on `main`, writes `pyproject.toml [project].version` (the single source of
-truth), mirrors it into `VERSION` via `scripts/maintenance/sync-version.sh` (which also refreshes `uv.lock`, #455),
-and tags + publishes the GitHub Release — see `.github/workflows/release.yml` and
-`docs/RELEASING.md`. Commit types map to bumps:
+In the upstream repository, `.github/workflows/release.yml` uses
+python-semantic-release to compute the next SemVer from commits on `main`.
+It updates `[project].version` in `pyproject.toml` and calls
+`scripts/maintenance/sync-version.sh` to mirror it into `VERSION` and
+refresh `uv.lock` when available. For tags, the GitHub Release and lock
+recovery, see the [upstream release guide](https://github.com/weijen/agent-delivery-harness/blob/main/docs/RELEASING.md).
 
 - **MINOR** — `feat:` (and, while on 0.x, `BREAKING CHANGE` — `major_on_zero=false`).
 - **PATCH** — `fix:`.
-- **No bump** — `chore:`/`docs:`/`test:`/`refactor:`/`ci:` commits do **not** move `VERSION`. Keeping the
-  release stable across such commits is what makes `by_version` aggregation across traces meaningful.
+- **No bump** — non-breaking `chore:`, `docs:`, `test:`, `refactor:`, `ci:`, `build:` and `style:` commits.
 
 This release version is **separate** from the `version:` field in `docs/harness-contract.yml`, which is the
 contract-schema version for the frozen lifecycle contract itself. The two evolve independently: a `VERSION` bump
