@@ -1,0 +1,130 @@
+--- a/.github/skills/document-writing/SKILL.md
++++ b/.github/skills/document-writing/SKILL.md
+@@ -22,0 +23,3 @@
++   For a guide with several entry points, name the reader's choices and
++   link each to the next action. Keep optional background off the main path.
++   If a summary repeats step numbers, make them match the procedure.
+@@ -75,0 +79,6 @@
++Walk through a procedure from the reader's actual starting state. Before
++each action, check where it happens, what must already be true and which
++warnings or exceptions apply. Follow links to the specific instructions,
++not just the right page. Compare examples with the authoritative procedure;
++distinguish a partial check from the full requirement.
++
+--- a/README.md
++++ b/README.md
+@@ -3,3 +3,13 @@
+-A reusable, **language-agnostic** harness for issue-driven agent work: preflight
+-checks, isolated worktrees, per-issue progress tracking, deterministic quality
+-gates, and PR closeout. Language support is declarative — the core ships
++Use this harness to take a GitHub issue from a clean environment check to
++a merged pull request. Each issue has a separate working directory (a Git
++worktree). The agent records progress there, so it can resume without
++guessing which checks passed.
++
++| What do you want to do? | Start here |
++| --- | --- |
++| Set up a project | [Adopt the harness](docs/getting-started.md) |
++| Work on the harness itself | [First-time setup](#first-time-setup) |
++| Deliver an issue | [AGENTS.md](AGENTS.md), then the [lifecycle](docs/HARNESS.md#lifecycle) |
++| Run maintainer evaluations | [Evaluation tools](docs/eval-tooling.md) |
++
++The language-agnostic core ships
+@@ -10,10 +20,2 @@
+-> For agents and contributors, start at [AGENTS.md](AGENTS.md). Project-specific
+-> product specs, architecture notes, validation plans, and delivery milestones
+-> should live under `docs/` and be linked from the repository map.
+-
+-**Follow the workflow:** [Central Harness guide](docs/HARNESS.md#lifecycle) —
+-roles, commands, sequential feature delivery, review/repair and verified closeout.
+-New projects first use [getting started](docs/getting-started.md) for adoption,
+-prerequisites and language setup.
+-For implemented maintainer evaluation commands and contracts, see
+-[docs/eval-tooling.md](docs/eval-tooling.md).
++Keep project specs, architecture, validation plans and milestones under
++`docs/`. Link them from your repository map.
+@@ -61,0 +64,3 @@
++For a repository that already contains the harness, check the
++[prerequisites](#prerequisites) and replace the placeholders below.
++
+@@ -65,2 +70,10 @@
+-./scripts/init.sh         # preflight: gh auth, (optional) az auth, signing,
+-                          # uv sync IF a pyproject.toml exists, gates IF any
++```
++
++[Bind your GitHub account](docs/getting-started.md#bind-the-repositorys-github-identity)
++in the main checkout. Never commit the binding or put a token in it.
++If your device blocks public Python packages, follow the
++[managed setup](docs/getting-started.md#managed-developer-devices-install-from-the-configured-python-feed)
++for this source repository instead of running the plain command.
++
++```sh
++./scripts/init.sh
+@@ -84 +97,3 @@
+-shellcheck scripts/*.sh               # the harness scripts themselves (required)
++shellcheck scripts/*.sh               # quick check of top-level scripts only
++./scripts/validation/check-shell.sh syntax
++./scripts/validation/check-shell.sh lint
+@@ -117 +132,2 @@
+-runs the L0 evaluation suite gate. A green run is a hard precondition for merge,
++runs applicable L0 sensors through discovery, not a separate full evaluation.
++A green run is a hard precondition for merge,
+--- a/docs/HARNESS.md
++++ b/docs/HARNESS.md
+@@ -3,3 +3,10 @@
+-This repository is a reusable harness for issue-driven Copilot work. The harness keeps the
+-project contract in GitHub Issues, the implementation isolated in per-issue worktrees, and the
+-agent steering loop grounded in local sensors.
++Use the GitHub issue and its comments for requirements. Keep changes and
++progress in the issue's separate working directory (Git worktree).
++
++| Where are you? | What to do next |
++| --- | --- |
++| Starting or resuming | [Find your stage and its required evidence](#workflow-stages). |
++| Choosing the next change | [Break the issue into criteria](#planning-reference). |
++| A local check failed | [Find the failed sensor and its log](#sensor-diagnostics). |
++| A reviewer requested changes | [Plan repairs](#review-and-recovery) and [check which verdicts still apply](#scoped-repair-currency). |
++| CI or merge is blocked | [Check CI requirements](#ci-boundary) and [follow recovery limits](#review-and-recovery). |
+@@ -630 +637,2 @@
+-Use the single-purpose session entrypoint to compose existing budget-aware gates:
++For an example that includes shell syntax and lint checks as well as the
++[final validation command](#workflow-stages), use a single session:
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -6,3 +6,15 @@
+-This guide walks through standing up a new project on the harness: adopting the
+-harness, choosing a language, scaffolding the matching profile, running
+-preflight, and starting your first issue. It is the onboarding companion to the
++# Starting a New Project
++
++Choose your starting point. You will finish in a separate Git worktree
++for your first issue.
++
++| Your project | Next action |
++| --- | --- |
++| New, using the harness repository as its root | Clone it, then [check prerequisites](#2-check-prerequisites). |
++| Existing, without the harness | [Install from a harness checkout](#1-decide-how-to-adopt-the-harness), then switch to your project root. |
++| Already has the harness | [Check tools and bind your account](#2-check-prerequisites). |
++
++Then [choose a language](#3-choose-a-language),
++[add a missing profile](#4-scaffold-the-profile-only-if-it-is-missing) if needed,
++[run preflight](#5-run-preflight) and [start an issue](#6-start-your-first-issue).
++For background, see the
+@@ -33,0 +46,4 @@
++
++  For a first install, preview the changes and use `--write` only after
++  review. Commit `.harness-lock` with the installed files. Continue in the
++  target checkout at [step 2](#2-check-prerequisites).
+@@ -288 +304 @@
+-and validation in [each configuration directory](HARNESS.md#lifecycle).
++and validation in [each configuration directory](HARNESS.md#gates-and-sensors).
+@@ -318,0 +335,4 @@
++
++If public package hosts are blocked on a device running the harness source,
++use the [managed setup](#managed-developer-devices-install-from-the-configured-python-feed)
++before running any preflight command.
+@@ -380 +400,3 @@
+-criteria, then start it from the **main checkout**:
++criteria, then start it from the **main checkout**. The example uses issue 1.
++Substitute your number and use the printed path. For cloud, infrastructure
++or deployment work, prefix startup with `REQUIRE_AZ=1`.

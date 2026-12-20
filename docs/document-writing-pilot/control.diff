@@ -1,0 +1,40 @@
+--- a/README.md
++++ b/README.md
+@@ -3,3 +3,6 @@
+-A reusable, **language-agnostic** harness for issue-driven agent work: preflight
+-checks, isolated worktrees, per-issue progress tracking, deterministic quality
+-gates, and PR closeout. Language support is declarative — the core ships
++Use this harness to take a GitHub issue through review and merge. Each issue
++gets a separate Git worktree, a progress record and checks before publication.
++Start with [adoption](docs/getting-started.md) or skip to the
++[workflow](docs/HARNESS.md#lifecycle) if your project already uses the harness.
++
++The core ships
+@@ -64,0 +68,7 @@
++# Before preflight, bind your GitHub account as described below.
++```
++
++[Configure the local identity](docs/getting-started.md#bind-the-repositorys-github-identity)
++even if you have only one account. Never commit the binding.
++
++```sh
+--- a/docs/HARNESS.md
++++ b/docs/HARNESS.md
+@@ -3,3 +3,3 @@
+-This repository is a reusable harness for issue-driven Copilot work. The harness keeps the
+-project contract in GitHub Issues, the implementation isolated in per-issue worktrees, and the
+-agent steering loop grounded in local sensors.
++Use [workflow stages](#workflow-stages) to start or resume a GitHub issue in
++its own worktree. If a check fails, see [sensor diagnostics](#sensor-diagnostics).
++If review or merge blocks progress, see [review and recovery](#review-and-recovery).
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -6,3 +6,5 @@
+-This guide walks through standing up a new project on the harness: adopting the
+-harness, choosing a language, scaffolding the matching profile, running
+-preflight, and starting your first issue. It is the onboarding companion to the
++If your project already contains the harness, go to
++[prerequisites](#2-check-prerequisites). Otherwise choose an adoption method
++below. Run the installer from the harness checkout and the rest of setup
++from your project. After [preflight](#5-run-preflight), you can
++[start an issue](#6-start-your-first-issue). See the
