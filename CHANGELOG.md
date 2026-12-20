@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v0.53.0 (2026-12-20)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.52.3
+  ([`f2f8355`](https://github.com/weijen/agent-delivery-harness/commit/f2f8355a3da3759a26159a8d99d7220bb7284dda))
+
+### Features
+
+- Add document writing skill ([#616](https://github.com/weijen/agent-delivery-harness/pull/616),
+  [`41baa4d`](https://github.com/weijen/agent-delivery-harness/commit/41baa4d6c9a9f99695b3409eedb0fc9f67376449))
+
+- **#615**: Add document writing skill
+  ([#616](https://github.com/weijen/agent-delivery-harness/pull/616),
+  [`41baa4d`](https://github.com/weijen/agent-delivery-harness/commit/41baa4d6c9a9f99695b3409eedb0fc9f67376449))
+
+- **#615**: Preserve author perspective
+  ([#616](https://github.com/weijen/agent-delivery-harness/pull/616),
+  [`41baa4d`](https://github.com/weijen/agent-delivery-harness/commit/41baa4d6c9a9f99695b3409eedb0fc9f67376449))
+
+- **#615**: Ship document writing skill
+  ([#616](https://github.com/weijen/agent-delivery-harness/pull/616),
+  [`41baa4d`](https://github.com/weijen/agent-delivery-harness/commit/41baa4d6c9a9f99695b3409eedb0fc9f67376449))
+
+
 ## v0.52.3 (2026-12-05)
 
 ### Bug Fixes
