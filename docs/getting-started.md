@@ -3,9 +3,16 @@ title: Starting a New Project
 description: Adopt the harness, configure local identity, and start issue-driven delivery.
 ---
 
-This guide walks through standing up a new project on the harness: adopting the
-harness, choosing a language, scaffolding the matching profile, running
-preflight, and starting your first issue. It is the onboarding companion to the
+Start with a GitHub repository. By the end of this guide, you will have
+a separate working directory (Git worktree) for your first issue.
+
+| What do you have? | Where to start |
+| --- | --- |
+| An existing project without the harness | [Install from a harness checkout](#1-decide-how-to-adopt-the-harness). |
+| A project that already has the harness | [Check tools and bind your account](#2-check-prerequisites). |
+| An older installation to update | [Read the upgrade and conflict rules](#installer-options-and-upgrades) before changing files. |
+
+For context, see the
 [upstream README](https://github.com/weijen/agent-delivery-harness/blob/main/README.md) (overview and setup) and
 [docs/HARNESS.md](HARNESS.md) (the full issue lifecycle).
 
@@ -23,198 +30,39 @@ descriptor. There are two common ways to start:
   commands, profiles, core validation and its actual fixtures, discoverable
   `.github/` customizations, the adopter smoke workflow, current runtime contract docs
   and schemas, and `VERSION` identity. Files are copied verbatim from their
-  selected source; a shared directory never makes an unclassified asset eligible:
+  selected source; a shared directory never makes an unclassified asset eligible.
+
+  From the **harness checkout**, replace `/path/to/project` with the target
+  Git checkout. Review the preview before writing. To reserve project files
+  or install developer tools, read [installer options](#installer-options-and-upgrades)
+  first.
 
   ```sh
   ./scripts/install-harness.sh /path/to/project            # dry run — prints copies and retired-asset removals
+  ```
+
+  If the proposed changes are correct, run:
+
+  ```sh
   ./scripts/install-harness.sh /path/to/project --write    # copy missing assets; prune unmodified retired assets
-  ./scripts/install-harness.sh /path/to/project --update   # apply safe changes; preserve adopter work; emit conflicts
-  ./scripts/install-harness.sh /path/to/project --write --with-dev-sensors  # portable developer/eval tools and sensors
   ```
 
-  For the code walkthrough, update decision charts, and safety limits, see the
-  [installer reference](HARNESS.md#installer-reference).
+  If the installer reports conflicts, [resolve them](#installer-options-and-upgrades)
+  before continuing. Switch to your **project's main checkout**. Review the
+  installed files and include `.harness-lock` when you commit them.
 
-  It defaults to a dry run and leaves your project's own code in place. Each
-  successful install writes a trackable `.harness-lock` containing the upstream
-  SHA-256 installed for every managed path. On `--update`, that base classifies
-  differences before any per-file output: upstream-only changes are safe to
-  apply, adopter-only changes are kept, and both-changed files are preserved
-  with the rejected upstream diff beside them as `<path>.rej`. Conflicts exit
-  nonzero; once a rejection has been captured, the lock advances so an
-  unchanged repeat is adopter-only rather than reporting the same conflict.
-  A first upgrade from an older install with no lock conservatively treats every
-  differing managed file as a conflict.
-
-  **Tested upgrade skew: `v0.36.0` to `v0.37.3`.** The executable rehearsal
-  uses a lock-bearing `v0.36.0` install with five downstream-diverged managed files
-  matching the issue-49 layout. The first update preserved every adopter version
-  and wrote an adjacent `.rej` for the current upstream change; after the lock
-  advanced, a repeat update classified each as adopter-only and exited cleanly.
-  This is the range and divergence shape exercised, not a compatibility guarantee
-  for earlier or arbitrary versions.
-
-  Commit `.harness-lock` with the project. To permanently reserve paths for the
-  adopter, commit a `.harness-keep` file containing one shell-style path glob per
-  line (blank lines and `#` comments are ignored), for example:
-
-  ```text
-  scripts/init.sh
-  docs/*.md
-  ```
-
-  Matching paths are never created, overwritten, or pruned in any mode. Review
-  each `.rej`, merge any wanted upstream changes manually, then keep or remove
-  the rejection artifact according to the project's review policy. A tombstone
-  ledger removes retired harness assets only when they are proven unmodified;
-  modified retired files are preserved as rejected deletion conflicts. All
-  `.github/instructions/*` are installed, including the language-specific ones
-  (`python`, `terraform-azure`) — delete whichever you do not need.
-
-  Customizations use Copilot's native `.github/instructions/`, `.github/agents/`,
-  `.github/skills/`, and `.github/prompts/` directories. Upgrades remove old
-  `.copilot/` customization files only with matching installed lock ownership.
-  Modified or ownership-unknown old files are preserved with deletion conflicts;
-  `.harness-keep` continues to protect matching paths. Resolve these conflicts by
-  merging wanted changes into the corresponding native location, then retiring
-  the old copy deliberately. The installer never changes editor location settings.
-
-  A reduced payload also reconciles formerly shipped assets. Only a file whose
-  contents match its recorded `.harness-lock` base can be removed for exclusion.
-  Modified, protected, and ownership-unknown files survive; unknown ownership
-  remains a conflict even if the file happens to match today's source. `--write`
-  retains the previous base on a refusal. `--update` records a rejected deletion
-  beside the preserved file and remembers that exclusion, making an unchanged
-  repeat idempotent. Symlinked destinations are refused, not followed.
-
-  Layout upgrades use `layout_moves` in `docs/harness-contract.yml` to recognize
-  old paths even when their lock row is missing. The map identifies candidates;
-  it never substitutes for ownership proof. The `v0.45.2` rehearsal covers
-  default, developer and Claude profiles moving to `scripts/lib/` and
-  `scripts/validation/` and all five lifecycle implementations in `scripts/lifecycle/`,
-  plus the installer and scaffolder in `scripts/install/`,
-  including customized, protected and unknown-owner copies. Legacy Claude bundle
-  retirement requires matching installed lock ownership, even when file bytes
-  match a historical tombstone; unknown/modified copies remain with actionable
-  rejection patches, protected copies remain untouched, and adopter hook
-  settings are never changed. Documented public
-  `scripts/run-sensors.sh`, `scripts/init.sh`, `scripts/start-issue.sh`,
-  `scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh` remain thin compatibility
-  entrypoints; internal tools and sensors use their mapped paths.
-  The rehearsal exercises real legacy Claude-owned, modified, protected and
-  unknown-owner copies, preserves root docs/settings/environment sentinels,
-  and retains thirteen installer invocations across its three profiles.
-  Installed-source lifecycle, scaffolding and runner probes execute without a
-  source-checkout fallback, including nested failure propagation.
-
-  The default **adopter profile** installs product-neutral lifecycle and runtime
-  sensors but omits this repository's own release, infrastructure, archive,
-  evaluation-authoring, meta, and top-level documentation obligation sensors.
-  The shipped `tests/harness-dev-sensors.txt` classifies tests omitted by default;
-  `scripts/install-harness.assets` is the authoritative default selection.
-  `--with-dev-sensors` adds the portable developer assets enumerated in
-  `scripts/install-harness.dev.assets`: eval runners, validators, L0 manifests
-  and their sensors. This explicitly replaces the former all-maintainer-sensors
-  opt-in. Repository-specific release, history and documentation checks are
-  source-only; they remain in the harness repository and its complete CI.
-
-  The installed `.github/workflows/harness-smoke.yml` is selected from
-  `profiles/adopter-smoke.yml`. It validates installed shell files,
-  customization frontmatter, and the installed harness sensors without assuming
-  this repository's Python environment, release history, or L0 evaluation
-  authoring assets. Keep your application's language gates in its own CI;
-  harness smoke is not a substitute for application tests. Developer opt-in
-  uses the same portable workflow, including its additional installed sensors.
-  Run `bash tests/evals/bin/run-l0-suite.sh` from the developer installation
-  to execute the bundled L0 evaluations; a blocking case exits nonzero.
-  Both modes require Bash, Git, jq and ShellCheck; neither requires the
-  maintainer Python project, release credentials or this repository's history.
-  Install developer mode from a source checkout or an existing developer
-  installation: a core-only install does not contain the extra payload.
-  Switching back to default reconciles developer assets under the same
-  ownership-safe upgrade policy, without deleting customized copies.
-  Environment examples are project-owned in both modes: the installer does not
-  distribute `.env.example` or delete existing adopter copies.
-
-  The former `--with-claude` option is retired and rejected explicitly. Neither
-  default nor developer installs include the Claude bundle. Before upgrading an
-  old Claude-enabled installation, remove its hook entries from your settings
-  manually. The retirement path inventory comes from
-  `scripts/install-harness.tombstones`, including when the source bundle is absent.
-  Upgrades prune unchanged bundle assets only with matching installed
-  lock ownership; customized, protected and unknown-owner copies are preserved.
-  The installer never creates, merges or overwrites `.claude/settings.json` or
-  `.claude/settings.local.json`.
-
-### Payload audiences
-
-| Audience | Assets and reason |
-| --- | --- |
-| Adopter | Exact manifest entries: lifecycle commands/libraries, profiles, current docs/contracts, discoverable guidance, core sensors, frontmatter validator, and the native-log fixtures those sensors actually read. |
-| Portable developer opt-in | Exact additional manifest entries: eval runner/validator, L0 driver and manifests, and eval-authoring sensors. Generated fixtures use core sensors already installed. |
-| Maintainer | Release/history and audit-sweep tooling, source-repository meta tests, evaluation runners/manifests/scorecards, research/archive docs, and maintainer CI/configuration. Not needed to operate a delivery worktree. |
-| Retired source bundle | The Claude hook, guide, settings template and sensors formerly under `optional/runtime-adapters/` have been removed. Neither install profile distributes them; archive text and ownership history remain. |
-| Project-owned | Root README/AGENTS, environment examples, runtime settings and debt records. Never imported from this repository as adopter state. |
-
-The source repository retains its complete CI and evaluation suite. Historical
-and optional citations in installed guidance point upstream instead of pulling
-their entire directories into the default payload.
-
-Either way, project-specific product specs, architecture notes, and delivery
-plans live under `docs/` and are linked from the project's own `AGENTS.md`.
-
-### Current script layout
-
-The trace consistency implementation lives in `scripts/trace/`, with its
-direct sensors in `tests/scripts/trace/`. The documented public
-`scripts/check-trace-consistency.sh` entrypoint preserves both issue-number and
-explicit-path modes; internal gate callers use the canonical implementation.
-The semantic writer and Action Log renderer also live in `scripts/trace/`.
-Their documented public `scripts/log-handback.sh` and `scripts/render-action-log.sh`
-entrypoints preserve caller cwd, arguments and exit status. Internal rendering
-calls use the canonical renderer; shared trace libraries remain in `scripts/lib/`.
-
-Shared libraries live in `scripts/lib/`: source them as dependencies rather than
-running them as commands. Validation commands live in `scripts/validation/`,
-with their corresponding sensors in `tests/scripts/validation/`. For example,
-use `./scripts/validation/review-gate.sh approve` for review approval.
-The public `./scripts/run-sensors.sh` entrypoint forwards to the categorized
-implementation and preserves its arguments and exit status.
-
-Preflight, issue startup, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
-under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,
-`scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
-remain their stable public entrypoints. Startup refuses invocation through a
-linked checkout before creating state; its public and canonical paths work from
-an unrelated invocation directory.
-Publication preserves the caller's Git checkout and relative arguments.
-Merge preserves that checkout too, including green-CI gating and worktree-safe cleanup.
-Closeout also anchors to its invoked checkout and refuses linked-checkout entry
-before migrating progress or removing a worktree.
-The installer and language scaffolder now live in `scripts/install/`, with their sensors under
-`tests/scripts/install/`, behind the stable `scripts/install-harness.sh` and
-`scripts/scaffold-language.sh` entrypoints.
-Both run from their own installed source without a source-checkout fallback.
-Exact manifests and the tombstone ledger retain their `scripts/install-harness.*`
-data paths. The source-only audit command lives at `scripts/maintenance/audit-sweep.sh`,
-with its sensor under `tests/scripts/maintenance/`; it is excluded from both adopter
-profiles and has no flat compatibility wrapper. The source-only tombstone checker
-also lives in `scripts/maintenance/`, with its history/exclusion/workflow sensors
-under `tests/scripts/maintenance/` and no flat wrapper. Version synchronization
-also lives in `scripts/maintenance/`, with release sensors in the matching test
-category. Its PSR build command operates on caller cwd and has no flat wrapper;
-release tooling remains excluded from both adopter profiles.
-See the [upstream script structure policy](https://github.com/weijen/agent-delivery-harness/blob/main/docs/scripts-language-policy.md) and the exact
-`layout_moves` identities in [the harness contract](harness-contract.yml).
+Keep the project's specs, architecture and delivery plans under `docs/`.
+Link them from the project's own `AGENTS.md`.
 
 ## 2. Check prerequisites
 
-Before anything else, make sure the hard requirements from the
-[upstream README](https://github.com/weijen/agent-delivery-harness/blob/main/README.md#prerequisites) are met:
+Check the tools for your project (see also the
+[upstream README](https://github.com/weijen/agent-delivery-harness/blob/main/README.md#prerequisites)):
 
 - macOS or Linux (Windows via WSL2 is untested).
 - [GitHub CLI](https://cli.github.com/) authenticated — `gh auth login`. **Hard-required.**
 - Git with commit signing configured (SSH or GPG).
+- Bash, jq and ShellCheck for the harness checks.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/) (`az login`) only once
   Azure / Terraform work starts — run `REQUIRE_AZ=1 ./scripts/init.sh` then.
 - Language toolchains are needed only once that language's code exists (for
@@ -224,8 +72,9 @@ Before anything else, make sure the hard requirements from the
 ### Bind the repository's GitHub identity
 
 Every developer checkout requires a binding, even with only one authenticated
-GitHub account. In the **main checkout**, copy the installed template and bind
-the account this repository must use:
+GitHub account. In the **main checkout**, ignore `.github/harness-identity.env`
+in `.gitignore` first. Copy the template only if the binding does not exist.
+Set the account this repository must use. Never put a token in this file.
 
 ```sh
 cp .github/harness-identity.env.example .github/harness-identity.env
@@ -285,7 +134,7 @@ for **Python and Node.js**; **Go, Java, and Ruby** are generator-supported
 | **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep | Rails, Sinatra, Hanami |
 
 For Terraform work, use `REQUIRE_AZ=1` to require backend-disabled initialization
-and validation in [each configuration directory](HARNESS.md#lifecycle).
+and validation in [each configuration directory](HARNESS.md#gates-and-sensors).
 Optional preflight can skip uninitialized roots; it is not provisioning evidence. A
 project can carry more than one surface — `init.sh` detects each and runs the
 matching gates. This repository's Python evaluation source activates sync, ruff
@@ -317,13 +166,19 @@ support for a language beyond the built-in five, follow
 
 ## 5. Run preflight
 
-`./scripts/init.sh` is a **sensor**, not an installer: it verifies your
-environment is healthy and runs the gates for whatever surfaces it detects.
+Preflight checks your environment and runs the checks for each detected
+language. It is not an interactive installer. If you work on the harness
+source and your device blocks public package hosts, follow the
+[managed device instructions](#managed-developer-devices-install-from-the-configured-python-feed)
+instead of running the plain commands below.
 
 ```sh
-./scripts/init.sh             # gh auth, (optional) az auth, signing, sync + gates if any
-REQUIRE_AZ=1 ./scripts/init.sh # when the work needs Azure / Terraform
+./scripts/init.sh
 ```
+
+For cloud, infrastructure or deployment work, use `REQUIRE_AZ=1 ./scripts/init.sh`
+instead. On failure, fix the reported problem and rerun preflight.
+On success, [start your issue](#6-start-your-first-issue).
 
 GitHub authentication and detected quality-gate failures are hard failures.
 Signing configuration warns in preflight; signing must still remain enabled
@@ -377,11 +232,18 @@ feed**, not the developer-device configuration.
 ## 6. Start your first issue
 
 The harness is issue-driven. Create a GitHub issue with concrete acceptance
-criteria, then start it from the **main checkout**:
+criteria. From the **main checkout**, substitute your issue number for `1`.
+For cloud, infrastructure or deployment work, prefix the startup command
+with `REQUIRE_AZ=1`.
 
 ```sh
 ./scripts/start-issue.sh 1    # runs preflight, then creates branch
                               # feature/issue-01-<slug> + an isolated worktree
+```
+
+Use the path printed after successful startup. For a new worktree for issue 1:
+
+```sh
 cd .worktrees/issue-01
 ```
 
@@ -478,6 +340,198 @@ This harness prefers narrower session-scoped permission (Layer 1 or Layer 2) or
 deliberate `/autopilot` handoff (Layer 3) over a permanent blanket allow-all.
 If you encounter a permission denial storm, the correct fix is one of the layers
 above, not a standing blanket rule.
+
+## Installer options and upgrades
+
+Run the installer from the harness checkout. Preview the changes as in
+[step 1](#1-decide-how-to-adopt-the-harness). Read the ownership rules below
+before writing. For an old Claude installation, remove its hook entries
+manually before upgrading.
+
+To update an existing installation:
+
+```sh
+./scripts/install-harness.sh /path/to/project --update   # apply safe changes; preserve adopter work; emit conflicts
+```
+
+For a first install with portable developer tools, add `--with-dev-sensors`
+to the preview and use this command instead of the default write:
+
+```sh
+./scripts/install-harness.sh /path/to/project --write --with-dev-sensors  # portable developer/eval tools and sensors
+```
+
+For the code walkthrough, update decision charts, and safety limits, see the
+[installer reference](HARNESS.md#installer-reference).
+
+The installer defaults to a dry run and leaves your project's own code in place. Each
+successful install writes a trackable `.harness-lock` containing the upstream
+SHA-256 installed for every managed path. On `--update`, that base classifies
+differences before any per-file output: upstream-only changes are safe to
+apply, adopter-only changes are kept, and both-changed files are preserved
+with the rejected upstream diff beside them as `<path>.rej`. Conflicts exit
+nonzero; once a rejection has been captured, the lock advances so an
+unchanged repeat is adopter-only rather than reporting the same conflict.
+A first upgrade from an older install with no lock conservatively treats every
+differing managed file as a conflict.
+
+**Tested upgrade skew: `v0.36.0` to `v0.37.3`.** The executable rehearsal
+uses a lock-bearing `v0.36.0` install with five downstream-diverged managed files
+matching the issue-49 layout. The first update preserved every adopter version
+and wrote an adjacent `.rej` for the current upstream change; after the lock
+advanced, a repeat update classified each as adopter-only and exited cleanly.
+This is the range and divergence shape exercised, not a compatibility guarantee
+for earlier or arbitrary versions.
+
+Commit `.harness-lock` with the project. To permanently reserve paths for the
+adopter, commit a `.harness-keep` file containing one shell-style path glob per
+line (blank lines and `#` comments are ignored), for example:
+
+```text
+scripts/init.sh
+docs/*.md
+```
+
+Matching paths are never created, overwritten, or pruned in any mode. Review
+each `.rej`, merge any wanted upstream changes manually, then keep or remove
+the rejection artifact according to the project's review policy. A tombstone
+ledger removes retired harness assets only when they are proven unmodified;
+modified retired files are preserved as rejected deletion conflicts. All
+`.github/instructions/*` are installed, including the language-specific ones
+(`python`, `terraform-azure`) — delete whichever you do not need.
+
+Customizations use Copilot's native `.github/instructions/`, `.github/agents/`,
+`.github/skills/`, and `.github/prompts/` directories. Upgrades remove old
+`.copilot/` customization files only with matching installed lock ownership.
+Modified or ownership-unknown old files are preserved with deletion conflicts;
+`.harness-keep` continues to protect matching paths. Resolve these conflicts by
+merging wanted changes into the corresponding native location, then retiring
+the old copy deliberately. The installer never changes editor location settings.
+
+A reduced payload also reconciles formerly shipped assets. Only a file whose
+contents match its recorded `.harness-lock` base can be removed for exclusion.
+Modified, protected, and ownership-unknown files survive; unknown ownership
+remains a conflict even if the file happens to match today's source. `--write`
+retains the previous base on a refusal. `--update` records a rejected deletion
+beside the preserved file and remembers that exclusion, making an unchanged
+repeat idempotent. Symlinked destinations are refused, not followed.
+
+Layout upgrades use `layout_moves` in `docs/harness-contract.yml` to recognize
+old paths even when their lock row is missing. The map identifies candidates;
+it never substitutes for ownership proof. The `v0.45.2` rehearsal covers
+default, developer and Claude profiles moving to `scripts/lib/` and
+`scripts/validation/` and all five lifecycle implementations in `scripts/lifecycle/`,
+plus the installer and scaffolder in `scripts/install/`,
+including customized, protected and unknown-owner copies. Legacy Claude bundle
+retirement requires matching installed lock ownership, even when file bytes
+match a historical tombstone; unknown/modified copies remain with actionable
+rejection patches, protected copies remain untouched, and adopter hook
+settings are never changed. Documented public
+`scripts/run-sensors.sh`, `scripts/init.sh`, `scripts/start-issue.sh`,
+`scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh` remain thin compatibility
+entrypoints; internal tools and sensors use their mapped paths.
+The rehearsal exercises real legacy Claude-owned, modified, protected and
+unknown-owner copies, preserves root docs/settings/environment sentinels,
+and retains thirteen installer invocations across its three profiles.
+Installed-source lifecycle, scaffolding and runner probes execute without a
+source-checkout fallback, including nested failure propagation.
+
+The default **adopter profile** installs product-neutral lifecycle and runtime
+sensors but omits this repository's own release, infrastructure, archive,
+evaluation-authoring, meta, and top-level documentation obligation sensors.
+The shipped `tests/harness-dev-sensors.txt` classifies tests omitted by default;
+`scripts/install-harness.assets` is the authoritative default selection.
+`--with-dev-sensors` adds the portable developer assets enumerated in
+`scripts/install-harness.dev.assets`: eval runners, validators, L0 manifests
+and their sensors. This explicitly replaces the former all-maintainer-sensors
+opt-in. Repository-specific release, history and documentation checks are
+source-only; they remain in the harness repository and its complete CI.
+
+The installed `.github/workflows/harness-smoke.yml` is selected from
+`profiles/adopter-smoke.yml`. It validates installed shell files,
+customization frontmatter, and the installed harness sensors without assuming
+this repository's Python environment, release history, or L0 evaluation
+authoring assets. Keep your application's language gates in its own CI;
+harness smoke is not a substitute for application tests. Developer opt-in
+uses the same portable workflow, including its additional installed sensors.
+Run `bash tests/evals/bin/run-l0-suite.sh` from the developer installation
+to execute the bundled L0 evaluations; a blocking case exits nonzero.
+Both modes require Bash, Git, jq and ShellCheck; neither requires the
+maintainer Python project, release credentials or this repository's history.
+Install developer mode from a source checkout or an existing developer
+installation: a core-only install does not contain the extra payload.
+Switching back to default reconciles developer assets under the same
+ownership-safe upgrade policy, without deleting customized copies.
+Environment examples are project-owned in both modes: the installer does not
+distribute `.env.example` or delete existing adopter copies.
+
+The former `--with-claude` option is retired and rejected explicitly. Neither
+default nor developer installs include the Claude bundle. Before upgrading an
+old Claude-enabled installation, remove its hook entries from your settings
+manually. The retirement path inventory comes from
+`scripts/install-harness.tombstones`, including when the source bundle is absent.
+Upgrades prune unchanged bundle assets only with matching installed
+lock ownership; customized, protected and unknown-owner copies are preserved.
+The installer never creates, merges or overwrites `.claude/settings.json` or
+`.claude/settings.local.json`.
+
+### Payload audiences
+
+| Audience | Assets and reason |
+| --- | --- |
+| Adopter | Exact manifest entries: lifecycle commands/libraries, profiles, current docs/contracts, discoverable guidance, core sensors, frontmatter validator, and the native-log fixtures those sensors actually read. |
+| Portable developer opt-in | Exact additional manifest entries: eval runner/validator, L0 driver and manifests, and eval-authoring sensors. Generated fixtures use core sensors already installed. |
+| Maintainer | Release/history and audit-sweep tooling, source-repository meta tests, evaluation runners/manifests/scorecards, research/archive docs, and maintainer CI/configuration. Not needed to operate a delivery worktree. |
+| Retired source bundle | The Claude hook, guide, settings template and sensors formerly under `optional/runtime-adapters/` have been removed. Neither install profile distributes them; archive text and ownership history remain. |
+| Project-owned | Root README/AGENTS, environment examples, runtime settings and debt records. Never imported from this repository as adopter state. |
+
+The source repository retains its complete CI and evaluation suite. Historical
+and optional citations in installed guidance point upstream instead of pulling
+their entire directories into the default payload.
+
+### Current script layout
+
+The trace consistency implementation lives in `scripts/trace/`, with its
+direct sensors in `tests/scripts/trace/`. The documented public
+`scripts/check-trace-consistency.sh` entrypoint preserves both issue-number and
+explicit-path modes; internal gate callers use the canonical implementation.
+The semantic writer and Action Log renderer also live in `scripts/trace/`.
+Their documented public `scripts/log-handback.sh` and `scripts/render-action-log.sh`
+entrypoints preserve caller cwd, arguments and exit status. Internal rendering
+calls use the canonical renderer; shared trace libraries remain in `scripts/lib/`.
+
+Shared libraries live in `scripts/lib/`: source them as dependencies rather than
+running them as commands. Validation commands live in `scripts/validation/`,
+with their corresponding sensors in `tests/scripts/validation/`. For example,
+use `./scripts/validation/review-gate.sh approve` for review approval.
+The public `./scripts/run-sensors.sh` entrypoint forwards to the categorized
+implementation and preserves its arguments and exit status.
+
+Preflight, issue startup, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
+under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,
+`scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
+remain their stable public entrypoints. Startup refuses invocation through a
+linked checkout before creating state; its public and canonical paths work from
+an unrelated invocation directory.
+Publication preserves the caller's Git checkout and relative arguments.
+Merge preserves that checkout too, including green-CI gating and worktree-safe cleanup.
+Closeout also anchors to its invoked checkout and refuses linked-checkout entry
+before migrating progress or removing a worktree.
+The installer and language scaffolder now live in `scripts/install/`, with their sensors under
+`tests/scripts/install/`, behind the stable `scripts/install-harness.sh` and
+`scripts/scaffold-language.sh` entrypoints.
+Both run from their own installed source without a source-checkout fallback.
+Exact manifests and the tombstone ledger retain their `scripts/install-harness.*`
+data paths. The source-only audit command lives at `scripts/maintenance/audit-sweep.sh`,
+with its sensor under `tests/scripts/maintenance/`; it is excluded from both adopter
+profiles and has no flat compatibility wrapper. The source-only tombstone checker
+also lives in `scripts/maintenance/`, with its history/exclusion/workflow sensors
+under `tests/scripts/maintenance/` and no flat wrapper. Version synchronization
+also lives in `scripts/maintenance/`, with release sensors in the matching test
+category. Its PSR build command operates on caller cwd and has no flat wrapper;
+release tooling remains excluded from both adopter profiles.
+See the [upstream script structure policy](https://github.com/weijen/agent-delivery-harness/blob/main/docs/scripts-language-policy.md) and the exact
+`layout_moves` identities in [the harness contract](harness-contract.yml).
 
 ## Where to go next
 

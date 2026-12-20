@@ -1,22 +1,16 @@
 # Agent Worktree Harness
 
-A reusable, **language-agnostic** harness for issue-driven agent work: preflight
-checks, isolated worktrees, per-issue progress tracking, deterministic quality
-gates, and PR closeout. Language support is declarative — the core ships
-profiles for **Python and Node.js** (proven adopters), with **Go, Java, and
-Ruby** generator-supported on demand, plus a generator for adding more (see
-[docs/HARNESS.md](docs/HARNESS.md) § Harness Layers).
+The harness gives an agent a separate working directory (a Git worktree)
+for each GitHub issue. You can see what changed, which checks passed and
+where to resume. Before a pull request can merge, the work must pass
+independent review, local checks and CI.
 
-> For agents and contributors, start at [AGENTS.md](AGENTS.md). Project-specific
-> product specs, architecture notes, validation plans, and delivery milestones
-> should live under `docs/` and be linked from the repository map.
-
-**Follow the workflow:** [Central Harness guide](docs/HARNESS.md#lifecycle) —
-roles, commands, sequential feature delivery, review/repair and verified closeout.
-New projects first use [getting started](docs/getting-started.md) for adoption,
-prerequisites and language setup.
-For implemented maintainer evaluation commands and contracts, see
-[docs/eval-tooling.md](docs/eval-tooling.md).
+| If you want to... | Start here |
+| --- | --- |
+| Use the harness in your project | [Choose an installation path](docs/getting-started.md). |
+| Work on this repository | Read [AGENTS.md](AGENTS.md), then [set up your checkout](#first-time-setup). |
+| Start, resume or recover an issue | [Find your stage in the lifecycle](docs/HARNESS.md#lifecycle). |
+| Evaluate the harness | [Run the maintainer tools](docs/eval-tooling.md). |
 
 ## Sensitivity
 
@@ -59,17 +53,31 @@ them — they are not required by the harness itself.
 
 ## First-time setup
 
+Check the [prerequisites](#prerequisites). For a repository that already
+contains the harness, replace `<owner>` and `<repo>` with its GitHub details.
+
 ```sh
 git clone https://github.com/<owner>/<repo>.git
 cd <repo>
-./scripts/init.sh         # preflight: gh auth, (optional) az auth, signing,
-                          # uv sync IF a pyproject.toml exists, gates IF any
 ```
 
-`./scripts/init.sh` is a **sensor**, not an interactive installer: it CHECKS that your
-environment is healthy and exits non-zero with remediation instructions if a
-hard check or detected gate fails; legitimate absent surfaces and dormant-root
-no-source results are reported as explicit skips.
+[Bind your GitHub account](docs/getting-started.md#bind-the-repositorys-github-identity)
+in the main checkout, even if you use only one account. Never put a token
+in the binding or commit it.
+
+If your device blocks public Python packages, use the
+[managed setup for this source repository](docs/getting-started.md#managed-developer-devices-install-from-the-configured-python-feed)
+instead of the plain preflight below. For cloud, infrastructure or deployment
+work, prefix preflight and issue startup with `REQUIRE_AZ=1`.
+
+```sh
+./scripts/init.sh
+```
+
+Preflight checks your environment; it is not an interactive installer.
+If it fails, follow the reported fix and rerun it. An absent or dormant
+surface can produce a skip, not a passing test. When preflight succeeds,
+[start your first issue](docs/getting-started.md#6-start-your-first-issue).
 
 ## Quality gates
 
@@ -81,7 +89,14 @@ is exercised by its shell sensor. Shell gates remain required, and Terraform
 gates apply only when a project has a Terraform surface.
 
 ```sh
-shellcheck scripts/*.sh               # the harness scripts themselves (required)
+shellcheck scripts/*.sh               # top-level scripts only
+```
+
+For the recursive shell checks used in CI, run:
+
+```sh
+./scripts/validation/check-shell.sh syntax
+./scripts/validation/check-shell.sh lint
 ```
 
 markdownlint is optional docs hygiene, not a required harness gate — run it ad hoc
@@ -111,10 +126,11 @@ or skip rather than failing. Go, Java, and Ruby are generator-supported —
 The repository has a GitHub Actions workflow at
 [.github/workflows/harness-smoke.yml](.github/workflows/harness-smoke.yml). It
 sets up `uv` and syncs the Python environment, runs the Python profile gates
-(`ruff format --check`, `ruff check`, `mypy`, `pytest`), runs the harness shell
-sensor suite (`tests/scripts/` and `tests/meta/`), checks that harness shell
-scripts parse, runs `shellcheck`, validates Copilot agent/skill frontmatter, and
-runs the L0 evaluation suite gate. A green run is a hard precondition for merge,
+(`ruff format --check`, `ruff check`, `mypy`, `pytest`) and checks shell
+syntax, ShellCheck results and Copilot agent/skill frontmatter. CI runs the
+applicable sensors from `tests/scripts/` and `tests/meta/`, including L0
+functional checks, without a separate full evaluation run.
+A green run is a hard precondition for merge,
 enforced via [scripts/merge-pr.sh](scripts/merge-pr.sh). It is not CI/CD
 delivery, a deployment pipeline, or GitHub auto-merge; a repo admin may
 additionally enable a branch-protection required check on `main`.
@@ -139,8 +155,8 @@ entrypoint copies. Product repositories that adopt this harness can add their ow
 - **Starting a new project** — follow
   [docs/getting-started.md](docs/getting-started.md) to adopt the harness, pick a
   language, scaffold its profile, and start your first issue.
-- **Project contract docs** — keep the active requirements and architecture
-  under `docs/`.
+- **Project contract docs** — keep requirements, architecture, validation
+  plans and milestones under `docs/`. Link them from the repository map.
 - **Implementation status** — GitHub issues own requirements; local per-issue
   `.copilot-tracking/issues/issue-NN/` records progress, not a repo-wide docs journal.
 - **Agents working on issues** — read [AGENTS.md](AGENTS.md) and follow the
