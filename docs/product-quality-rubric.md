@@ -2,11 +2,10 @@
 
 ## Purpose
 
-Judge whether the requested result is usable, correct and safe to deliver.
-Adequate in-scope work is sufficient. There is no numeric score, total, or
-exemplar-quality threshold: optional robustness is not an independent reason
-to block. Process completion and passing isolated tests alone do not prove
-the user's workflow works.
+Start with the result the user asked for. Can they get it through the
+intended entry point, and is it safe to use? A passing helper test does
+not answer that question. For a generated report, for example, check the
+report the user receives, not just the function that calculates its totals.
 
 ## Using this reference
 
@@ -16,9 +15,11 @@ owns the four verdicts and its edit authority; the lifecycle owns
 and [minimum sufficient verification](../.github/instructions/harness.instructions.md#minimum-sufficient-verification).
 This page supplies calibration, not another gate checklist or score threshold.
 
-The actual entrypoint produces the requested result through the intended
-components. A collection of merged components or unit-test successes is not
-integrated delivery. Confirm the artifact survives the workflow where applicable.
+Trace one input through the actual components to the result. If the user
+needs a file after cleanup, check that it survives. For a suspected failure,
+identify the requirement at risk and the evidence that would distinguish
+a defect from a preference. Do not assign points or require extra robustness
+to reach an ideal score.
 
 ## Quality Questions
 
@@ -41,8 +42,10 @@ or another abstraction? Do not demand a refactor merely to match reviewer taste.
 
 Use the reviewer's [findings and completion](../.github/agents/code-review-subagent.agent.md#findings-and-completion)
 and [handback](../.github/agents/code-review-subagent.agent.md#modes-and-output).
-A required failure cannot be compensated by strengths elsewhere; optional
-polish needs neither a waiver ceremony nor a stronger score.
+For a required fix, describe the failing path, its consequence and the
+evidence. A strong result elsewhere cannot offset it. If the evidence is
+inconclusive, explain how to check the concern safely and mark it advisory.
+Optional polish needs no waiver.
 
 ## Calibration Examples
 

@@ -1,25 +1,24 @@
 # Failure-Mode Taxonomy
 
+If you are recording a failed review, use a **failure class**, not one of
+the eight modes below. If you are explaining why delivery left the expected
+path, you can also suggest a **mode** on the deviation. The two fields serve
+different readers.
+
 ## The Contract Freezes The Vocabulary
 
-The eight failure modes below are frozen as the closed `failure_modes` enum in
-[trace-schema.v1.json](../schemas/trace-schema.v1.json), exactly as `lifecycle_steps`,
-span types, roles, and outcomes are frozen. This page is the prose authority
-for what each mode *means*; the contract is the authority for the spelling and
-the closed membership. When prose and contract disagree, the contract wins.
-Changing the taxonomy (adding, renaming, or removing a mode) is a schema
-amendment and goes through the normal contract-change ritual — that friction
-is deliberate.
+Use this page for meanings and
+[trace-schema.v1.json](../schemas/trace-schema.v1.json) for exact spellings
+and membership. The schema takes precedence. Adding, renaming or removing
+a `failure_modes` value requires a contract change.
 
 ## Purpose
 
-Deviation spans already record *that* a run left the scripted path
-(`harness.lifecycle_step: "deviation"`), but only in free-text
-`harness.summary` prose. Nothing machine-clusterable says *why*. A shared,
-closed failure vocabulary lets trace-based evals and periodic failure reviews
-cluster deviations across issues ("three `flaky-environment` hits this month,
-all shellcheck") instead of grepping prose, and turns observed failures into
-evidence for filed harness issues.
+A `deviation` span identifies a departure from the workflow. Its
+`harness.summary` describes what happened. A mode lets a maintainer group
+similar cases across issues without searching for identical wording.
+For example, several `flaky-environment` records might warrant checking
+tool versions. The count alone does not establish a cause.
 
 ## The Eight Modes
 
@@ -101,44 +100,33 @@ actor/operation pair contradicts the role doctrine in
 
 ## Attaching A Mode To A Trace
 
-The carrier is the optional span attribute `harness.failure_mode`, declared in
-the contract's `optional_fields` and constrained to the closed `failure_modes`
-enum. Like `span_id`/`parent_span_id` (issue #93), it is additive and
-optional: it rides the open-world extra-fields rule, no required-field set
-changes, and every existing trace and emitter stays valid.
+When recording a `deviation` with `scripts/log-handback.sh`, set
+`TRACE_FAILURE_MODE` only if the evidence supports a mode. The writer
+stores a valid value in `harness.failure_mode`. For an unknown mode it
+warns and omits the field. Existing traces without it remain valid.
 
-By convention the field belongs on deviation/failure spans — above all the
-`deviation` lifecycle handbacks emitted through `scripts/log-handback.sh`. The
-emission path is the `TRACE_FAILURE_MODE` environment variable on
-`log-handback.sh` (shipped), following the closed-enum metadata convention:
-forwarded only when the value is in the frozen enum, omitted with a warning
-otherwise — omit, never fake. The standalone validator
-(`scripts/check-trace-consistency.sh`) reports out-of-enum values under the
-distinct rule name `failure_mode_violation` when the key is present.
+If a stored span contains an invalid mode, `scripts/check-trace-consistency.sh`
+reports `failure_mode_violation`. This differs from the writer's warning:
+the bad value is already in the trace.
 
 ## Two vocabularies: failure *modes* vs failure *classes*
 
-This page defines the eight **`failure_modes`** — deviation-level, **optional**,
-warn-and-omit semantics. The harness enforces a DIFFERENT, ten-value closed enum,
-**`failure_classes`** (`trace-schema.v1.json` `.failure_classes`: spec-violation,
-validation-bypass, missing-coverage, regression, role-boundary, knowledge-gap,
-complexity, known-flaky, polling, other), which is **required and
-reject-on-invalid at write time** on every `review_verdict` fail span and
-validated on deviations (`log-handback.sh`, #443/#318). The names nearly collide
-(`role-violation` mode vs `role-boundary` class; `missing-context` vs
-`knowledge-gap`; `weak-sensor` vs `missing-coverage`) but the sets are distinct:
-picking a mode name for `TRACE_FAILURE_CLASS` writes a rejected span. When
-recording a finding, take the class from the schema's `failure_classes`; use this
-page only for the deviation-level `TRACE_FAILURE_MODE`.
+| Field | When to use it | If the value is invalid |
+| --- | --- | --- |
+| `TRACE_FAILURE_MODE` | Optional grouping for a deviation. Choose from `failure_modes`. | The writer warns and omits the mode. |
+| `TRACE_FAILURE_CLASS` | Required for failed review verdicts and for consistency on failed or blocked conductor deviations. Choose from `failure_classes`. | The writer rejects the record. |
+
+For example, `weak-sensor` is a mode; `missing-coverage` is a class.
+Do not substitute one for the other or infer a class from a mode alone.
+For class `other`, supply `TRACE_FAILURE_CLASS_DETAIL`. Follow the
+[review handback rules](observability-and-trace-schema.md#review-handback-records)
+for findings and the [escalation rules](HARNESS.md#repeated-failure-and-bounded-research)
+for repeated deviations.
 
 ## Governance
 
-Classification and everything downstream of it is **human-gated** and
-human-governed: an agent (or a human) may *propose* a mode on a deviation span,
-but clustering failures, diagnosing causes, and deciding that the harness
-should change are review acts performed by a human under the normal
-plan → implement → review flow. Taxonomy evidence is input to judgment, never a
-trigger.
+An agent or a human may propose a mode. A human reviews the grouping,
+investigates the cause and decides whether the harness should change.
 
 ### Non-Goals
 

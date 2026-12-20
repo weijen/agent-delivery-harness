@@ -1,25 +1,25 @@
 # Observability And Trace Schema
 
+| What do you need to know? | Evidence to use |
+| --- | --- |
+| Which lifecycle steps ran? | [Validate the issue trace](#validating-a-trace) and check the [Action Log](#relationship-to-the-action-log). |
+| Which checks passed on this commit? | Use the [runner's sensor evidence](#current-operating-contract), not an agent's summary. |
+| How do I record a review? | Follow [review handback records](#review-handback-records) before approval. |
+| Which model or tool ran? | Inspect [native Copilot records](github-copilot.md#runtime-records). An absent tool span does not mean the tool never ran. |
+
 ## The Contract Is The Authority
 
-The frozen, machine-checkable trace schema v1 contract lives in
-[trace-schema.v1.json](../schemas/trace-schema.v1.json). That file is the single
-vocabulary authority: span types, required fields, the closed lifecycle-step
-enumeration, optional fields, the trace-file path contract, and the redaction
-rule are all defined there, and sensors/validators read it with `jq`. This
-page is explanatory only — it motivates the design and shows how evals consume
-the schema, but it never redefines the vocabulary. When prose and contract
-disagree, the contract wins.
+[trace-schema.v1.json](../schemas/trace-schema.v1.json) defines span types,
+required and optional fields, lifecycle steps, file locations and redaction.
+Sensors and validators read it with `jq`. If this guide and the schema
+disagree, use the schema.
 
 ## Purpose
 
-Trajectory evals, trace and Action Log evals, and cost/efficiency evals all read
-the same thing: a record of what the harness did during an issue. If every eval
-invents its own ad-hoc format, the evals cannot share tooling and the traces
-cannot be inspected with standard tools. This page explains the trace schema,
-aligned with the OpenTelemetry GenAI semantic conventions, that all of those
-evals consume; the normative definition is
-[trace-schema.v1.json](../schemas/trace-schema.v1.json).
+A trace records events for one issue. Each line describes one event
+(a span). A shared format lets maintainers compare runs and check the
+Action Log against recorded events. For cost or efficiency analysis, first
+check what the run captured. Missing usage data means unknown cost, not zero.
 
 ## Why Align With OpenTelemetry GenAI
 
@@ -75,7 +75,7 @@ Historical schema values do not authorize new writes or add completion gates.
   Agent prose is not substitute evidence.
 - Deeper Copilot analysis reads native records. Runtime tool/model spans are
   not required to prove that the kept semantic spine exists.
-- Independent review judges test quality and records attributed findings.
+- Independent review judges test quality and returns attributed findings.
   Passing repair verdicts may carry the optional `harness.carry_forward`
   assessment string: unaffected feature IDs, original reviewed SHAs and impact
   rationales, bound to the carrier's candidate SHA and repair event.
@@ -83,8 +83,9 @@ Historical schema values do not authorize new writes or add completion gates.
   passes. The approval gate requires a complete current repair event and matching
   original verdict identities; the reviewer judges shared-change impact.
   See [Scoped repair currency](../.github/instructions/harness.instructions.md#scoped-repair-currency).
-  The current lifecycle authority is [HARNESS.md](HARNESS.md), not an
-  ordered triple of historical handbacks.
+  Follow the current [workflow](HARNESS.md) and
+  [lifecycle requirements](../.github/instructions/harness.instructions.md),
+  not a sequence inferred from historical handbacks.
 
 ### Review handback records
 
@@ -97,18 +98,17 @@ because the writer stamps the invoking checkout's current HEAD. If it changed,
 obtain the relevant re-review rather than attributing an old review to new code.
 Recording a verdict does not replace independent review.
 
-The writer enforces the #318 attribution contract at
-write time (#443): a `review_verdict`/fail missing its failure class, fingerprint, or
-baseline state — or any invalid closed-enum value — is rejected with a corrective error, so
-fix the invocation and re-run. **One `review_verdict`/fail span per finding (#448)**: a
-review round with N findings records N `log-handback.sh` calls, each with its own
-fingerprint, reproduction, and proposed fix — never one span summarizing "3 critical and 4
-warning findings" under a single fingerprint. The writer rejects that aggregate shape at
-write time (same #443 posture — reword or split, then re-run); the checker's
-`aggregate_finding_span` warning only audits historical traces. The aggregate shape starves
-the repair of per-finding context and breaks per-fingerprint reject-cap accounting. Telemetry-format defects in already-written spans are the CI
-trace gate's business, never review findings and never a rewrite-your-spans repair loop. The
-Action Log in `progress.md` is rendered from spans (#332) — never hand-written.
+Record **one `review_verdict` failure per finding** (#448). If a review
+returns three required fixes, call the writer three times with the same
+review event ID and distinct finding fingerprints. This keeps each repair
+and its rejection count tied to the right defect.
+
+The writer rejects aggregate failures, invalid enum values and missing
+attribution such as class, fingerprint or baseline state (#318, #443).
+Correct the rejected invocation and retry it. Do not rewrite earlier spans
+to silence `aggregate_finding_span`: that warning concerns historical data,
+not a new product defect. The writer renders the Action Log in `progress.md`
+from the trace (#332). Never edit the log by hand.
 
 For each logical review event, the reviewer returns per-feature records with reviewed SHA,
 feature ID, outcome, single-finding summary and the following environment-field
@@ -466,16 +466,21 @@ lifecycle span still has a surviving top-level `Status:` line in `progress.md`.
 
 ## Validating A Trace
 
-`scripts/check-trace-consistency.sh` (issue #97) is the standalone, report-only
-validator for this contract. Run it locally with an issue number (it resolves
-the per-issue `trace.jsonl` in the main checkout) or an explicit file path. It
-checks every span line against [trace-schema.v1.json](../schemas/trace-schema.v1.json)
-(field presence, closed enums, and value types), checks current lifecycle
-consistency without requiring every historical enum value, audits redaction,
-and reports sanity warnings. Exit codes: `0` no violations, `1` violations
-found, `2` usage or environment error. It runs without network access and is
-wired into `review-gate.sh trace` and closeout as a warn-only check by default.
-`REQUIRE_TRACE_CONSISTENCY=1` promotes findings to a hard failure.
+From the checkout root, run `./scripts/check-trace-consistency.sh N`.
+Replace `N` with the issue number to select `trace.jsonl` in the main
+checkout, or supply a trace path instead. The check runs offline and
+reports findings without modifying the trace.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| `0` | No violations | Read warnings and skipped checks. An unfinished run cannot prove closeout. |
+| `1` | Violations found | Inspect the named span or lifecycle state against [trace-schema.v1.json](../schemas/trace-schema.v1.json). Check fields, enum values, types and redaction. |
+| `2` | Usage or environment error | Correct the input or missing prerequisite and retry. The trace has not passed. |
+
+The standalone exit status differs from gate policy. By default
+`review-gate.sh trace` and closeout warn about findings.
+`REQUIRE_TRACE_CONSISTENCY=1` makes findings blocking. Required review
+evidence remains mandatory in either mode.
 
 ## Reporting A Trace
 
