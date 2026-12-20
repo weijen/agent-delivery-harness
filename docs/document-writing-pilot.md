@@ -85,6 +85,60 @@ rounding or arithmetic (for example, Q lifecycle was reported as 70).
 | X minus W / V | +29 / +21.5 | +13.5 / +13.5 | +12.5 / +8.5 |
 | X minus U | +6 | +7 | +6 |
 
+## Reasons for each assessment
+
+Read each row with the six grades for the same folder above. These are
+paraphrases of the blind responses, including observations the judge applied
+to a whole group. Judges often gave one reason for several dimensions, not
+six independent explanations. For example, a missing prerequisite affects
+both accuracy and usefulness. Where they gave no separate reason for a
+point difference, especially for voice or visuals, none can be inferred.
+
+### README
+
+| Folder | Judge's reasons |
+| --- | --- |
+| J | Plain explanation and four reader routes; binding precedes preflight. Shell and L0 descriptions still mislead. A sketch might help but restraint is reasonable. |
+| K | Clear opening and binding step, but duplicate links and an abrupt profile transition. Same shell and L0 problems as J. |
+| L | Feature list rather than a reader decision. Missing binding makes the first check fail. Also understates shell scope and implies a separate L0 run. |
+| P | Missing binding, partial shell check and incorrect L0 description. Feature inventory gives little direction. Profile table helps; no diagram needed. |
+| Q | Task table and managed-device route put prerequisites first. Better shell and L0 wording, but still dense and unclear about which tests CI selects. |
+| R | Short opening with a next step and binding. No reader table; shell and L0 descriptions still inaccurate. |
+| U | Useful task table, account and managed setup in order, accurate L0 scope. Awkward profile introduction and repetition across sections. |
+| V | Repeated navigation, no managed-device hint. Labels a partial check as required and implies a separate L0 gate. |
+| W | No binding before preflight, inaccurate shell and L0 scope, repeated links without a task table. |
+| X | Clear purpose and action table, setup through next step in order, precise shell and L0 distinctions. Profile repetition remains; tables are the only visuals. |
+
+### Getting started
+
+| Folder | Judge's reasons |
+| --- | --- |
+| J | Goal and checklist help, but numbering diverges and title differs from metadata. Installer history buries setup, Terraform target is wrong and a decision table would help. |
+| K | Identifies source and target checkouts; prose route lacks a heading and visual choice. Same long installer detour and wrong Terraform target. |
+| L | Generic opening omits binding and a visible title. Dense installer detail, wrong Terraform destination and no quick comparison of adoption paths. |
+| P | No clear checkout transition or cloud startup flag. Terraform points to the wrong section. Installer history and layout overwhelm step 1. |
+| Q | Starting-state table, preview, managed setup, cloud flag and Terraform link improve the route. Installer detail remains and metadata may duplicate the title. |
+| R | Concise checkout directions, but wrong Terraform link, missing cloud startup flag and excessive installer detail. |
+| U | Table routes adopters, preview precedes writing and startup explains issue numbers and Azure. Installer history and dense identity prose slow progress. |
+| V | No visible heading or table, wrong Terraform destination and no early managed-device, cloud or issue-number guidance. Long installer detour. |
+| W | Clear opening, but lacks preview guidance and the same startup and managed-device cues as V. Wrong Terraform link and lengthy installer section. |
+| X | Separate upgrade reference and ordered install, ignore rule before binding, explicit tools and recovery steps. Clone path absent from table; dense binding text repeats a warning. |
+
+### Lifecycle
+
+| Folder | Judge's reasons |
+| --- | --- |
+| J | Task table includes planning. Useful but large flowcharts, dense historical detail and different shell examples make the procedure harder to scan. |
+| K | Concise route to three sections misses planning. Same busy diagram, historical material and apparent mismatch between validation examples. |
+| L | Abstract opening with no navigation. Useful diagrams but crowded main flow, long sentences and confusing validation variants. |
+| P | Accurate body and useful diagrams. General introduction gives no procedure links; issue references and repeated review guidance impede reading. |
+| Q | Working links cover planning, diagnostics, repair and CI. Dense body remains; the budget explanation reads awkwardly. |
+| R | Short navigation paragraph, but no direct route to planning or CI recovery. Little relief from the dense body. |
+| U | Situation table and diagrams help. Issue-number jargon and long sections on repair, tracking and review still impose effort. |
+| V | Concise three-link introduction offers fewer entry points. Shares U's dense reference sections. |
+| W | Calling the host repository a harness misleads adopters. No task routing; dense body despite useful diagrams. |
+| X | Situation and recovery tables, numbered repairs and diagram text alternative make action easier. Review and tracking references remain long and jargon-heavy. |
+
 ## Why the results changed
 
 - **README:** The control fixed the missing account step too. Its repeated
