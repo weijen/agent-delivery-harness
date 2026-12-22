@@ -64,7 +64,7 @@ skill_prompt() {
   # SC2016: the backticks are literal Markdown code spans in the prompt text,
   # not command substitutions — expansion is deliberately not wanted here.
   # shellcheck disable=SC2016
-  printf 'Run the `%s` audit skill over this repository. Follow its SKILL.md and the shared report conventions in `%s` (exclusions, "search broadly, judge narrowly", severity + Fix-now/Plan-first/Defer-accept grading, and the Findings-table-first report shape). This is a REPORT-ONLY audit: do not modify any file. Emit the report as Markdown to stdout.' \
+  printf 'Run the `%s` audit skill over this repository. Follow its SKILL.md and the shared report conventions in `%s` (exclusions, "search broadly, judge narrowly", severity + Fix-now/Plan-first/Defer-accept grading, the exact Markdown table header and separator, and the Findings-table-first report shape). This is a REPORT-ONLY audit: do not modify any file. Emit the report as Markdown to stdout.' \
     "${skill}" "${CONVENTIONS}"
 }
 

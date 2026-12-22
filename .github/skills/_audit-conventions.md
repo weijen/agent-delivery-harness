@@ -16,7 +16,19 @@ After classifying a finding by severity, grade its remediation priority: **Fix n
 
 ## Report Shape
 
-Use this shared report structure: lead with a Findings table for confirmed actionable findings, follow with Details for each finding, include Accepted Patterns for suspicious hits reviewed and accepted, and add an optional remediation plan only when the user asks for one or the confirmed work is broad enough to require phased tracking.
+Use this exact header and separator for the Findings table of confirmed
+actionable findings:
+
+```markdown
+| Severity | Priority | File | Finding |
+| --- | --- | --- | --- |
+```
+
+Put additional skill-specific details in the Details section, not in the table.
+Follow the table with Details for each finding, include Accepted Patterns for
+suspicious hits reviewed and accepted, and add an optional remediation plan
+only when the user asks for one or the confirmed work is broad enough to
+require phased tracking.
 
 ## Remediation Plans
 

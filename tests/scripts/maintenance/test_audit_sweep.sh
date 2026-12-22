@@ -28,6 +28,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT="${ROOT}/scripts/maintenance/audit-sweep.sh"
 PROMPT="${ROOT}/.github/prompts/audit-sweep.prompt.md"
+CONVENTIONS="${ROOT}/.github/skills/_audit-conventions.md"
 SKILLS_DIR="${ROOT}/.github/skills"
 
 fails=0
@@ -185,6 +186,18 @@ if [ -f "${PROMPT}" ]; then
 else
   fail "C: .github/prompts/audit-sweep.prompt.md not found"
 fi
+if [ -f "${CONVENTIONS}" ]; then
+  grep -Fxq '| Severity | Priority | File | Finding |' "${CONVENTIONS}" \
+    || fail "C: shared conventions do not specify the exact findings header"
+  grep -Fxq '| --- | --- | --- | --- |' "${CONVENTIONS}" \
+    || fail "C: shared conventions do not specify the exact findings separator"
+  for priority in 'Fix now' 'Plan first' 'Defer-accept'; do
+    grep -Fq "${priority}" "${CONVENTIONS}" \
+      || fail "C: shared conventions lost the ${priority} priority vocabulary"
+  done
+else
+  fail "C: .github/skills/_audit-conventions.md not found"
+fi
 
 # Canonical maintenance identities remain source-only and uniquely discovered.
 for identity in scripts/maintenance/audit-sweep.sh tests/scripts/maintenance/test_audit_sweep.sh; do
@@ -209,10 +222,12 @@ if grep -E '/(lib|helpers|fixtures)/' <<<"$discovered"; then fail "discovery inc
 # continues after a failing child and still consolidates both reports.
 mkdir -p "${TMP_DIR}/unrelated cwd"
 export AUDIT_PROBE_LOG="${TMP_DIR}/invocations"
+export AUDIT_PROMPT_LOG="${TMP_DIR}/prompts"
 cat >"${BIN}/copilot" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$PWD" >>"$AUDIT_PROBE_LOG"
+printf '%s\n' "$*" >>"$AUDIT_PROMPT_LOG"
 case "$*" in *'--deny-tool write'*) ;; *) exit 98 ;; esac
 printf '| Severity | Priority | File | Finding |\n| --- | --- | --- | --- |\n| LOW | Defer | fixture | fake report |\n'
 case "$*" in *'`find-duplicates`'*) exit 17 ;; *) exit 0 ;; esac
@@ -222,6 +237,9 @@ rc=0
   "$SCRIPT" find-duplicates security-audit) >"${TMP_DIR}/run.out" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || fail "child failure must propagate as exit 1, got ${rc}"
 [ "$(wc -l <"$AUDIT_PROBE_LOG" | tr -d ' ')" -eq 2 ] || fail "sweep did not execute both children"
+[ "$(wc -l <"$AUDIT_PROMPT_LOG" | tr -d ' ')" -eq 2 ] || fail "sweep did not send both child prompts"
+grep -Fq 'exact Markdown table header and separator' "$AUDIT_PROMPT_LOG" \
+  || fail "child prompt did not specify the exact findings table contract"
 if grep -Fxv "$ROOT" "$AUDIT_PROBE_LOG"; then fail "child cwd escaped command checkout"; fi
 index="$(find "${TMP_DIR}/audit reports" -name index.md -print)"
 [ -f "$index" ] || fail "failed child prevented consolidation"
