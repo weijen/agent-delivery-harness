@@ -616,6 +616,10 @@ cat > "$STATE_FILTER" <<'JQ'
              end)
         ) catch null
       end;
+  # One ::failattr value: tabs and line breaks would shift or truncate the
+  # tab-separated record and drop the fields that identify a review round.
+  def record_field:
+    (. // "") | tostring | gsub("[\t\r\n]"; " ") | if . == "" then "__EMPTY__" else . end;
   ("2026-07-21T00:31:35Z" | fromdateiso8601) as $pr324_merge_epoch
 # <<< issue-330: legacy-fail-span era boundary
 # >>> issue-448: one-span-per-finding era boundary — the rule's introduction
@@ -739,17 +743,17 @@ cat > "$STATE_FILTER" <<'JQ'
          and ($span["harness.lifecycle_step"] == "review_verdict")
          and ($span["harness.outcome"] == "fail")
       then
-        (($span["harness.feature_id"] // "") | if . == "" then "__EMPTY__" else . end) as $fid
-        | (($span["harness.failure_class"] // "") | if . == "" then "__EMPTY__" else . end) as $fc
-        | (($span["harness.failure_class_detail"] // "") | if . == "" then "__EMPTY__" else . end) as $fcd
-        | (($span["harness.finding_fingerprint"] // "") | if . == "" then "__EMPTY__" else . end) as $fp
-        | (($span["harness.finding_baseline_state"] // "") | if . == "" then "__EMPTY__" else . end) as $bs
-        | (($span["harness.actionable"] // "") | if . == "" then "__EMPTY__" else . end) as $act
-        | (($span["harness.finding_reproduction"] // "") | if . == "" then "__EMPTY__" else . end) as $repro
-        | (($span["harness.finding_proposed_fix"] // "") | if . == "" then "__EMPTY__" else . end) as $fix
-        | (($span["harness.reviewed_sha"] // "") | if . == "" then "__EMPTY__" else . end) as $reviewed_sha
-        | (($span["harness.repeat_of"] // "") | if . == "" then "__EMPTY__" else . end) as $repeat_of
-        | (($span["harness.review_event_id"] // "") | if . == "" then "__EMPTY__" else . end) as $event_id
+        ($span["harness.feature_id"] | record_field) as $fid
+        | ($span["harness.failure_class"] | record_field) as $fc
+        | ($span["harness.failure_class_detail"] | record_field) as $fcd
+        | ($span["harness.finding_fingerprint"] | record_field) as $fp
+        | ($span["harness.finding_baseline_state"] | record_field) as $bs
+        | ($span["harness.actionable"] | record_field) as $act
+        | ($span["harness.finding_reproduction"] | record_field) as $repro
+        | ($span["harness.finding_proposed_fix"] | record_field) as $fix
+        | ($span["harness.reviewed_sha"] | record_field) as $reviewed_sha
+        | ($span["harness.repeat_of"] | record_field) as $repeat_of
+        | ($span["harness.review_event_id"] | record_field | if test("[^ ]") then . else "__EMPTY__" end) as $event_id
         # Provably legacy (issue #330): the span's OWN mandatory timestamp
         # parses AND is strictly before the PR #324 merge instant. Any
         # unparseable/absent timestamp or a timestamp at/after the boundary

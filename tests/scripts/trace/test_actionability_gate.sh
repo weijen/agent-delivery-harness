@@ -189,6 +189,38 @@ for fid in same spread reused chain no-sha; do
   assert_has "review_reject_cap_exceeded ${fid}"
 done
 
+# Tabs and line breaks in finding text must not hide the SHA or event ID that
+# tell rounds apart. A blank event ID is an absent one.
+multiline() {
+  jq -c '. + {
+    "harness.finding_reproduction": "run the sensor\n\tobserve\r\nfailure",
+    "harness.finding_proposed_fix": "edit\tthe parser\nrerun"
+  }'
+}
+prepare_case multiline-text
+{
+  for n in 1 2 3; do
+    verdict "$n" ml-same fail "$(reviewed_fail_extra "ml-same-$n" sha-a | in_event "round-$n" | multiline)"
+  done
+  for n in 4 5 6 7 8; do
+    verdict "$n" ml-spread fail "$(reviewed_fail_extra "ml-spread-$n" "sha-$n" | in_event "round-$n" | multiline)"
+  done
+  for n in 9 10 11; do
+    verdict "$n" ml-no-event fail "$(reviewed_fail_extra "ml-no-event-$n" sha-a | multiline)"
+  done
+  for n in 12 13 14; do
+    verdict "$n" blank-event fail "$(reviewed_fail_extra "blank-event-$n" sha-a | in_event ' ')"
+  done
+  for n in 15 16 17; do
+    verdict "$n" ml-one-round fail "$(reviewed_fail_extra "ml-one-round-$n" sha-a | in_event round-1 | multiline)"
+  done
+} > "$TRACE"
+run_checker
+for fid in ml-same ml-spread ml-no-event blank-event; do
+  assert_has "review_reject_cap_exceeded ${fid}"
+done
+assert_lacks 'review_reject_cap_exceeded ml-one-round'
+
 # Explicit repeat_of chains identify one unrepaired defect across new SHAs.
 prepare_case explicit-repeat
 {
