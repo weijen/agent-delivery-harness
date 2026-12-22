@@ -198,7 +198,16 @@ diagnostics_excerpt() { # <sensor> <sanitized-log>
 run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   local scope="$1" label="$2"; shift 2
   local failed=0 ran=0 summary t log start elapsed status
-  local -a pipeline_status
+  local name
+  local -a pipeline_status clean_env=()
+  # Lifecycle inputs belong to the caller's command, never to a sensor. The
+  # runner keeps them because TRACE_ISSUE decides where evidence is recorded.
+  while IFS= read -r name; do
+    case "$name" in
+      TRACE_*|RELEASE_*|REQUIRE_*|ARM_*|REVIEW_GATE_*|SKIP_*|POST_PR_*|CREATE_PR_*|ABANDONED|FORCE|DELETE_BRANCH)
+        clean_env+=(-u "$name") ;;
+    esac
+  done < <(compgen -e)
   diagnostics_init "$scope" "$label"
   for t in "$@"; do
     budget_phase "$t"
@@ -206,7 +215,7 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
     log=""
     [ -z "$DIAGNOSTICS_DIR" ] || log="${DIAGNOSTICS_DIR}/${ran}.log"
     start="$(diagnostics_now_ms)"
-    if bash "${REPO_ROOT}/${t}" 2>&1 | diagnostics_capture "$log"; then
+    if env ${clean_env[@]+"${clean_env[@]}"} bash "${REPO_ROOT}/${t}" 2>&1 | diagnostics_capture "$log"; then
       pipeline_status=("${PIPESTATUS[@]}")
     else
       pipeline_status=("${PIPESTATUS[@]}")

@@ -516,6 +516,10 @@ with their corresponding sensors in `tests/scripts/validation/`. For example,
 use `./scripts/validation/review-gate.sh approve` for review approval.
 The public `./scripts/run-sensors.sh` entrypoint forwards to the categorized
 implementation and preserves its arguments and exit status.
+It starts each sensor without the caller's lifecycle inputs: variables that begin
+with `TRACE_`, `RELEASE_`, `REQUIRE_`, `ARM_`, `REVIEW_GATE_`, `SKIP_`, `POST_PR_`
+or `CREATE_PR_`, and `ABANDONED`, `FORCE` and `DELETE_BRANCH`. A sensor that needs
+one of them must set it itself.
 
 Preflight, issue startup, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
 under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,

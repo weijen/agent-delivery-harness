@@ -118,4 +118,33 @@ grep -q 'TIMEOUT.*phase=tests/scripts/test_timeout.sh' <<<"$out" || fail "timeou
 [ ! -f "$FIX/later-started" ] || fail "timeout started remaining sensor"
 [ "$(wc -l <"$EVIDENCE")" = "$rows" ] || fail "timeout appended successful gate evidence"
 
+# Lifecycle inputs exported by the caller reach the runner, never a sensor.
+rm -f "$FIX/tests/scripts/test_timeout.sh" "$FIX/tests/scripts/test_z_later.sh"
+cat > "${FIX}/tests/scripts/test_clean_env.sh" <<'SH'
+#!/usr/bin/env bash
+leaked="$(compgen -e | grep -E '^((TRACE|RELEASE|REQUIRE|ARM|REVIEW_GATE|SKIP|POST_PR|CREATE_PR)_|(ABANDONED|FORCE|DELETE_BRANCH)$)' || true)"
+[ -z "$leaked" ] || { printf 'leaked: %s\n' $leaked; exit 1; }
+[ -n "${HARNESS_TEST_SESSION:-}" ] || { printf 'shared budget lost\n'; exit 1; }
+[ "${FORCE_COLOR:-}" = 0 ] || { printf 'unrelated variable lost\n'; exit 1; }
+SH
+git -C "$FIX" add -A; git -C "$FIX" commit -q -m clean-env
+problems=""
+for mode in green pre-pr; do
+  if [ "$mode" = green ]; then
+    args=(green --declared tests/scripts/test_clean_env.sh --diff HEAD)
+  else
+    args=(--gate pre-pr)
+  fi
+  out="$(export TRACE_ISSUE=88 TRACE_REPAIR_SCOPE=R1 RELEASE_REJECT_CAP=1 REQUIRE_AZ=1 \
+    ARM_TENANT_ID=fixture REVIEW_GATE_APPROVE_PHASE=1 SKIP_CI_GATE=1 POST_PR_ROUND_CAP=9 \
+    CREATE_PR_NO_REWRITE=1 ABANDONED=1 FORCE=1 DELETE_BRANCH=1 FORCE_COLOR=0
+    run "${args[@]}")" || true
+  grep -q '^PASS tests/scripts/test_clean_env.sh$' <<<"$out" \
+    || problems+="${mode}: ${out}"$'\n'
+  [ "$(jq -r --arg mode "$mode" 'select(.mode == $mode) | .failed' \
+    "${FIX}/.copilot-tracking/issues/issue-88/sensor-evidence.jsonl" 2>/dev/null)" = 0 ] \
+    || problems+="${mode}: no evidence recorded under the caller's TRACE_ISSUE"$'\n'
+done
+[ -z "$problems" ] || fail "sensor environment is not isolated: ${problems}"
+
 printf 'PASS: run-sensors.sh records script-written green evidence rows\n'
