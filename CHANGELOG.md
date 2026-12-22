@@ -2,6 +2,78 @@
 
 <!-- version list -->
 
+## v0.53.1 (2026-12-22)
+
+### Bug Fixes
+
+- **#623**: Align audit prompts with sweep reports
+  ([#628](https://github.com/weijen/agent-delivery-harness/pull/628),
+  [`37135df`](https://github.com/weijen/agent-delivery-harness/commit/37135df53ba0697bff7b015a2b1028f804d0fb93))
+
+- **#623**: Deduplicate sweep findings
+  ([#628](https://github.com/weijen/agent-delivery-harness/pull/628),
+  [`37135df`](https://github.com/weijen/agent-delivery-harness/commit/37135df53ba0697bff7b015a2b1028f804d0fb93))
+
+- **#623**: Exclude partial findings
+  ([#628](https://github.com/weijen/agent-delivery-harness/pull/628),
+  [`37135df`](https://github.com/weijen/agent-delivery-harness/commit/37135df53ba0697bff7b015a2b1028f804d0fb93))
+
+- **#623**: Separate discovery and child failures
+  ([#628](https://github.com/weijen/agent-delivery-harness/pull/628),
+  [`37135df`](https://github.com/weijen/agent-delivery-harness/commit/37135df53ba0697bff7b015a2b1028f804d0fb93))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.53.0
+  ([`7fe3740`](https://github.com/weijen/agent-delivery-harness/commit/7fe3740c58b5fae4f8987f771b5d92e7880eac5d))
+
+### Documentation
+
+- **#617**: Explain individual blind grades
+  ([#618](https://github.com/weijen/agent-delivery-harness/pull/618),
+  [`924d685`](https://github.com/weijen/agent-delivery-harness/commit/924d6851c8c6d3ba83475cddf64759b311435648))
+
+- **#617**: Improve writing guidance through blind evaluation
+  ([#618](https://github.com/weijen/agent-delivery-harness/pull/618),
+  [`924d685`](https://github.com/weijen/agent-delivery-harness/commit/924d6851c8c6d3ba83475cddf64759b311435648))
+
+- **#617**: Publish verified reader paths
+  ([#618](https://github.com/weijen/agent-delivery-harness/pull/618),
+  [`924d685`](https://github.com/weijen/agent-delivery-harness/commit/924d6851c8c6d3ba83475cddf64759b311435648))
+
+- **#617**: Separate replay data from live links
+  ([#618](https://github.com/weijen/agent-delivery-harness/pull/618),
+  [`924d685`](https://github.com/weijen/agent-delivery-harness/commit/924d6851c8c6d3ba83475cddf64759b311435648))
+
+- **#617**: Test and refine writing guidance
+  ([#618](https://github.com/weijen/agent-delivery-harness/pull/618),
+  [`924d685`](https://github.com/weijen/agent-delivery-harness/commit/924d6851c8c6d3ba83475cddf64759b311435648))
+
+- **#619**: Clarify maintainer decisions
+  ([#620](https://github.com/weijen/agent-delivery-harness/pull/620),
+  [`25f7715`](https://github.com/weijen/agent-delivery-harness/commit/25f7715bde19c3d1ae0e8183d4594e4de6a87189))
+
+- **#619**: Clarify review and trace recovery
+  ([#620](https://github.com/weijen/agent-delivery-harness/pull/620),
+  [`25f7715`](https://github.com/weijen/agent-delivery-harness/commit/25f7715bde19c3d1ae0e8183d4594e4de6a87189))
+
+- **#619**: Guide adopters to their first issue
+  ([#620](https://github.com/weijen/agent-delivery-harness/pull/620),
+  [`25f7715`](https://github.com/weijen/agent-delivery-harness/commit/25f7715bde19c3d1ae0e8183d4594e4de6a87189))
+
+- **#619**: Locate active trace records
+  ([#620](https://github.com/weijen/agent-delivery-harness/pull/620),
+  [`25f7715`](https://github.com/weijen/agent-delivery-harness/commit/25f7715bde19c3d1ae0e8183d4594e4de6a87189))
+
+- **#619**: Rewrite all 14 live reader guides
+  ([#620](https://github.com/weijen/agent-delivery-harness/pull/620),
+  [`25f7715`](https://github.com/weijen/agent-delivery-harness/commit/25f7715bde19c3d1ae0e8183d4594e4de6a87189))
+
+- **#623**: Specify findings table contract
+  ([#628](https://github.com/weijen/agent-delivery-harness/pull/628),
+  [`37135df`](https://github.com/weijen/agent-delivery-harness/commit/37135df53ba0697bff7b015a2b1028f804d0fb93))
+
+
 ## v0.53.0 (2026-12-20)
 
 ### Chores
