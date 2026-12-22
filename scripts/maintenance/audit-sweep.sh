@@ -64,7 +64,7 @@ skill_prompt() {
   # SC2016: the backticks are literal Markdown code spans in the prompt text,
   # not command substitutions — expansion is deliberately not wanted here.
   # shellcheck disable=SC2016
-  printf 'Run the `%s` audit skill over this repository. Follow its SKILL.md and the shared report conventions in `%s` (exclusions, "search broadly, judge narrowly", severity + Fix-now/Plan-first/Defer-accept grading, and the Findings-table-first report shape). This is a REPORT-ONLY audit: do not modify any file. Emit the report as Markdown to stdout.' \
+  printf 'Run the `%s` audit skill over this repository. Follow its SKILL.md and the shared report conventions in `%s` (exclusions, "search broadly, judge narrowly", severity + Fix-now/Plan-first/Defer-accept grading, the exact Markdown table header and separator, and the Findings-table-first report shape). This is a REPORT-ONLY audit: do not modify any file. Emit the report as Markdown to stdout.' \
     "${skill}" "${CONVENTIONS}"
 }
 
@@ -73,6 +73,28 @@ skill_command() {
   local skill="$1" outfile="$2"
   printf "copilot -p %q --allow-tool 'read' --allow-tool 'shell(git:*)' --deny-tool write --no-ask-user -s > %q" \
     "$(skill_prompt "${skill}")" "${outfile}"
+}
+
+report_has_findings_table() {
+  awk '
+    $0 == "| Severity | Priority | File | Finding |" {
+      if (getline next_line > 0 && next_line == "| --- | --- | --- | --- |") found=1
+    }
+    END { exit !found }
+  ' "$1"
+}
+
+report_incomplete_reason() {
+  local report="$1" skill="$2" reason="" marker
+  printf -v marker "> audit-sweep: \`%s\` FAILED to complete." "${skill}"
+  if grep -Fq "${marker}" "${report}"; then
+    reason="child audit failed"
+  fi
+  if ! report_has_findings_table "${report}"; then
+    [ -z "${reason}" ] || reason="${reason}; "
+    reason="${reason}missing exact Findings table header or separator"
+  fi
+  printf '%s' "${reason}"
 }
 
 run_skill() {
@@ -98,33 +120,54 @@ consolidate() {
   local index="${dir}/index.md"
   local ts
   ts="$(basename "${dir}")"
+  local f skill reason incomplete_count=0
+  local -a reports=()
+  for f in "${dir}"/*.md; do
+    [ -e "$f" ] || continue
+    skill="$(basename "${f}" .md)"
+    [ "${skill}" = "index" ] && continue
+    reports+=("$f")
+  done
 
   {
     printf '# Audit Sweep — %s\n\n' "${ts}"
+    if [ "${#reports[@]}" -eq 0 ]; then
+      printf '## Incomplete Reports\n\nNo per-skill reports found.\n\n'
+    else
+      for f in "${reports[@]}"; do
+        skill="$(basename "${f}" .md)"
+        reason="$(report_incomplete_reason "${f}" "${skill}")"
+        [ -n "${reason}" ] || continue
+        if [ "${incomplete_count}" -eq 0 ]; then
+          printf '## Incomplete Reports\n\n'
+        fi
+        printf -- "- \`%s.md\`: %s\n" "${skill}" "${reason}"
+        incomplete_count=$((incomplete_count + 1))
+      done
+      [ "${incomplete_count}" -eq 0 ] || printf '\n'
+    fi
     printf '## Findings\n\n'
     printf '| Skill | Severity | Priority | File | Finding |\n'
     printf '| --- | --- | --- | --- | --- |\n'
-    local f skill
-    for f in "${dir}"/*.md; do
-      [ -e "$f" ] || continue
+    for f in "${reports[@]}"; do
       skill="$(basename "${f}" .md)"
-      [ "${skill}" = "index" ] && continue
+      reason="$(report_incomplete_reason "${f}" "${skill}")"
+      [ -z "${reason}" ] || continue
+      report_has_findings_table "${f}" || continue
       # Extract Findings-table data rows: enter on the `| Severity …` header,
-      # skip the separator, prefix each data row with the skill, leave on the
-      # first non-`|` line.
+      # skip the separator, prefix each unique data row with the skill, and
+      # leave on the first non-table line.
       awk -v skill="${skill}" '
-        /^\|[[:space:]]*[Ss]everity/ { inf = 1; next }
-        inf && /^\|[[:space:]]*-/     { next }
-        inf && /^\|/                  { print "| " skill " " $0; next }
-        inf                            { inf = 0 }
+        /^\| Severity \| Priority \| File \| Finding \|$/ { inf = 1; next }
+        inf && /^\| --- \| --- \| --- \| --- \|$/ { next }
+        inf && /^\|/ { if (!seen[$0]++) print "| " skill " " $0; next }
+        inf { inf = 0 }
       ' "${f}"
     done
     printf '\n'
     # Per-skill sections, verbatim.
-    for f in "${dir}"/*.md; do
-      [ -e "$f" ] || continue
+    for f in "${reports[@]}"; do
       skill="$(basename "${f}" .md)"
-      [ "${skill}" = "index" ] && continue
       printf -- '---\n\n## %s\n\n' "${skill}"
       cat "${f}"
       printf '\n'
@@ -156,7 +199,7 @@ main() {
   done
 
   mapfile -t ALL < <(discover_audit_skills)
-  [ "${#ALL[@]}" -gt 0 ] || die "no audit skills discovered under ${SKILLS_DIR}" 1
+  [ "${#ALL[@]}" -gt 0 ] || die "no audit skills discovered under ${SKILLS_DIR}"
 
   # Resolve the selection: no args = all; else validate each requested skill.
   local -a selected=()
