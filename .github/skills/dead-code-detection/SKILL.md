@@ -1,6 +1,6 @@
 ---
 name: dead-code-detection
-description: 'Detect dead code, unreachable code, unused symbols, semantically unreachable branches, referenced-but-never-called code, zombie paths, stale feature flags, oxbow code, obsolete routes/commands/config, cleanup candidates, and removal safety.'
+description: 'Identify unused code and configuration, trace semantic reachability, and assess whether removal is safe.'
 argument-hint: 'scope, language, suspected files, entrypoints, runtime commands, optional risk tolerance'
 ---
 
