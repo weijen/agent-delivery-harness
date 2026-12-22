@@ -151,6 +151,8 @@ consolidate() {
     printf '| --- | --- | --- | --- | --- |\n'
     for f in "${reports[@]}"; do
       skill="$(basename "${f}" .md)"
+      reason="$(report_incomplete_reason "${f}" "${skill}")"
+      [ -z "${reason}" ] || continue
       report_has_findings_table "${f}" || continue
       # Extract Findings-table data rows: enter on the `| Severity …` header,
       # skip the separator, prefix each unique data row with the skill, and

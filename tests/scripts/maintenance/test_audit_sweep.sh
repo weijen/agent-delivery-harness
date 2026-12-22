@@ -160,6 +160,16 @@ MD
 | --- | --- | --- |
 | MINOR | scripts/c.sh | malformed report table |
 MD
+  cat > "${RUN_DIR}/dead-code-detection.md" <<'MD'
+# dead-code-detection
+
+## Findings
+| Severity | Priority | File | Finding |
+| --- | --- | --- | --- |
+| MINOR | Defer-accept | scripts/d.sh | incomplete child finding |
+
+> audit-sweep: `dead-code-detection` FAILED to complete.
+MD
   cat > "${RUN_DIR}/sync-docs.md" <<'MD'
 # sync-docs
 
@@ -189,8 +199,12 @@ MD
       incomplete="$(awk '/^## Findings$/ { exit } { print }' "${idx}")"
       grep -Fq 'find-over-design' <<<"${incomplete}" \
         || fail "B: malformed findings table was not identified as incomplete"
+      grep -Fq 'dead-code-detection' <<<"${incomplete}" \
+        || fail "B: failed child report was not identified as incomplete"
       grep -Fq 'sync-docs' <<<"${incomplete}" \
         && fail "B: valid empty findings table was incorrectly marked incomplete"
+      grep -Fq '| dead-code-detection | MINOR | Defer-accept | scripts/d.sh | incomplete child finding |' <<<"${rollup}" \
+        && fail "B: incomplete child finding was included in the confirmed roll-up"
       # Per-skill sections present below the roll-up.
       grep -q 'find-duplicates' "${idx}" || fail "B: index.md missing find-duplicates section"
       grep -q 'security-audit' "${idx}" || fail "B: index.md missing security-audit section"
@@ -282,9 +296,14 @@ if grep -Fxv "$ROOT" "$AUDIT_PROBE_LOG"; then fail "child cwd escaped command ch
 index="$(find "${TMP_DIR}/audit reports" -name index.md -print)"
 [ -f "$index" ] || fail "failed child prevented consolidation"
 if [ -f "$index" ]; then
-  grep -Fq 'find-duplicates | LOW' "$index" || fail "failed child report lost"
   grep -Fq 'security-audit | LOW' "$index" || fail "later child report lost"
   grep -Fq 'FAILED to complete' "$index" || fail "failure marker lost"
+  rollup="$(awk '/^---$/ { exit } { print }' "$index")"
+  grep -Fq 'find-duplicates | LOW' <<<"${rollup}" \
+    && fail "B: failed child finding appeared in the confirmed roll-up"
+  grep -Fq '## find-duplicates' "$index" || fail "failed child details were removed"
+  grep -Fq '| LOW | Defer | fixture | fake report |' "$index" \
+    || fail "failed child details were not preserved"
   incomplete="$(awk '/^## Findings$/ { exit } { print }' "$index")"
   grep -Fq 'find-duplicates' <<<"${incomplete}" \
     || fail "child failure was not identified in the incomplete-reports summary"
