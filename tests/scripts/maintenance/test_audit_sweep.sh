@@ -73,12 +73,12 @@ if [ -f "${SCRIPT}" ]; then
   dry_out="$(cd "${ROOT}" && PATH="${RUN_PATH}" bash "${SCRIPT}" --dry-run 2>&1)" || {
     fail "A1: --dry-run exited non-zero"; dry_out=""
   }
-  printf '%s\n' "${dry_out}" | grep -q 'FAKE copilot invoked' \
+  grep -q 'FAKE copilot invoked' <<<"${dry_out}" \
     && fail "A1: --dry-run launched the copilot CLI (must stay offline)"
 
   mapfile -t GOT < <(
     for s in "${EXPECTED[@]}"; do
-      printf '%s\n' "${dry_out}" | grep -q -- "$s" && printf '%s\n' "$s"
+      grep -q -- "$s" <<<"${dry_out}" && printf '%s\n' "$s"
     done | sort
   )
   if [ "${#GOT[@]}" -ne "${#EXPECTED[@]}" ]; then
@@ -86,7 +86,7 @@ if [ -f "${SCRIPT}" ]; then
   fi
   # No non-audit skill should appear as a swept skill.
   for bad in code-review create-pr public-exposure-audit; do
-    printf '%s\n' "${dry_out}" | grep -qw -- "$bad" \
+    grep -qw -- "$bad" <<<"${dry_out}" \
       && fail "A1: --dry-run swept a non-audit skill: ${bad}"
   done
 
@@ -97,7 +97,7 @@ if [ -f "${SCRIPT}" ]; then
   # A stricter check: any line naming a skill command must include --deny-tool write.
   while IFS= read -r line; do
     case "$line" in
-      *copilot*) printf '%s' "$line" | grep -q -- '--deny-tool write' \
+      *copilot*) grep -q -- '--deny-tool write' <<<"$line" \
         || fail "A2: a copilot command line omits --deny-tool write: ${line}" ;;
     esac
   done <<< "${dry_out}"
@@ -105,11 +105,11 @@ if [ -f "${SCRIPT}" ]; then
   # A3: subset selection filters correctly.
   sub_out="$(cd "${ROOT}" && PATH="${RUN_PATH}" bash "${SCRIPT}" --dry-run find-duplicates security-audit 2>&1)" \
     || fail "A3: subset --dry-run exited non-zero"
-  printf '%s\n' "${sub_out}" | grep -q -- 'find-duplicates' \
+  grep -q -- 'find-duplicates' <<<"${sub_out}" \
     || fail "A3: subset missing find-duplicates"
-  printf '%s\n' "${sub_out}" | grep -q -- 'security-audit' \
+  grep -q -- 'security-audit' <<<"${sub_out}" \
     || fail "A3: subset missing security-audit"
-  printf '%s\n' "${sub_out}" | grep -qw -- 'find-over-design' \
+  grep -qw -- 'find-over-design' <<<"${sub_out}" \
     && fail "A3: subset leaked a non-selected skill (find-over-design)"
 
   # A4: unknown skill name fails loudly (non-zero + message).
@@ -142,6 +142,7 @@ if [ -f "${SCRIPT}" ]; then
 | Severity | Priority | File | Finding |
 | --- | --- | --- | --- |
 | MAJOR | Fix now | scripts/a.sh | duplicated block |
+| MAJOR | Fix now | scripts/a.sh | duplicated block |
 MD
   cat > "${RUN_DIR}/security-audit.md" <<'MD'
 # security-audit
@@ -150,6 +151,21 @@ MD
 | Severity | Priority | File | Finding |
 | --- | --- | --- | --- |
 | CRITICAL | Fix now | scripts/b.sh | hardcoded token |
+MD
+  cat > "${RUN_DIR}/find-over-design.md" <<'MD'
+# find-over-design
+
+## Findings
+| Severity | File | Finding |
+| --- | --- | --- |
+| MINOR | scripts/c.sh | malformed report table |
+MD
+  cat > "${RUN_DIR}/sync-docs.md" <<'MD'
+# sync-docs
+
+## Findings
+| Severity | Priority | File | Finding |
+| --- | --- | --- | --- |
 MD
 
   if cd "${ROOT}" && PATH="${RUN_PATH}" bash "${SCRIPT}" --consolidate "${RUN_DIR}" >"${TMP_DIR}/cons.out" 2>&1; then
@@ -164,6 +180,17 @@ MD
         || fail "B: roll-up missing the find-duplicates MAJOR row"
       grep -qE 'security-audit.*CRITICAL|CRITICAL.*security-audit' "${idx}" \
         || fail "B: roll-up missing the security-audit CRITICAL row"
+      rollup="$(awk '/^---$/ { exit } { print }' "${idx}")"
+      duplicate_count="$(printf '%s\n' "${rollup}" | grep -Fxc '| find-duplicates | MAJOR | Fix now | scripts/a.sh | duplicated block |' || true)"
+      [ "${duplicate_count}" -eq 1 ] \
+        || fail "B: duplicate finding must appear exactly once in the roll-up (got ${duplicate_count})"
+      grep -Fxc '| security-audit | CRITICAL | Fix now | scripts/b.sh | hardcoded token |' <<<"${rollup}" \
+        >/dev/null || fail "B: roll-up fields do not match the security-audit finding"
+      incomplete="$(awk '/^## Findings$/ { exit } { print }' "${idx}")"
+      grep -Fq 'find-over-design' <<<"${incomplete}" \
+        || fail "B: malformed findings table was not identified as incomplete"
+      grep -Fq 'sync-docs' <<<"${incomplete}" \
+        && fail "B: valid empty findings table was incorrectly marked incomplete"
       # Per-skill sections present below the roll-up.
       grep -q 'find-duplicates' "${idx}" || fail "B: index.md missing find-duplicates section"
       grep -q 'security-audit' "${idx}" || fail "B: index.md missing security-audit section"
@@ -172,13 +199,24 @@ MD
     fail "B: --consolidate <dir> exited non-zero"
     cat "${TMP_DIR}/cons.out" >&2
   fi
+
+  EMPTY_DIR="${TMP_DIR}/empty-reports"
+  mkdir -p "${EMPTY_DIR}"
+  if cd "${ROOT}" && PATH="${RUN_PATH}" bash "${SCRIPT}" --consolidate "${EMPTY_DIR}" >"${TMP_DIR}/empty.out" 2>&1; then
+    grep -Fq 'No per-skill reports found.' "${EMPTY_DIR}/index.md" \
+      || fail "B: empty consolidation was not identified as incomplete"
+  else
+    fail "B: --consolidate rejected an empty report directory"
+    cat "${TMP_DIR}/empty.out" >&2
+  fi
 fi
 
 # ============================================================================
 # Leg C — one-shot prompt references the script + index.md
 # ============================================================================
 if [ -f "${PROMPT}" ]; then
-  head -1 "${PROMPT}" | grep -q -- '---' || fail "C: prompt missing YAML frontmatter"
+  first_line="$(sed -n '1p' "${PROMPT}")"
+  [ "${first_line}" = '---' ] || fail "C: prompt missing YAML frontmatter"
   grep -q '^agent: *agent$' "${PROMPT}" || fail "C: prompt does not select agent: agent"
   grep -q 'scripts/maintenance/audit-sweep.sh' "${PROMPT}" \
     || fail "C: prompt does not reference ./scripts/maintenance/audit-sweep.sh"
@@ -247,6 +285,9 @@ if [ -f "$index" ]; then
   grep -Fq 'find-duplicates | LOW' "$index" || fail "failed child report lost"
   grep -Fq 'security-audit | LOW' "$index" || fail "later child report lost"
   grep -Fq 'FAILED to complete' "$index" || fail "failure marker lost"
+  incomplete="$(awk '/^## Findings$/ { exit } { print }' "$index")"
+  grep -Fq 'find-duplicates' <<<"${incomplete}" \
+    || fail "child failure was not identified in the incomplete-reports summary"
   grep -Fq "find-duplicates (see ${index%/index.md}/find-duplicates.md)" "${TMP_DIR}/run.out" \
     || fail "failed child and its report were not identified in driver output"
 fi

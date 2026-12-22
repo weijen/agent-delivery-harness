@@ -16,8 +16,8 @@ After classifying a finding by severity, grade its remediation priority: **Fix n
 
 ## Report Shape
 
-Use this exact header and separator for the Findings table of confirmed
-actionable findings:
+Always include the Findings table, even when there are no confirmed actionable
+findings. Use this exact header and separator:
 
 ```markdown
 | Severity | Priority | File | Finding |
