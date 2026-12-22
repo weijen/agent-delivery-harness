@@ -7,8 +7,8 @@ project, not the harness.
 
 ## Post-compaction re-anchor
 
-After any context compaction, re-read this block before continuing.
-- Emit `deviation` when it happens and `review_verdict` at review handback.
+After any context compaction, re-read this block before any other action.
+- Emit `deviation` when you act before this re-read or miss a lifecycle step, not for compaction alone; emit `review_verdict` at review handback. Routine recovery notes, approvals and progress go in `progress.md`.
 - For failed verdicts, use `TRACE_FAILURE_CLASS`, `TRACE_FINDING_FINGERPRINT` and the other required fields in [Agent-span conventions](.github/instructions/harness.instructions.md#agent-span-conventions); omit unknown optional fields.
 - Before authenticated GitHub operations, call `harness_identity_activate`; never run `gh auth switch`.
 - Recover the authorized issue objective and next step after compaction;

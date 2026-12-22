@@ -45,11 +45,13 @@ authority or waive security, privacy, publication or merge controls.
 
 ## 2. Start-of-session ritual (always)
 
-After any context compaction, re-read this section before continuing the ritual.
+After any context compaction, re-read this section before any other action.
 Preserve the authorized delivery objective and any explicit narrower endpoint
 across compaction or resumption; neither is a new authorization boundary.
-Use the upstream [Post-compaction re-anchor](https://github.com/weijen/agent-delivery-harness/blob/main/AGENTS.md#post-compaction-re-anchor):
-emit a `deviation` and recover the actual candidate, evidence and next step.
+Use the upstream [Post-compaction re-anchor](https://github.com/weijen/agent-delivery-harness/blob/main/AGENTS.md#post-compaction-re-anchor)
+and recover the actual candidate, evidence and next step. Compaction alone is not a
+`deviation`: record one only when you acted before this re-read or missed a lifecycle
+step. Put routine recovery notes, approvals and progress in `progress.md`.
 Use [Agent-span conventions](#agent-span-conventions) for verdict fields and
 [Same-Class Escalation](#same-class-escalation) for failed/blocked deviations.
 Before authenticated GitHub operations call `harness_identity_activate`;
