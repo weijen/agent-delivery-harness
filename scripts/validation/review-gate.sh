@@ -362,8 +362,8 @@ log_completeness_gate() {
 # check-trace-consistency.sh for the current issue and fails ONLY when the
 # detection half reports:
 #   VIOLATION consistency: review_reject_cap_exceeded <fid>
-# i.e. a single feature accumulated three or more review_verdict/fail agent
-# spans. When that fires, the whole issue must STOP and hand back to the
+# i.e. a single feature was rejected in too many review rounds (the counting
+# rules live in check-trace-consistency.sh). When that fires, the whole issue must STOP and hand back to the
 # human — no further repair attempts on that feature.
 #
 # RELEASE_REJECT_CAP=1 is the human-release half of the stop rule (issue #383):
