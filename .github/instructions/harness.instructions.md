@@ -204,9 +204,12 @@ decisions, not a routine approval. No additional tier file or gate engine.
 **Review profile at issue completion.** At issue completion (all features `passes:true`), the single end-of-issue review
 runs under [Review acceptance policy](#review-acceptance-policy), returning the
 four per-feature verdicts defined by the fresh-context reviewer.
-Three countable verdicts for the same unrepaired defect (same reviewed SHA or an explicit
+Three failed review rounds for the same unrepaired defect (same reviewed SHA or an explicit
 `repeat_of` chain) trip `review_reject_cap_exceeded`; three distinct repaired findings warn, while
-five total countable failures remain the hard moving-goalposts backstop. A cap asks the human for
+five total countable failures from at least two rounds remain the hard moving-goalposts backstop.
+A round is one `TRACE_REVIEW_EVENT_ID` at one reviewed SHA, so one review never trips the cap however
+many findings it has. A failure without an event ID is its own round; if any failure lacks a reviewed
+SHA, three failures trip it. A cap asks the human for
 a **design ruling**, not a fourth point repair; `review-gate.sh` remains its deterministic enforcer.
 
 For multiple required findings, follow [review and recovery](../../docs/HARNESS.md#review-and-recovery): one repair item per finding, scoped green per item, one batch-end repair review. Optional observations are not required repairs.

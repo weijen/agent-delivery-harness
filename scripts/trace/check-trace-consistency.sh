@@ -45,17 +45,20 @@
 #                         VIOLATION consistency: review_verdict_missing <feature_id>
 #   review_reject_cap_exceeded
 #                     the detection half of the issue #300 stop rule, refined
-#                     by issue #388: flag three countable failures only when
-#                     they show one unrepaired defect (same reviewed SHA or an
-#                     explicit repeat_of chain). Five total countable failures
-#                     remain a hard moving-goalposts backstop. Traces missing
-#                     reviewed_sha retain the historical raw three-failure
-#                     behavior. Report-only here — review-gate enforcement is
+#                     by issues #388 and #625: flag three failed review rounds
+#                     only when they show one unrepaired defect (same reviewed
+#                     SHA or an explicit repeat_of chain). A round is one
+#                     harness.review_event_id at one reviewed SHA; a failure
+#                     without an event ID is its own round. Five total
+#                     countable failures from at least two rounds remain a hard
+#                     moving-goalposts backstop. Traces missing reviewed_sha
+#                     retain the historical raw three-failure behavior.
+#                     Report-only here — review-gate enforcement is
 #                     unchanged.
 #                         VIOLATION consistency: review_reject_cap_exceeded <feature_id>
 #   review_reject_count_warning
-#                     three or four countable failures at distinct reviewed
-#                     SHAs without an explicit repeat chain are warn-only.
+#                     three or more countable failures that do not meet the
+#                     cap are warn-only.
 #                         WARNING consistency: review_reject_count_warning <feature_id> <count>
 #   duplicate_full_review
 #                     a WARNING (issue #299): when two OR MORE agent spans with
@@ -746,6 +749,7 @@ cat > "$STATE_FILTER" <<'JQ'
         | (($span["harness.finding_proposed_fix"] // "") | if . == "" then "__EMPTY__" else . end) as $fix
         | (($span["harness.reviewed_sha"] // "") | if . == "" then "__EMPTY__" else . end) as $reviewed_sha
         | (($span["harness.repeat_of"] // "") | if . == "" then "__EMPTY__" else . end) as $repeat_of
+        | (($span["harness.review_event_id"] // "") | if . == "" then "__EMPTY__" else . end) as $event_id
         # Provably legacy (issue #330): the span's OWN mandatory timestamp
         # parses AND is strictly before the PR #324 merge instant. Any
         # unparseable/absent timestamp or a timestamp at/after the boundary
@@ -755,7 +759,7 @@ cat > "$STATE_FILTER" <<'JQ'
            else null
            end) as $fa_ts_secs
         | (if $fa_ts_secs != null and $fa_ts_secs < $pr324_merge_epoch then "1" else "0" end) as $fa_legacy
-        | "::failattr \($n)\t\($fid)\t\($fc)\t\($fcd)\t\($fp)\t\($bs)\t\($act)\t\($repro)\t\($fix)\t\($reviewed_sha)\t\($repeat_of)\t\($fa_legacy)"
+        | "::failattr \($n)\t\($fid)\t\($fc)\t\($fcd)\t\($fp)\t\($bs)\t\($act)\t\($repro)\t\($fix)\t\($reviewed_sha)\t\($repeat_of)\t\($event_id)\t\($fa_legacy)"
       else empty
       end ),
     # --- Repair-verdict scope signals (issue #318, feature repair-verdict-scope) ---
@@ -1002,7 +1006,7 @@ fi
 # Process ::failattr signals:
 # <line_num>\t<fid>\t<failure_class>\t<detail>\t<fingerprint>\t<baseline_state>
 # \t<actionable>\t<reproduction>\t<proposed_fix>\t<reviewed_sha>\t<repeat_of>
-# \t<legacy>
+# \t<review_event_id>\t<legacy>
 # <legacy> ("1"|"0", issue #330): "1" only when the span's own mandatory
 # timestamp parsed AND is strictly before the PR #324 merge instant
 # (2026-07-21T00:31:35Z) — see the STATE_FILTER era-boundary comment above.
@@ -1013,7 +1017,7 @@ if [ "$failattr_lines" != $'\n' ]; then
   while IFS= read -r fa_line; do
     [ -n "$fa_line" ] || continue
     IFS=$'\t' read -r fa_n fa_fid fa_fc fa_fcd fa_fp fa_bs fa_act fa_repro fa_fix \
-      fa_reviewed_sha fa_repeat_of fa_legacy <<< "$fa_line"
+      fa_reviewed_sha fa_repeat_of fa_event_id fa_legacy <<< "$fa_line"
     # review_fail_unattributed: fail verdict must carry non-empty feature_id
     # (excluding "-" placeholder) or the literal "unmapped"
     if [ "$fa_fid" = "__EMPTY__" ] || [ "$fa_fid" = "-" ]; then
@@ -1121,11 +1125,11 @@ if [ "$failattr_lines" != $'\n' ]; then
         violations=$((violations + 1))
       else
         # Actionable with evidence: eligible for reject-cap analysis.
-        countable_reject_records="${countable_reject_records}${fa_fid}"$'\t'"${fa_reviewed_sha}"$'\t'"${fa_fp}"$'\t'"${fa_repeat_of}"$'\n'
+        countable_reject_records="${countable_reject_records}${fa_fid}"$'\t'"${fa_reviewed_sha}"$'\t'"${fa_fp}"$'\t'"${fa_repeat_of}"$'\t'"${fa_event_id}"$'\n'
       fi
     elif [ "$fa_act_val" = "__EMPTY__" ]; then
       # Historical: no actionable field — backward-compatible, countable.
-      countable_reject_records="${countable_reject_records}${fa_fid}"$'\t'"${fa_reviewed_sha}"$'\t'"${fa_fp}"$'\t'"${fa_repeat_of}"$'\n'
+      countable_reject_records="${countable_reject_records}${fa_fid}"$'\t'"${fa_reviewed_sha}"$'\t'"${fa_fp}"$'\t'"${fa_repeat_of}"$'\t'"${fa_event_id}"$'\n'
     else
       # actionable_invalid: value is not in the closed enum {true, false}
       # and is not absent (legacy). The emitter prevents new invalid values;
@@ -1291,29 +1295,38 @@ if [ -n "$repair_candidates" ] && [ -f "$FEATURE_LIST_FILE" ]; then
 fi
 
 # --- State: review rejection convergence (issues #300, #318, #388) -----------
-# Three failures hard-stop only when evidence identifies one unrepaired defect:
-# the same reviewed SHA was resubmitted three times, or repeat_of links three
-# findings into one chain. Three or four distinct repaired findings warn. Five
-# total countable failures hard-stop as the moving-goalposts backstop. If any
-# countable record for a feature lacks reviewed_sha, preserve the historical
-# raw three-failure cap because older traces cannot prove repairs occurred.
+# A round is one review_event_id at one reviewed SHA; a failure without an event
+# ID is its own round (issue #625). Three rounds hard-stop only when evidence
+# identifies one unrepaired defect: they failed at the same reviewed SHA, or
+# repeat_of links them into one chain. Five total countable failures from at
+# least two rounds hard-stop as the moving-goalposts backstop. Three or more
+# failures that do not hard-stop warn. If any countable record for a feature
+# lacks reviewed_sha, preserve the historical raw three-failure cap, even within
+# one event, because such traces cannot prove repairs occurred.
 if [ "$countable_reject_records" != $'\n' ]; then
   reject_findings="$(
     printf '%s' "$countable_reject_records" \
       | awk -F '\t' '
-          NF >= 4 {
+          function new_round(scope) {
+            if ((scope SUBSEP round) in seen_round) return 0
+            seen_round[scope SUBSEP round] = 1
+            return 1
+          }
+          NF >= 5 {
             fid = $1
             sha = $2
             fingerprint = $3
             repeat_of = $4
+            round = ($5 == "__EMPTY__" ? "line" SUBSEP NR : "event" SUBSEP $5 SUBSEP sha)
             total[fid]++
+            rounds[fid] += new_round("feature" SUBSEP fid)
             features[fid] = 1
 
             if (sha == "__EMPTY__") {
               legacy[fid] = 1
             } else {
               sha_key = fid SUBSEP sha
-              sha_count[sha_key]++
+              sha_count[sha_key] += new_round("sha" SUBSEP sha_key)
               sha_owner[sha_key] = fid
             }
 
@@ -1322,13 +1335,13 @@ if [ "$countable_reject_records" != $'\n' ]; then
             if (repeat_of != "__EMPTY__" && (parent_key in latest_root)) {
               root = latest_root[parent_key]
             }
-            chain_count[root]++
+            chain_count[root] += new_round("chain" SUBSEP root)
             chain_owner[root] = fid
             latest_root[fid SUBSEP fingerprint] = root
           }
           END {
             for (fid in features) {
-              cap = (total[fid] >= 5 || (legacy[fid] && total[fid] >= 3))
+              cap = ((total[fid] >= 5 && rounds[fid] >= 2) || (legacy[fid] && total[fid] >= 3))
               for (key in sha_count) {
                 if (sha_owner[key] == fid && sha_count[key] >= 3) {
                   cap = 1

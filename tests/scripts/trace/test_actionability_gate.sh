@@ -141,6 +141,54 @@ prepare_case same-sha-repeat
 run_checker
 assert_has 'review_reject_cap_exceeded same-sha'
 
+# A round is one review event at one reviewed SHA: however many findings one
+# round reports, neither the same-SHA rule, the repeat_of chain rule nor the
+# five-failure backstop may trip.
+in_event() { jq -c --arg event "$1" '. + {"harness.review_event_id": $event}'; }
+prepare_case one-round
+{
+  for n in 1 2 3; do
+    verdict "$n" three fail "$(reviewed_fail_extra "three-$n" sha-a | in_event round-1)"
+  done
+  for n in 4 5 6 7 8; do
+    verdict "$n" five fail "$(reviewed_fail_extra "five-$n" sha-a | in_event round-1)"
+  done
+  verdict 9 linked fail "$(reviewed_fail_extra linked-1 sha-a | in_event round-1)"
+  verdict 10 linked fail "$(reviewed_fail_extra linked-2 sha-a sha256:linked-1 | in_event round-1)"
+  verdict 11 linked fail "$(reviewed_fail_extra linked-3 sha-a sha256:linked-2 | in_event round-1)"
+} > "$TRACE"
+run_checker
+assert_lacks 'review_reject_cap_exceeded three'
+assert_lacks 'review_reject_cap_exceeded five'
+assert_lacks 'review_reject_cap_exceeded linked'
+
+# Separate rounds still trip each rule. An event ID reused at another SHA is
+# another round, and a missing SHA keeps the raw three-failure cap.
+prepare_case separate-rounds
+{
+  for n in 1 2 3; do
+    verdict "$n" same fail "$(reviewed_fail_extra "same-$n" sha-a | in_event "round-$n")"
+  done
+  for n in 4 5 6 7; do
+    verdict "$n" spread fail "$(reviewed_fail_extra "spread-$n" sha-a | in_event round-1)"
+  done
+  verdict 8 spread fail "$(reviewed_fail_extra spread-8 sha-a | in_event round-2)"
+  for n in 9 10 11 12; do
+    verdict "$n" reused fail "$(reviewed_fail_extra "reused-$n" sha-a | in_event round-1)"
+  done
+  verdict 13 reused fail "$(reviewed_fail_extra reused-13 sha-b | in_event round-1)"
+  verdict 14 chain fail "$(reviewed_fail_extra chain-1 sha-a | in_event round-1)"
+  verdict 15 chain fail "$(reviewed_fail_extra chain-2 sha-b sha256:chain-1 | in_event round-2)"
+  verdict 16 chain fail "$(reviewed_fail_extra chain-3 sha-c sha256:chain-2 | in_event round-3)"
+  for n in 17 18 19; do
+    verdict "$n" no-sha fail "$(valid_fail_extra "no-sha-$n" | in_event round-1)"
+  done
+} > "$TRACE"
+run_checker
+for fid in same spread reused chain no-sha; do
+  assert_has "review_reject_cap_exceeded ${fid}"
+done
+
 # Explicit repeat_of chains identify one unrepaired defect across new SHAs.
 prepare_case explicit-repeat
 {
