@@ -31,6 +31,9 @@
 #                         exists, runs WITHOUT crashing on the orphaned call, and
 #                         its category totals sum to the same well-formed 30s
 #                         (the orphan is skipped from the roll-up too).
+#   D (time accounting)   Synthetic overlap and gap transcripts prove that
+#                         per-call/category totals are cumulative tool time,
+#                         separate from the inventory recipe's elapsed span.
 #
 # Exit: 0 all legs pass · 1 any obligation missing.
 
@@ -162,6 +165,65 @@ else
     fi
   fi
 fi
+
+# --- Leg D: cumulative tool time vs elapsed span -----------------------------
+check_time_case() {
+  local label="$1" fixture="$2" expected_durations="$3" expected_elapsed="$4"
+  local expected_tool_seconds="$5"
+  local duration_json inventory_json category_json duration_values tool_seconds
+  local elapsed_seconds category_names category_seconds
+
+  if ! duration_json="$(jq -s -f "${dur_recipe}" "${fixture}" 2>"${TMP_DIR}/${label}-dur.err")"; then
+    fail "D: ${label} duration recipe failed: $(cat "${TMP_DIR}/${label}-dur.err")"
+    return
+  fi
+  if ! inventory_json="$(jq -s -f "${inv_recipe}" "${fixture}" 2>"${TMP_DIR}/${label}-inv.err")"; then
+    fail "D: ${label} inventory recipe failed: $(cat "${TMP_DIR}/${label}-inv.err")"
+    return
+  fi
+  if ! category_json="$(jq -s -f "${wf_recipe}" "${fixture}" 2>"${TMP_DIR}/${label}-category.err")"; then
+    fail "D: ${label} decomposition recipe failed: $(cat "${TMP_DIR}/${label}-category.err")"
+    return
+  fi
+
+  duration_values="$(printf '%s' "${duration_json}" | jq -r '[.[].duration_s | tostring] | sort | join(",")')"
+  tool_seconds="$(printf '%s' "${duration_json}" | jq '[.[].duration_s] | add')"
+  elapsed_seconds="$(printf '%s' "${inventory_json}" | jq -r '.span_s')"
+  category_names="$(printf '%s' "${category_json}" | jq -r '[.[].category] | join(",")')"
+  category_seconds="$(printf '%s' "${category_json}" | jq '[.[].total_s] | add')"
+
+  if [ "${duration_values}" != "${expected_durations}" ]; then
+    fail "D: ${label} expected call durations ${expected_durations}s, got ${duration_values}s"
+  fi
+  if [ "${tool_seconds}" != "${expected_tool_seconds}" ]; then
+    fail "D: ${label} expected ${expected_tool_seconds} cumulative tool-seconds, got ${tool_seconds}"
+  fi
+  if [ "${elapsed_seconds}" != "${expected_elapsed}" ]; then
+    fail "D: ${label} expected ${expected_elapsed} elapsed seconds, got ${elapsed_seconds}"
+  fi
+  if [ "${category_names}" != "terminal" ] || [ "${category_seconds}" != "${expected_tool_seconds}" ]; then
+    fail "D: ${label} expected only terminal tool time (${expected_tool_seconds}s), got ${category_names}:${category_seconds}"
+  fi
+}
+
+overlap_fixture="${TMP_DIR}/overlap.jsonl"
+cat >"${overlap_fixture}" <<'JSONL'
+{"type":"session.start","timestamp":"2026-01-01T00:00:00Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:00Z","toolCallId":"overlap_a","name":"run_in_terminal"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:05Z","toolCallId":"overlap_b","name":"run_in_terminal"}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:10Z","toolCallId":"overlap_a","name":"run_in_terminal"}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:15Z","toolCallId":"overlap_b","name":"run_in_terminal"}
+JSONL
+check_time_case overlap "${overlap_fixture}" "10,10" 15 20
+
+gap_fixture="${TMP_DIR}/outside-call-gap.jsonl"
+cat >"${gap_fixture}" <<'JSONL'
+{"type":"session.start","timestamp":"2026-01-01T00:00:00Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:05Z","toolCallId":"gap_call","name":"run_in_terminal"}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:15Z","toolCallId":"gap_call","name":"run_in_terminal"}
+{"type":"assistant.message","timestamp":"2026-01-01T00:00:20Z"}
+JSONL
+check_time_case outside-call-gap "${gap_fixture}" "10" 20 10
 
 if [ "${fails}" -ne 0 ]; then
   printf '\n%d copilot-log-review Quantify recipe obligation(s) failed.\n' "${fails}" >&2
