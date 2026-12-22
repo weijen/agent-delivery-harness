@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.53.2 (2026-12-22)
+
+### Bug Fixes
+
+- **#625**: Count review rounds in the rejection cap
+  ([#629](https://github.com/weijen/agent-delivery-harness/pull/629),
+  [`97261a4`](https://github.com/weijen/agent-delivery-harness/commit/97261a424f6cf6f758986459dbdfeaa728f4cfa3))
+
+- **#625**: Keep review rounds apart in multi-line text
+  ([#629](https://github.com/weijen/agent-delivery-harness/pull/629),
+  [`97261a4`](https://github.com/weijen/agent-delivery-harness/commit/97261a424f6cf6f758986459dbdfeaa728f4cfa3))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.53.1
+  ([`fb8baa0`](https://github.com/weijen/agent-delivery-harness/commit/fb8baa08b61109683ea0b2eb3bfef0f2fcce0425))
+
+
 ## v0.53.1 (2026-12-22)
 
 ### Bug Fixes
