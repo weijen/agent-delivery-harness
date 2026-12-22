@@ -61,11 +61,22 @@ harness contract and the AGENTS.md conventions.
 ## Harness script tests (`tests/scripts/test_*.sh`)
 
 - Tests are standalone `set -euo pipefail` scripts with `fail()`/`note()` helpers.
-  `scripts/validation/affected-sensors.sh --list` discovers `test_*.sh` recursively below
-  `tests/scripts/` and `tests/meta/`, excluding `lib/`, `helpers/` and `fixtures/`.
-  The local `run-sensors.sh` runner and both CI profiles use this same set.
+- `scripts/validation/affected-sensors.sh --list` reports the canonical inventory of
+  `test_*.sh` files below `tests/scripts/` and `tests/meta/`, excluding `lib/`,
+  `helpers/` and `fixtures/`. It does not apply a diff or run sensors.
+- A feature green runs declared sensors plus sensors affected since its fixed
+  feature-base commit: `scripts/run-sensors.sh green --diff <fixed-feature-base>`.
+  Capture that base before the first edit and keep it fixed across the feature.
+- The local final gate, `scripts/run-sensors.sh --gate pre-pr`, selects applicable
+  sensors from `git merge-base origin/main HEAD`. Harness Smoke CI runs
+  `scripts/run-sensors.sh --gate ci --diff <pull-request-base>`, using the base SHA
+  from the pull-request event. These are applicable execution sets, not the full
+  inventory; the local and CI gates use their own diff bases.
+- `python-ci.yml` checks dependency-lock integrity only with `uv lock --check`.
+  Harness Smoke owns applicable Python profile gates: it detects Python product
+  code, syncs dependencies, and runs the static and test gates.
 - Whole-suite wrappers put `# harness-sensor-stage: boundary` in the leading
-  comment header. Canonical full discovery retains them; feature selection
+  comment header. Full inventory discovery retains them; feature selection
   defers them and rejects explicit boundary-only declarations. Keep targeted
   runtime e2e and miniature hermetic runner fixtures available at feature time.
 - Build a throwaway repo per test with `mktemp -d` + `git init`; never touch the

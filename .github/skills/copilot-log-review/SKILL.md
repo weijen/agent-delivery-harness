@@ -103,9 +103,12 @@ call never aborts the whole recipe:
 
 ### Workflow-time decomposition
 
-Roll the per-call durations up into where the session spent its wall-clock time — delegated
-subagent work (`runSubagent`), terminal work (`run_in_terminal`), human-wait
-(`vscode_askQuestions`), and everything else as residual:
+This roll-up sums completed tool-call durations by category. Each `total_s` is cumulative tool
+time, not an allocation of elapsed session time. The `span_s` value in Session inventory is the
+elapsed time from the first to the last transcript event. Concurrent calls can overlap: two
+10-second calls that overlap by 5 seconds yield 20 tool-seconds within a 15-second span. Only
+completed calls are included. Gaps and other time outside those calls are not assigned to a tool
+category; `other` means a completed call with an unlisted tool name, not residual elapsed time:
 
 ```jq
 def category(n):
