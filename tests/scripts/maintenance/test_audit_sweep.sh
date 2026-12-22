@@ -229,12 +229,31 @@ if [ -f "$index" ]; then
   grep -Fq 'find-duplicates | LOW' "$index" || fail "failed child report lost"
   grep -Fq 'security-audit | LOW' "$index" || fail "later child report lost"
   grep -Fq 'FAILED to complete' "$index" || fail "failure marker lost"
+  grep -Fq "find-duplicates (see ${index%/index.md}/find-duplicates.md)" "${TMP_DIR}/run.out" \
+    || fail "failed child and its report were not identified in driver output"
 fi
+grep -Fq 'all 2 skill(s) completed' "${TMP_DIR}/run.out" \
+  && fail "partial sweep was reported as fully completed"
 mkdir -p "${TMP_DIR}/unrelated cwd/relative reports"
 printf '# A report\n' >"${TMP_DIR}/unrelated cwd/relative reports/probe.md"
 (cd "${TMP_DIR}/unrelated cwd" && "$SCRIPT" --consolidate 'relative reports') >/dev/null \
   || fail "relative consolidation failed"
 [ -f "${TMP_DIR}/unrelated cwd/relative reports/index.md" ] || fail "consolidation changed caller-relative argument"
+
+# Empty discovery is a setup failure, not the exit status used for failed children.
+NO_SKILLS_ROOT="${TMP_DIR}/no skills"
+mkdir -p "${NO_SKILLS_ROOT}/scripts/maintenance" "${NO_SKILLS_ROOT}/.github/skills"
+cp "${SCRIPT}" "${NO_SKILLS_ROOT}/scripts/maintenance/audit-sweep.sh"
+no_skills_rc=0
+(cd "${NO_SKILLS_ROOT}" && PATH="${RUN_PATH}" AUDIT_LOG_ROOT="${NO_SKILLS_ROOT}/reports" \
+  bash "${NO_SKILLS_ROOT}/scripts/maintenance/audit-sweep.sh") \
+  >"${TMP_DIR}/no-skills.out" 2>&1 || no_skills_rc=$?
+[ "${no_skills_rc}" -eq 2 ] \
+  || fail "empty discovery must return setup exit 2, got ${no_skills_rc}"
+grep -q 'no audit skills discovered' "${TMP_DIR}/no-skills.out" \
+  || fail "empty discovery did not explain the setup failure"
+[ ! -e "${NO_SKILLS_ROOT}/reports" ] \
+  || fail "empty discovery created a report directory without running children"
 
 if [ "${fails}" -ne 0 ]; then
   printf '\n%d audit-sweep obligation(s) failed.\n' "${fails}" >&2

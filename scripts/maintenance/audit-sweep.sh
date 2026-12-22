@@ -156,7 +156,7 @@ main() {
   done
 
   mapfile -t ALL < <(discover_audit_skills)
-  [ "${#ALL[@]}" -gt 0 ] || die "no audit skills discovered under ${SKILLS_DIR}" 1
+  [ "${#ALL[@]}" -gt 0 ] || die "no audit skills discovered under ${SKILLS_DIR}"
 
   # Resolve the selection: no args = all; else validate each requested skill.
   local -a selected=()
