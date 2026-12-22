@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.53.3 (2026-12-22)
+
+### Bug Fixes
+
+- **#626**: Isolate sensors from lifecycle variables
+  ([#630](https://github.com/weijen/agent-delivery-harness/pull/630),
+  [`c8fc3af`](https://github.com/weijen/agent-delivery-harness/commit/c8fc3af299bf3832dd0b10b4b27eec947a4166b8))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.53.2
+  ([`59add9d`](https://github.com/weijen/agent-delivery-harness/commit/59add9db7d4c16b2ddbb2bac524d30fe6ff9df93))
+
+
 ## v0.53.2 (2026-12-22)
 
 ### Bug Fixes
