@@ -72,6 +72,9 @@ harness contract and the AGENTS.md conventions.
   `scripts/run-sensors.sh --gate ci --diff <pull-request-base>`, using the base SHA
   from the pull-request event. These are applicable execution sets, not the full
   inventory; the local and CI gates use their own diff bases.
+- `python-ci.yml` checks dependency-lock integrity only with `uv lock --check`.
+  Harness Smoke owns applicable Python profile gates: it detects Python product
+  code, syncs dependencies, and runs the static and test gates.
 - Whole-suite wrappers put `# harness-sensor-stage: boundary` in the leading
   comment header. Full inventory discovery retains them; feature selection
   defers them and rejects explicit boundary-only declarations. Keep targeted
