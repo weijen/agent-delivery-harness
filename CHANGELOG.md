@@ -2,6 +2,72 @@
 
 <!-- version list -->
 
+## v0.54.0 (2026-12-23)
+
+### Bug Fixes
+
+- **#634**: Cover every guide section a harness audit needs
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+- **#634**: Include the guide's evidence rules
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+- **#634**: Keep audit reports out of Git
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.53.3
+  ([`2549d9e`](https://github.com/weijen/agent-delivery-harness/commit/2549d9e4369ffc9af7c1f60a4412da1966be2d81))
+
+### Documentation
+
+- **#622**: Clarify Copilot timing metrics
+  ([#631](https://github.com/weijen/agent-delivery-harness/pull/631),
+  [`ae03bb7`](https://github.com/weijen/agent-delivery-harness/commit/ae03bb73b2b0ba8f832079713cc8afbd1e0740f2))
+
+- **#622**: Clarify Python CI ownership
+  ([#631](https://github.com/weijen/agent-delivery-harness/pull/631),
+  [`ae03bb7`](https://github.com/weijen/agent-delivery-harness/commit/ae03bb73b2b0ba8f832079713cc8afbd1e0740f2))
+
+- **#622**: Clarify sensor and timing guidance
+  ([#631](https://github.com/weijen/agent-delivery-harness/pull/631),
+  [`ae03bb7`](https://github.com/weijen/agent-delivery-harness/commit/ae03bb73b2b0ba8f832079713cc8afbd1e0740f2))
+
+- **#622**: Clarify sensor selection bases
+  ([#631](https://github.com/weijen/agent-delivery-harness/pull/631),
+  [`ae03bb7`](https://github.com/weijen/agent-delivery-harness/commit/ae03bb73b2b0ba8f832079713cc8afbd1e0740f2))
+
+- **#624**: Shorten dead-code skill trigger
+  ([#633](https://github.com/weijen/agent-delivery-harness/pull/633),
+  [`c951285`](https://github.com/weijen/agent-delivery-harness/commit/c9512853cbf58da23c5c658a6e59ec469263dd26))
+
+- **#627**: Log deviations only when a step is missed
+  ([#632](https://github.com/weijen/agent-delivery-harness/pull/632),
+  [`e0c7b44`](https://github.com/weijen/agent-delivery-harness/commit/e0c7b4457f9b83ded19be95edbff723e3dbc06e3))
+
+### Features
+
+- **#634**: Add an owner-requested harness-doctor audit skill
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+- **#634**: Add the owner-requested harness-doctor skill
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+- **#634**: Make harness-doctor check every claim
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+- **#634**: Vendor Anthropic's two audit guides
+  ([#635](https://github.com/weijen/agent-delivery-harness/pull/635),
+  [`854487a`](https://github.com/weijen/agent-delivery-harness/commit/854487a262c17bc04c2024aa37a9bb1a8f600258))
+
+
 ## v0.53.3 (2026-12-22)
 
 ### Bug Fixes
