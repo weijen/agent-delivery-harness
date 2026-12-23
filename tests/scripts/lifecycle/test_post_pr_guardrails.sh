@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test_post_pr_guardrails.sh — regression sensor for issue #450: the post-PR
-# loop is budgeted, never open-ended. Real-run evidence: Unilever issue-20
-# went red→green→red across 4 rounds (~30 min each); issue-21 burned 11 PR
+# loop is budgeted, never open-ended. Real-run evidence: one adopter run
+# went red→green→red across 4 rounds (~30 min each); another burned 11 PR
 # rounds over ~8 unsupervised hours.
 #
 # One fixture repo, scenario-controlled fake gh (GH_MODE):

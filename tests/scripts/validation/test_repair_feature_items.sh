@@ -2,8 +2,8 @@
 # harness-sensor-depends: docs/HARNESS.md
 # test_repair_feature_items.sh — regression sensor for issue #449: review
 # findings route through the feature list as type:repair items with the same
-# one-at-a-time discipline features get. Evidence base: Unilever issue-9's
-# 7-finding batch repair introduced 4 new defects; issue-16's repair carried
+# one-at-a-time discipline features get. Evidence base: one adopter run's
+# 7-finding batch repair introduced 4 new defects; another run's repair carried
 # failure_class regression.
 #
 # check-feature-list.sh legs (fixture list files):

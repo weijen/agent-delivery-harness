@@ -527,7 +527,7 @@ _contribution_id() {
 # --- Verdict currency (issue #447) -------------------------------------------
 # review_verdict_gate (above) proves a verdict EXISTS for every completed
 # feature; it never proved the verdict covers the code being approved. Real-run
-# evidence (Unilever issue-21, 2026-08-07): 14 review_gate_approve spans rode
+# evidence (an adopter run, 2026-08-07): 14 review_gate_approve spans rode
 # on 3 verdicts stamped hours earlier — 11 PRs of new code approved on stale
 # verdicts. These helpers restore the code-identity half of the review
 # invariant: the NEWEST verdict per passing feature must cover HEAD's PRODUCT
