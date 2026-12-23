@@ -99,5 +99,6 @@ data/raw-video/
 Thumbs.db
 
 logs/.copilot-test-tmp/
+logs/audit/
 .copilot-test-tmp/
 .github/harness-identity.env

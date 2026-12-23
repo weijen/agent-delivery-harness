@@ -121,6 +121,10 @@ if [ -f "${SCRIPT}" ]; then
   fi
 fi
 
+# Reports can quote private findings, so the default report folder must stay ignored.
+git -C "${ROOT}" check-ignore -q logs/audit/run/report.md \
+  || fail "A6: logs/audit/ reports are not ignored by Git"
+
 # A5: shellcheck-clean (skip if shellcheck absent).
 if command -v shellcheck >/dev/null 2>&1 && [ -f "${SCRIPT}" ]; then
   shellcheck "${SCRIPT}" >"${TMP_DIR}/sc.out" 2>&1 \
