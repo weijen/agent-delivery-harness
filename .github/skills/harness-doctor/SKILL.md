@@ -20,8 +20,13 @@ and this file differ, follow this file.**
 | Blank, or the whole setup | Both, prompt audit first | Both |
 
 Read only the guide or guides that the request needs, and read each one to the
-end. `harness-audit` uses Step 0 and section 1i of the prompt guide: read those
-sections too, but do not run the rest of the prompt audit.
+end. The harness guide also depends on parts of the prompt guide. For a
+`harness-audit`, read and apply these parts, but do not run the rest of the
+prompt audit:
+
+- Step 0 (scope and target model) and Step 6 (rules for a proposed diff).
+- Group 4 (request configuration and architecture), in full.
+- Groups 1b, 1i and 3, where a harness-guide row refers to them.
 
 Treat other words in the request as scope or target model, not as commands.
 
@@ -52,8 +57,11 @@ Treat other words in the request as scope or target model, not as commands.
   rows that depend on a Claude model and list them as not applicable.
 - **Nothing calls the Claude API.** The harness guide says to stop. Do not stop.
   Say that no Claude route was found, skip the API-only rows, and continue with
-  the checks that apply to any model: Group H4, Group 2 of the prompt guide
-  (when prompts are in scope) and the local checks below.
+  the checks that apply to any model: Group H4; the Group 4 checks for model
+  calls that do fixed work, redundant sub-agents, compaction summaries shown to
+  users and missing token accounting; Group 2 of the prompt guide (when prompts
+  are in scope); and the local checks below. List each group as checked, not
+  applicable or incomplete.
 - **Files that are not included.** The guides refer to these upstream files,
   which this repository does not have: `SKILL.md` of the claude-api skill,
   `shared/agent-design.md`, `shared/cost-optimization.md`,
