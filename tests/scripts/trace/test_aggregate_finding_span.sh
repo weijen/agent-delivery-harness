@@ -2,7 +2,7 @@
 # harness-sensor-depends: docs/observability-and-trace-schema.md
 # test_aggregate_finding_span.sh — regression sensor for issue #448: one
 # review_verdict/fail span carries ONE finding. The canonical aggregate shape
-# is the Unilever issue-9 round-1 span — one fingerprint, summary "3 critical
+# is an adopter run's round-1 span — one fingerprint, summary "3 critical
 # and 4 warning findings: …" — whose batch repair then surfaced 4 NEW findings.
 #
 # Architecture under test (#443 posture): the HARD stop is log-handback.sh's

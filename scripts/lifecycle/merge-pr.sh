@@ -160,7 +160,7 @@ if [ "$checks_rc" -ne 0 ]; then
   # different code states failing the same check means the defect is likely
   # NOT in this branch (base-branch workflow, environment, or a
   # pull_request_target-style self-test blind spot; the #298 class-closure
-  # principle applied to CI). Unilever issue-20/21 burned hours repairing
+  # principle applied to CI). Two adopter runs burned hours repairing
   # exactly this shape. Pending-only refusals record nothing.
   guardrail_dir="$(guardrail_state_dir 2>/dev/null || true)"
   if [ -n "$guardrail_dir" ]; then
@@ -292,7 +292,7 @@ green "✓ CI checks are green for PR #${pr_number} at ${head_sha}"
 # _green_freeze <reason> — G3 (issue #450): CI is verified green at this
 # point, so ANY merge failure here is non-CI by construction (branch
 # protection, required approval the agent cannot supply, a conflict). Every
-# commit after green has only downside (Unilever issue-20 went green at
+# commit after green has only downside (one adopter run went green at
 # 16:33, kept committing, and was red again by 17:02) — freeze further
 # create-pr rounds until a human acts.
 _green_freeze() {

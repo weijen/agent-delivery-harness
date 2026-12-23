@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test_verdict_currency_gate.sh — regression sensor for issue #447: approve
 # must refuse when the newest per-feature review verdict does not cover HEAD's
-# product content (the Unilever issue-21 sequence: 14 approvals rode on 3
+# product content (seen in an adopter run: 14 approvals rode on 3
 # verdicts stamped hours earlier — 11 PRs of unreviewed code).
 #
 # One long, sequentially-mutated fixture repo (test_review_gate.sh pattern):
@@ -331,7 +331,7 @@ carry_refuses "changed F2 content must not carry on a stale assessment"
 emit "unreviewed shared and feature changes invalidate candidate-bound carry"
 
 # --- S12 linked-worktree layout: feature_list in the worktree, trace at the ---
-# main root (the live-run layout that produced Unilever issue-21). A gate that
+# main root (the live-run layout that produced the adopter failure). A gate that
 # resolves both from the main root skips silently here — the F1 regression.
 fixture_repo --worktree 1 --with-scripts validation/review-gate.sh
 WT="$FIXTURE_WORKTREE"

@@ -1231,7 +1231,7 @@ fi
 # multiple findings — a count >= 2 immediately before "critical"/"warning"/
 # "finding" — is the aggregate shape that starves the implementer of
 # per-finding reproduction/fix context and breaks per-fingerprint reject-cap
-# accounting (Unilever issue-9 round 1: "3 critical and 4 warning findings:
+# accounting (an adopter run, round 1: "3 critical and 4 warning findings:
 # ..." under one fingerprint; round 3 then surfaced 4 NEW findings).
 # Era carve-out (#330 pattern): spans provably before the #448 introduction
 # instant downgrade to a WARNING; unparseable timestamps stay enforced.
@@ -1269,7 +1269,7 @@ fi
 # a post-hoc block on already-written state is unclearable. Each qualifying
 # fingerprint with no matching repair item warns; authoring the items clears
 # it. Pre-#448-era spans are silent (historical multi-round traces, e.g.
-# Unilever issue-9's two rounds at one sha, predate the doctrine).
+# an adopter run's two rounds at one sha, predate the doctrine).
 if [ -n "$repair_candidates" ] && [ ! -f "$FEATURE_LIST_FILE" ]; then
   printf 'NOTE: repair_items_missing check skipped (no feature_list.json)\n'
 fi

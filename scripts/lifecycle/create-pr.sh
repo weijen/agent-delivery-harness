@@ -146,8 +146,8 @@ fi
 # protection, required approval, conflict). Every commit after green has only
 # downside — refuse further rounds until a human acts.
 # G1 round budget: post-PR progress cannot be proven (CI is non-monotonic —
-# Unilever issue-20 went red→green→red), so rounds are BUDGETED. Unilever
-# issue-21 burned 11 PR rounds over ~8 unsupervised hours; the cap converts
+# one adopter run went red→green→red), so rounds are BUDGETED. Another
+# adopter run burned 11 PR rounds over ~8 unsupervised hours; the cap converts
 # that into one 30-second human direction check. A release is a human DESIGN
 # RULING (#416 pattern), never a fourth automated repair.
 TRACE_STAGE="round_budget"
