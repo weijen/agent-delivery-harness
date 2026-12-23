@@ -24,7 +24,8 @@ end. The harness guide also depends on parts of the prompt guide. For a
 `harness-audit`, read and apply these parts, but do not run the rest of the
 prompt audit:
 
-- Step 0 (scope and target model) and Step 6 (rules for a proposed diff).
+- Step 0 (scope and target model), Step 5 (evidence and action rules) and
+  Step 6 (rules for a proposed diff).
 - Group 4 (request configuration and architecture), in full.
 - Groups 1b, 1i and 3, where a harness-guide row refers to them.
 
