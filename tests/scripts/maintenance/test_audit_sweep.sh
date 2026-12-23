@@ -58,7 +58,7 @@ RUN_PATH="${BIN}:${PATH}"
 # the script emits, the leg-A comparison fails (drift caught both ways).
 mapfile -t EXPECTED < <(
   find "${SKILLS_DIR}" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; \
-    | grep -vxE 'code-review|create-pr|public-exposure-audit|copilot-log-review' \
+    | grep -vxE 'code-review|create-pr|public-exposure-audit|copilot-log-review|harness-doctor' \
     | sort
 )
 
@@ -85,7 +85,7 @@ if [ -f "${SCRIPT}" ]; then
     fail "A1: --dry-run did not name all six audit skills (got ${#GOT[@]}: ${GOT[*]})"
   fi
   # No non-audit skill should appear as a swept skill.
-  for bad in code-review create-pr public-exposure-audit; do
+  for bad in code-review create-pr public-exposure-audit harness-doctor; do
     grep -qw -- "$bad" <<<"${dry_out}" \
       && fail "A1: --dry-run swept a non-audit skill: ${bad}"
   done
