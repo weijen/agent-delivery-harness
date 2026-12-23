@@ -99,6 +99,7 @@ Read the relevant `.github/skills/<name>/SKILL.md` or
 | `create-pr` | PR authoring through `scripts/create-pr.sh` |
 | `document-writing` | Create or revise reader-focused documents, with format, diagrams and ASD-STE100 guidance |
 | `find-brute-force`, `find-duplicates`, `find-over-design`, `dead-code-detection`, `sync-docs` | Owner-requested maintenance, not automatic per-PR protocols |
+| `harness-doctor` | Only when the owner asks: report-only audit of prompts, instructions and harness code |
 
 The reviewer may add the smallest dedicated test/fixture/validation asset needed
 to expose a missing failure mode. Production remains read-only for the reviewer;

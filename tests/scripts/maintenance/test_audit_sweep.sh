@@ -58,7 +58,7 @@ RUN_PATH="${BIN}:${PATH}"
 # the script emits, the leg-A comparison fails (drift caught both ways).
 mapfile -t EXPECTED < <(
   find "${SKILLS_DIR}" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; \
-    | grep -vxE 'code-review|create-pr|public-exposure-audit|copilot-log-review' \
+    | grep -vxE 'code-review|create-pr|public-exposure-audit|copilot-log-review|harness-doctor' \
     | sort
 )
 
@@ -85,7 +85,7 @@ if [ -f "${SCRIPT}" ]; then
     fail "A1: --dry-run did not name all six audit skills (got ${#GOT[@]}: ${GOT[*]})"
   fi
   # No non-audit skill should appear as a swept skill.
-  for bad in code-review create-pr public-exposure-audit; do
+  for bad in code-review create-pr public-exposure-audit harness-doctor; do
     grep -qw -- "$bad" <<<"${dry_out}" \
       && fail "A1: --dry-run swept a non-audit skill: ${bad}"
   done
@@ -120,6 +120,10 @@ if [ -f "${SCRIPT}" ]; then
       || fail "A4: unknown skill failure was not loud (no explanatory message)"
   fi
 fi
+
+# Reports can quote private findings, so the default report folder must stay ignored.
+git -C "${ROOT}" check-ignore -q logs/audit/run/report.md \
+  || fail "A6: logs/audit/ reports are not ignored by Git"
 
 # A5: shellcheck-clean (skip if shellcheck absent).
 if command -v shellcheck >/dev/null 2>&1 && [ -f "${SCRIPT}" ]; then

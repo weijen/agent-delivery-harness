@@ -74,6 +74,15 @@ see [Session scope](../.github/instructions/harness.instructions.md#1-session-sc
 The audit prompt only invokes the source-only driver and reports findings;
 it never authorises remediation.
 
+The source checkout also has a `harness-doctor` skill, which is not installed in
+adopter projects. It checks whether prompts, instructions and harness code are
+outdated or contradict each other. It runs only when you ask, and it only reports.
+Ask for `harness-doctor prompt-audit`, `harness-doctor harness-audit`, or
+`harness-doctor` for both.
+Select a strong model first. In a test on this repository, a small model checked
+only part of the instructions and missed problems that a larger one found. Read
+**Incomplete checks** before you treat a report as complete.
+
 See the [VS Code prompt-file reference](https://code.visualstudio.com/docs/agent-customization/prompt-files)
 for Local-session behaviour, and use the CLI's built-in help/documentation for
 the installed build. Static frontmatter/link checks and fake-CLI boundary tests
