@@ -72,11 +72,22 @@ Treat other words in the request as scope or target model, not as commands.
 Run the checks that fit the request. They find problems that depend on this
 repository, not on the model.
 
-**Guidance against code** (either audit). For each instruction in scope that
-states a fact about a command, exit code, flag, path, output format, default or
-CI job, open the code that owns the fact and compare them. Check both
-directions: also look for a script that parses a format its instructions do not
-fully specify. Report the instruction and the code that contradicts it.
+**Guidance against code** (either audit). Work through the scope one file at a
+time. Do not sample, and do not stop after the first findings.
+
+1. List each statement in the file about a command, exit code, flag, path,
+   output format, default, CI job, count or measurement.
+2. Open the code, workflow or schema that owns each fact. Another instruction
+   file is not proof.
+3. Compare them in both directions. Check every case that the code handles, not
+   only the usual one. Where a script parses what an agent writes, check that
+   the instructions state the exact format.
+4. Where instructions calculate a number, work through a small example. Check
+   that the result is what its name says.
+5. Record the file as checked only when each statement is confirmed, reported or
+   listed under **Incomplete checks**.
+
+For a large scope, work in batches and finish all of them before the report.
 
 **Guidance against guidance** (prompt audit). Compare the files that an agent
 loads together, such as `AGENTS.md`, the lifecycle and the skill in use. Report
@@ -104,7 +115,9 @@ gitignored `logs/audit/<UTC-timestamp>/` folder.
 Use the exclusions, grading and table format in
 [_audit-conventions.md](../_audit-conventions.md), in this order:
 
-1. **Scope:** audits run, paths, target model and commit.
+1. **Scope:** audits run, paths, target model and commit. Add a coverage table:
+   each file, the number of statements checked against code, and the number not
+   checked.
 2. **Findings:** the shared table. Use BLOCKING, CRITICAL, MAJOR or MINOR.
 3. **Details:** for each finding, the evidence from both sides, the guide row or
    local check it matches, the confidence (high, medium or low), and the

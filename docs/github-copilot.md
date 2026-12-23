@@ -79,6 +79,9 @@ adopter projects. It checks whether prompts, instructions and harness code are
 outdated or contradict each other. It runs only when you ask, and it only reports.
 Ask for `harness-doctor prompt-audit`, `harness-doctor harness-audit`, or
 `harness-doctor` for both.
+Select a strong model first. In a test on this repository, a small model checked
+only part of the instructions and missed problems that a larger one found. Read
+**Incomplete checks** before you treat a report as complete.
 
 See the [VS Code prompt-file reference](https://code.visualstudio.com/docs/agent-customization/prompt-files)
 for Local-session behaviour, and use the CLI's built-in help/documentation for
