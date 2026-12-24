@@ -4,6 +4,7 @@
 # Portable developer selection is defined by its asset manifest.
 # Keep entries unique and sorted with LC_ALL=C.
 tests/meta/test_*.sh
+tests/scripts/fleet/test_fleet.sh
 tests/scripts/install/test_install_harness_adopter_profile.sh
 tests/scripts/install/test_install_harness_claude.sh
 tests/scripts/install/test_install_harness_claude_retirement.sh

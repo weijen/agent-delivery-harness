@@ -139,7 +139,7 @@ while IFS=$'\t' read -r old canonical audience public; do
     *) fail "unknown layout audience: ${audience}" ;;
   esac
 done <<<"$layout_moves"
-for group in lib validation lifecycle install trace maintenance; do
+for group in lib validation lifecycle install trace maintenance fleet; do
   grep -qF "scripts/${group}/" docs/scripts-language-policy.md \
     || fail "active structure policy omits shipped category ${group}"
   for canonical in "scripts/${group}/"*.sh; do
@@ -156,7 +156,7 @@ check_root_files() {
   for entry in "$directory"/*; do
     if [ -d "$entry" ]; then
       case "${entry##*/}" in
-        lib|validation|lifecycle|install|trace|maintenance) continue ;;
+        lib|validation|lifecycle|install|trace|maintenance|fleet) continue ;;
         *) fail "scripts root contains an unclassified category: ${entry##*/}" ;;
       esac
     fi
