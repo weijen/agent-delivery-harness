@@ -10,7 +10,8 @@
 #   ./scripts/create-pr.sh                       # existing PR: verify evidence + push
 # Any extra args are passed straight through to `gh pr create`.
 #
-# --prepare fetches main and rebases, or merges with CREATE_PR_NO_REWRITE=1.
+# The base is main, or the parent branch recorded by start-issue.sh.
+# --prepare fetches it and rebases, or merges with CREATE_PR_NO_REWRITE=1.
 # It runs before final review/applicable pre-PR and never publishes or runs sensors.
 # Normal invocation requires current-HEAD review and applicable pre-PR evidence,
 # pushes that exact commit, and opens/updates the PR without synchronization.
@@ -51,15 +52,15 @@ _force_push_policy_blocked() {
     'protected branch|cannot force-push|force push(es)? (is|are) not allowed|force-push.*(blocked|declined|disabled)|GH006'
 }
 
-# _merge_main_or_die — merge origin/main into the current HEAD, aborting
+# _merge_base_or_die — merge the base branch into the current HEAD, aborting
 # cleanly (no leftover conflicted state, nothing pushed) on a conflict.
-_merge_main_or_die() {
+_merge_base_or_die() {
   local recovery_hint="$1"
-  if ! git merge --no-edit origin/main; then
+  if ! git merge --no-edit "origin/${BASE_BRANCH}"; then
     git merge --abort || true
-    red "✗ Merging origin/main hit conflicts."
+    red "✗ Merging origin/${BASE_BRANCH} hit conflicts."
     echo "  Resolve them manually:"
-    echo "    git merge origin/main   # fix conflicts, git add, git commit"
+    echo "    git merge origin/${BASE_BRANCH}   # fix conflicts, git add, git commit"
     echo "  then re-run ${recovery_hint}"
     exit 1
   fi
@@ -133,6 +134,7 @@ if [ "$branch" = "main" ] || [ "$branch" = "HEAD" ]; then
   red "✗ Refusing to open a PR from '${branch}'. Switch to your feature branch first."
   exit 1
 fi
+BASE_BRANCH="$(harness_base_branch "$branch")"
 TRACE_STAGE="preconditions"
 if [ "$PREPARE_ONLY" -eq 0 ]; then trace_lifecycle_arm; fi
 if [ -n "$(git status --porcelain)" ]; then
@@ -242,19 +244,19 @@ fi
 # --- 2. Synchronize only during explicit preparation ------------------------
 if [ "$PREPARE_ONLY" -eq 1 ]; then
   before_sync="$(git rev-parse HEAD)"
-  bold "==> Syncing ${branch} onto latest origin/main"
-  git fetch origin main
-  # Avoid dropping existing merge commits when main is already contained.
-  if git merge-base --is-ancestor origin/main HEAD; then
-    green "✓ ${branch} already contains latest origin/main ($(git rev-parse --short origin/main)) — nothing to rebase"
+  bold "==> Syncing ${branch} onto latest origin/${BASE_BRANCH}"
+  git fetch origin "$BASE_BRANCH"
+  # Avoid dropping existing merge commits when the base is already contained.
+  if git merge-base --is-ancestor "origin/${BASE_BRANCH}" HEAD; then
+    green "✓ ${branch} already contains latest origin/${BASE_BRANCH} ($(git rev-parse --short "origin/${BASE_BRANCH}")) — nothing to rebase"
   elif [ "${CREATE_PR_NO_REWRITE:-0}" = "1" ]; then
-    _merge_main_or_die "CREATE_PR_NO_REWRITE=1 ./scripts/create-pr.sh --prepare"
-    green "✓ ${branch} merged latest origin/main — no history rewritten"
-  elif git rebase origin/main; then
-    green "✓ ${branch} is now on top of origin/main"
+    _merge_base_or_die "CREATE_PR_NO_REWRITE=1 ./scripts/create-pr.sh --prepare"
+    green "✓ ${branch} merged latest origin/${BASE_BRANCH} — no history rewritten"
+  elif git rebase "origin/${BASE_BRANCH}"; then
+    green "✓ ${branch} is now on top of origin/${BASE_BRANCH}"
   else
     git rebase --abort || true
-    red "✗ Rebase onto origin/main hit conflicts; preparation aborted."
+    red "✗ Rebase onto origin/${BASE_BRANCH} hit conflicts; preparation aborted."
     echo "  Resolve the conflict, then repeat preparation, review and applicable pre-PR."
     exit 1
   fi
@@ -323,6 +325,14 @@ green "✓ Pushed"
 TRACE_STAGE="pr_create"
 pr_number="$(gh pr view --json number -q .number 2>/dev/null || true)"
 if [ -n "$pr_number" ]; then
+  if [ "$BASE_BRANCH" != main ]; then
+    pr_base="$(gh pr view "$pr_number" --json baseRefName -q .baseRefName)"
+    if [ "$pr_base" != "$BASE_BRANCH" ]; then
+      red "✗ PR #${pr_number} targets ${pr_base}, not ${BASE_BRANCH}."
+      echo "  Correct it with: gh pr edit ${pr_number} --base ${BASE_BRANCH}"
+      exit 1
+    fi
+  fi
   green "✓ PR #${pr_number} already exists — verified candidate pushed."
 else
   bold "==> Opening PR"
@@ -331,7 +341,10 @@ else
     echo "  Re-run with: ./scripts/create-pr.sh --title \"…\" --body-file body.md"
     exit 1
   fi
-  gh pr create "$@" || {
+  # Last, so that caller arguments cannot select another base.
+  base_args=()
+  [ "$BASE_BRANCH" = main ] || base_args=(--base "$BASE_BRANCH")
+  gh pr create "$@" ${base_args[@]+"${base_args[@]}"} || {
     red "✗ gh pr create failed — the PR was not opened."
     echo "  Check your GitHub auth/network and re-run once resolved:"
     echo "    ./scripts/create-pr.sh --title \"…\" --body-file body.md"

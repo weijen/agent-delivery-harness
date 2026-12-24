@@ -63,6 +63,9 @@ never run `gh auth switch`.
    Set `REQUIRE_AZ=1` for cloud/infrastructure/deployment. GitHub auth is required;
    Azure auth is otherwise optional, signing warns, and detected project gates apply.
    Resolve hard preflight failures first.
+   For a child issue, set `HARNESS_BASE_BRANCH=<parent-branch>` on this command;
+   later steps then use that branch instead of `main`, and you close the issue yourself
+   after merge ([child issues](../../docs/HARNESS.md#child-issues)).
 2. Read **both description and comments**: `gh issue view <N> --json title,body,comments`.
    GitHub owns requirements; do not create local issue drafts. Read project contracts
    linked by `AGENTS.md`, the issue's progress and plan, and `git log --oneline -20`.

@@ -204,7 +204,7 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   # runner keeps them because TRACE_ISSUE decides where evidence is recorded.
   while IFS= read -r name; do
     case "$name" in
-      TRACE_*|RELEASE_*|REQUIRE_*|ARM_*|REVIEW_GATE_*|SKIP_*|POST_PR_*|CREATE_PR_*|ABANDONED|FORCE|DELETE_BRANCH)
+      TRACE_*|RELEASE_*|REQUIRE_*|ARM_*|REVIEW_GATE_*|SKIP_*|POST_PR_*|CREATE_PR_*|HARNESS_BASE_BRANCH|ABANDONED|FORCE|DELETE_BRANCH)
         clean_env+=(-u "$name") ;;
     esac
   done < <(compgen -e)
@@ -313,8 +313,10 @@ HEAD_SHA="$(git rev-parse HEAD)"
 if [ "$MODE" = "gate" ]; then
   case "$GATE" in
     pre-pr)
-      if ! DIFF_BASE="$(git merge-base origin/main HEAD)"; then
-        printf 'run-sensors.sh: final applicability base discovery failed; prepare origin/main before final validation\n' >&2
+      # The recorded parent branch, as in harness_base_branch; otherwise main.
+      base_ref="origin/$(git config --get "branch.$(git symbolic-ref --quiet --short HEAD || true).gh-merge-base" || echo main)"
+      if ! DIFF_BASE="$(git merge-base "$base_ref" HEAD)"; then
+        printf 'run-sensors.sh: final applicability base discovery failed; prepare %s before final validation\n' "$base_ref" >&2
         exit 2
       fi
       RESOLVER_ARGS=(--gate pre-pr --diff "$DIFF_BASE") ;;
