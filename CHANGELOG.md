@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v0.55.0 (2026-12-24)
+
+### Bug Fixes
+
+- **#642**: Keep a child PR on its parent branch
+  ([#646](https://github.com/weijen/agent-delivery-harness/pull/646),
+  [`fd3793b`](https://github.com/weijen/agent-delivery-harness/commit/fd3793b0c83ad7495db5df75c45fe0f320010930))
+
+### Chores
+
+- **#636**: Use neutral wording for adopter runs in comments
+  ([#637](https://github.com/weijen/agent-delivery-harness/pull/637),
+  [`68f9af4`](https://github.com/weijen/agent-delivery-harness/commit/68f9af421495f238d732507e6fca1564a2767e16))
+
+- **release**: Sync uv.lock for 0.54.0
+  ([`72b4264`](https://github.com/weijen/agent-delivery-harness/commit/72b4264b4253269fc11dffa88d36ab7da076be43))
+
+### Documentation
+
+- **#642**: Explain how to start a child issue
+  ([#646](https://github.com/weijen/agent-delivery-harness/pull/646),
+  [`fd3793b`](https://github.com/weijen/agent-delivery-harness/commit/fd3793b0c83ad7495db5df75c45fe0f320010930))
+
+### Features
+
+- **#642**: Deliver a child issue into its parent branch
+  ([#646](https://github.com/weijen/agent-delivery-harness/pull/646),
+  [`fd3793b`](https://github.com/weijen/agent-delivery-harness/commit/fd3793b0c83ad7495db5df75c45fe0f320010930))
+
+
 ## v0.54.0 (2026-12-23)
 
 ### Bug Fixes
