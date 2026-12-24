@@ -461,7 +461,10 @@ The installed `.github/workflows/harness-smoke.yml` is selected from
 `profiles/adopter-smoke.yml`. It validates installed shell files,
 customization frontmatter, and the installed harness sensors without assuming
 this repository's Python environment, release history, or L0 evaluation
-authoring assets. Keep your application's language gates in its own CI;
+authoring assets. When a pull request changes no harness file, the job skips the
+harness's own tests, says so and still runs your own sensors. Commit
+`.harness-lock`; without it every pull request runs all tests.
+Keep your application's language gates in its own CI;
 harness smoke is not a substitute for application tests. Developer opt-in
 uses the same portable workflow, including its additional installed sensors.
 Run `bash tests/evals/bin/run-l0-suite.sh` from the developer installation
