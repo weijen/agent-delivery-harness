@@ -521,9 +521,9 @@ with `TRACE_`, `RELEASE_`, `REQUIRE_`, `ARM_`, `REVIEW_GATE_`, `SKIP_`, `POST_PR
 or `CREATE_PR_`, and `ABANDONED`, `FORCE` and `DELETE_BRANCH`. A sensor that needs
 one of them must set it itself.
 
-Preflight, issue startup, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
+Preflight, issue startup, issue status, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
 under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,
-`scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
+`scripts/issue-status.sh`, `scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
 remain their stable public entrypoints. Startup refuses invocation through a
 linked checkout before creating state; its public and canonical paths work from
 an unrelated invocation directory.
