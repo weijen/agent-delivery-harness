@@ -29,6 +29,7 @@ REPO_KEY="${FLEET_REPO_KEY:-fleet-${REPO#*/}}"
 COPILOT_KEY="${FLEET_COPILOT_KEY:-fleet-copilot}"
 STATE=".copilot-tracking/fleet/${PARENT}"
 mkdir -p "$STATE"
+echo '*' >"${STATE%/*}/.gitignore" # session logs must never be committed
 
 log() { printf '%s  %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${STATE}/events.log"; }
 container() { printf 'fleet-%s-%s' "${REPO#*/}" "$1"; }

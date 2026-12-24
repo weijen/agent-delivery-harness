@@ -193,6 +193,7 @@ fi
 sed '/Parent #1 is closed/q' "$W/out" | grep -Fq '#2 container removed' || fail "a finished child stays until the end"
 [ -z "$(ls "$W/box")" ] && [ ! -e "$W/image" ] || fail "containers or the image are left"
 for i in 1 2 3 4; do grep -q 'I need a decision' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/$i.log.jsonl" || fail "the log of #$i is not saved"; done
+git -C "${TMP_DIR}/repo" check-ignore -q .copilot-tracking/fleet/1/2.log.jsonl || fail "a session log can be committed by accident"
 if grep '^docker run' "$W/calls" | grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock'; then fail "a container can reach the host"; fi
 if grep '^sleep' "$W/calls" | awk '$2 < 30 { bad=1 } END { exit !bad }'; then fail "GitHub is asked too often"; fi
 

@@ -105,7 +105,7 @@ wakes you when a child closes or its worker stops.
 
 | Setting | Meaning |
 | --- | --- |
-| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. |
+| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
 | `FLEET_MAX_WORKERS` | Most workers at the same time. The default is no limit. |
 | `FLEET_MODEL` | Copilot model. |
 | `FLEET_IMAGE`, `FLEET_REPO_KEY`, `FLEET_COPILOT_KEY` | Other image or keychain item names. |
@@ -118,7 +118,7 @@ shows them as unverified.
 
 **Cleanup.** The launcher removes the container of each finished child, and at the end the
 orchestrator's container and its own image if nothing uses it. It saves the session logs in
-`.copilot-tracking/fleet/<parent>/` first. The container of an open issue stays, so that its
+`.copilot-tracking/fleet/<parent>/` first, where Git ignores them. The container of an open issue stays, so that its
 worker can continue. Your own image also stays.
 
 ## Deliver a child
