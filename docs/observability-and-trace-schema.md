@@ -334,13 +334,14 @@ It does not imply that current runs emit runtime token/tool data or summaries.
 
 Illustrative only — required fields per span type are defined in
 [trace-schema.v1.json](../schemas/trace-schema.v1.json). Note every line carries the
-mandatory common fields, including `schema_version` and `harness.version`:
+mandatory common fields, including `schema_version` and `harness.version`.
+These examples use the `0.0.0-dev` fallback for a checkout without `VERSION`:
 
 ```jsonl
-{"schema_version":1,"timestamp":"2026-07-04T12:00:00Z","span":"agent","harness.issue":21,"harness.version":"<git-sha>","gen_ai.operation.name":"invoke_agent","gen_ai.agent.name":"conductor","harness.outcome":"pass"}
-{"schema_version":1,"timestamp":"2026-07-04T12:05:00Z","span":"lifecycle","harness.issue":21,"harness.version":"<git-sha>","harness.lifecycle_step":"review_gate_approve","harness.review_gate_sha":"abc123"}
-{"schema_version":1,"timestamp":"2026-07-04T12:06:00Z","span":"tool","harness.issue":21,"harness.version":"<git-sha>","gen_ai.tool.name":"gh","harness.lifecycle_step":"pr_create"}
-{"schema_version":1,"timestamp":"2026-07-04T12:07:00Z","span":"model","harness.issue":21,"harness.version":"<git-sha>","gen_ai.request.model":"<model>","gen_ai.usage.input_tokens":18000,"gen_ai.usage.output_tokens":4000}
+{"schema_version":1,"timestamp":"2026-07-04T12:00:00Z","span":"agent","harness.issue":21,"harness.version":"0.0.0-dev","gen_ai.operation.name":"invoke_agent","gen_ai.agent.name":"conductor","harness.outcome":"pass"}
+{"schema_version":1,"timestamp":"2026-07-04T12:05:00Z","span":"lifecycle","harness.issue":21,"harness.version":"0.0.0-dev","harness.lifecycle_step":"review_gate_approve","harness.review_gate_sha":"abc123"}
+{"schema_version":1,"timestamp":"2026-07-04T12:06:00Z","span":"tool","harness.issue":21,"harness.version":"0.0.0-dev","gen_ai.tool.name":"gh","harness.lifecycle_step":"pr_create"}
+{"schema_version":1,"timestamp":"2026-07-04T12:07:00Z","span":"model","harness.issue":21,"harness.version":"0.0.0-dev","gen_ai.request.model":"<model>","gen_ai.usage.input_tokens":18000,"gen_ai.usage.output_tokens":4000}
 ```
 
 ## Span Linkage And Trace Identity
@@ -351,18 +352,16 @@ list into a tree. The harness sets it **only where the parent is deterministic
 at emission time** and otherwise omits it — omit, never fake. A flat span with
 no `parent_span_id` is always legal.
 
-- **Model span → agent span (linked).** The runtime stop hooks
-  (including the historical Copilot adapter) emit an `agent` span
-  and then a `model` span in the same Stop/agentStop event. The model span
-  carries `parent_span_id` = that agent span's `span_id`. This is the one
-  deterministic in-process link available, so it is always set (unless the
-  agent span was dropped, in which case the model span stays flat). `trace_span`
+- **Model span → agent span (linked).** The retired runtime stop hooks
+  emitted an `agent` span and then a `model` span in the same Stop/agentStop
+  event. The model span carried the agent span's `span_id` as its
+  `parent_span_id` unless the agent span was dropped. `trace_span`
   exposes the id it just wrote via the `TRACE_LAST_SPAN_ID` global so the caller
   can reference it without re-parsing the trace file.
-- **Tool spans (omitted).** Tool spans are emitted at tool-call time
-  (PreToolUse/PostToolUse), which is *before* the Stop-time agent span for the
-  same session exists. There is no deterministic in-window parent to point at,
-  so tool spans omit `parent_span_id`. Fabricating a session-root agent span to
+- **Tool spans (omitted).** The retired hooks emitted tool spans at tool-call
+  time (PreToolUse/PostToolUse), *before* the Stop-time agent span existed.
+  Those tool spans had no deterministic parent, so they omitted
+  `parent_span_id`. Fabricating a session-root agent span to
   parent them to would be inventing a parent that never ran, which the
   omit-never-fake rule forbids.
 - **Transcript-derived tool spans (omitted).** Issue #272 removed the
@@ -487,7 +486,7 @@ The check runs offline and does not modify the trace.
 
 The standalone exit status differs from gate policy. By default
 `review-gate.sh trace` and closeout warn about findings.
-`REQUIRE_TRACE_CONSISTENCY=1` makes findings blocking. Required review
+`REQUIRE_TRACE_CONSISTENCY=1` makes violations blocking, not warnings. Required review
 evidence remains mandatory in either mode.
 
 ## Reporting A Trace

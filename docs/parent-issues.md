@@ -73,7 +73,8 @@ Write down exact text, limits and order when they matter. A worker cannot guess 
 
 This is optional. `./scripts/fleet.sh` runs the orchestrator and every worker in its
 own Docker container, so nobody has to start sessions. It needs a macOS or Linux
-computer with Docker, `jq` and a `gh` login.
+computer with Docker, `jq` and a `gh` login for the
+[bound repository account](getting-started.md#bind-the-repositorys-github-identity).
 
 **Prepare once.**
 
@@ -106,7 +107,7 @@ wakes you when a child closes or its worker stops.
 | Setting | Meaning |
 | --- | --- |
 | `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
-| `FLEET_MAX_WORKERS` | Most workers at the same time. The default is no limit. |
+| `FLEET_MAX_WORKERS` | Maximum number of concurrent child workers. The default is `1000`. |
 | `FLEET_MODEL` | Copilot model. |
 | `FLEET_IMAGE`, `FLEET_REPO_KEY`, `FLEET_COPILOT_KEY` | Other image or keychain item names. |
 

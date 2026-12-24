@@ -14,8 +14,8 @@ applyTo: '**/*.py'
   - Add dev deps: `uv add --dev <pkg>`
   - Run anything inside the env: `uv run <cmd>` (e.g. `uv run pytest`, `uv run python -m ...`)
   - Sync the env: `uv sync`
-- Target the Python version declared in `.python-version` and `requires-python`.
-- Source lives in the repository's importable package under `src/` (src-layout). Tests live in
+- Target `requires-python` in `pyproject.toml` and any local `.python-version` pin.
+- Keep importable packages under `src/` (src-layout). Tests live in
   `tests/`.
 - **Test layout mirrors the source tree.** A new test file goes under
   `tests/<apps|packages>/<unit>/` mirroring the unit under test (using the
@@ -41,7 +41,7 @@ applyTo: '**/*.py'
 - No mutable default arguments. Use `None` + initialize inside.
 
 ## Imports
-- Standard lib → third-party → local, separated by blank lines (ruff `I` rules enforce this).
+- Standard lib → third-party → local, separated by blank lines (ruff `I` rules enforce this when enabled).
 - Use absolute imports within the package.
 
 ## Logging & config

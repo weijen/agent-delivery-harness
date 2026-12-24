@@ -65,10 +65,11 @@ harness contract and the AGENTS.md conventions.
   `test_*.sh` files below `tests/scripts/` and `tests/meta/`, excluding `lib/`,
   `helpers/` and `fixtures/`. It does not apply a diff or run sensors.
 - A feature green runs declared sensors plus sensors affected since its fixed
-  feature-base commit: `scripts/run-sensors.sh green --diff <fixed-feature-base>`.
+  feature-base commit: `scripts/run-sensors.sh green --declared <sensors> --diff <fixed-feature-base>`.
   Capture that base before the first edit and keep it fixed across the feature.
 - The local final gate, `scripts/run-sensors.sh --gate pre-pr`, selects applicable
-  sensors from `git merge-base origin/main HEAD`. Harness Smoke CI runs
+  sensors from the merge base of `HEAD` and `origin/main` (or the recorded
+  [parent branch](../../docs/HARNESS.md#child-issues) for a child issue). Harness Smoke CI runs
   `scripts/run-sensors.sh --gate ci --diff <pull-request-base>`, using the base SHA
   from the pull-request event. These are applicable execution sets, not the full
   inventory; the local and CI gates use their own diff bases.

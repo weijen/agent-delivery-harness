@@ -73,12 +73,13 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
   `tests/scripts/validation/`. Libraries are sourced dependencies, not ordinary
   commands, and have no duplicate flat wrappers. `scripts/run-sensors.sh` is
   an intentional public compatibility entrypoint; other validation tools use
-  their canonical paths. Preflight, startup, PR publication, merge and closeout live in `scripts/lifecycle/`
+  their canonical paths. Preflight, startup, issue status, PR publication, merge and closeout live in `scripts/lifecycle/`
   behind public `scripts/init.sh`, `scripts/start-issue.sh`, `scripts/issue-status.sh`, `scripts/create-pr.sh`,
   `scripts/merge-pr.sh` and `scripts/finish-issue.sh` entrypoints,
   with their sensors in `tests/scripts/lifecycle/`.
   The installer and scaffolder live in `scripts/install/`, with sensors in `tests/scripts/install/`,
-  behind `scripts/install-harness.sh` and `scripts/scaffold-language.sh`. Explicit manifests and the tombstone
+  behind `scripts/install-harness.sh` and `scripts/scaffold-language.sh`. The CI tool installer
+  also lives in `scripts/install/`, behind `scripts/install-ci-tool.sh`. Explicit manifests and the tombstone
   ledger remain at their existing `scripts/install-harness.*` data paths.
   The consistency checker lives in `scripts/trace/` with its directly owned
   sensors in `tests/scripts/trace/`; documented public

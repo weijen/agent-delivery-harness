@@ -31,10 +31,10 @@ before relying on preflight. A skipped check tells you nothing about the code.
 | Profile | Status | Detect | Gates |
 | --- | --- | --- | --- |
 | **Python** | shipped | Python source or [project configuration](profiles/README.md#python-applicability-pythonprofilesh) | ruff format, ruff check, mypy, pytest (via `uv`) |
-| **Node.js** | shipped | `package.json` | prettier, eslint, optional tsc, test script (pnpm/npm) |
-| **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, optional golangci-lint, go test |
-| **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) |
-| **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep |
+| **Node.js** | shipped | `package.json` | format, lint, conditional typecheck, tests (pnpm/npm scripts or tool fallbacks) |
+| **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, go test |
+| **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | Spotless, Checkstyle and tests via `./mvnw`; adapt the skeleton for Gradle |
+| **Ruby** | scaffold skeleton | `Gemfile` | Standard Ruby and RSpec via `bundle exec` |
 
 For Terraform (`*.tf` or `*.tf.json`), [check which roots preflight validates](docs/HARNESS.md#gates-and-sensors).
 Optional runs can skip uninitialized roots. See
@@ -49,11 +49,12 @@ them — they are not required by the harness itself.
 - macOS or Linux (Windows via WSL2 untested).
 - [GitHub CLI](https://cli.github.com/) — `gh auth login`. **Hard-required.**
 - Git with commit signing configured (SSH or GPG).
-- Bash, jq and ShellCheck for harness checks.
+- Bash with the `mapfile` builtin, jq and ShellCheck for harness checks.
+  On macOS, the system Bash 3.2 lacks `mapfile`.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/) — `az login`. Required
   once Foundry / Terraform work starts (`REQUIRE_AZ=1 ./scripts/init.sh`).
-- [uv ≥ 0.11.9](https://docs.astral.sh/uv/getting-started/installation/) —
-  required by this repository's Python evaluation tooling and root `pyproject.toml`.
+- [uv ≥ 0.11.9](https://docs.astral.sh/uv/getting-started/installation/) and
+  Python 3.14 or later for this repository's [evaluation tools](pyproject.toml).
 
 ## First-time setup
 
@@ -88,7 +89,7 @@ surface can produce a skip, not a passing test. When preflight succeeds,
 `./scripts/init.sh` runs the gates for whatever language surfaces it detects,
 driven by the profile descriptors — there is no single "primary" language.
 This repository's Python evaluation source activates sync, ruff and mypy.
-Pytest reports a skip when no Python tests are collected; the evaluation oracle
+The harness reports a skip when pytest collects no tests; the evaluation oracle
 is exercised by its shell sensor. Shell gates remain required, and Terraform
 gates apply only when a project has a Terraform surface.
 
@@ -107,7 +108,7 @@ markdownlint is optional docs hygiene, not a required harness gate — run it ad
 if you want Markdown style feedback:
 
 ```sh
-markdownlint 'docs/**/*.md' '*.md'    # optional docs hygiene (not a gate)
+markdownlint-cli2 'docs/**/*.md' '*.md'   # uses .markdownlint-cli2.jsonc
 ```
 
 To investigate a Python failure, run the relevant check in the configured
@@ -117,8 +118,8 @@ the [shared validation run](docs/HARNESS.md#shared-test-execution-budget):
 ```sh
 uv run ruff format --check .   # auto-format check
 uv run ruff check              # lint
-uv run mypy                    # strict type-check
-uv run pytest                  # suite
+uv run mypy --strict .         # strict type-check
+uv run pytest -q               # exits 5 if no tests are collected
 ```
 
 For Node.js and other languages, check the
@@ -130,8 +131,8 @@ The repository has a GitHub Actions workflow at
 [.github/workflows/harness-smoke.yml](.github/workflows/harness-smoke.yml). It
 sets up `uv` and syncs the Python environment, runs the Python profile gates
 (`ruff format --check`, `ruff check`, `mypy`, `pytest`) and checks shell
-syntax, ShellCheck results and Copilot agent/skill frontmatter. CI runs the
-applicable sensors from `tests/scripts/` and `tests/meta/`, including L0
+syntax, ShellCheck results and Copilot agent, skill and prompt frontmatter.
+CI runs the applicable sensors from `tests/scripts/` and `tests/meta/`, including L0
 functional checks, without a separate full evaluation run.
 A green run is a hard precondition for merge,
 enforced via [scripts/merge-pr.sh](scripts/merge-pr.sh). It is not CI/CD
@@ -142,9 +143,10 @@ additionally enable a branch-protection required check on `main`.
 
 ```text
 .github/             # Copilot instructions, prompts, agents, skills, and workflows
-.github/workflows/   # thin harness-health smoke workflow
+.github/workflows/   # harness smoke, Python lock integrity and releases
 docs/                # harness lifecycle and project-specific docs
-profiles/            # declarative language profile descriptors (+ contract)
+profiles/            # language descriptors, profile contract and adopter smoke workflow
+schemas/             # machine-readable trace schema
 scripts/             # harness shell entrypoints and shared shell library
 tests/               # harness regression sensors
 ```

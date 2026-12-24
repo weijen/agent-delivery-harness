@@ -522,7 +522,8 @@ separate from replaceable language support and project-specific conventions:
   [the upstream contributor policy](https://github.com/weijen/agent-delivery-harness/blob/main/docs/scripts-language-policy.md).
 - **Language Profiles** — `init.sh` uses the Python descriptor's detection
   function and checks marker files for the other languages. Each installed
-  `profiles/<id>.profile.sh` supplies labels, dependency sync and gate commands.
+  `profiles/<id>.profile.sh` supplies labels and gate commands. Preflight
+  runs dependency sync only for Python.
   Python and Node.js ship with the harness. Generate Go, Java and Ruby
   profiles on demand with `scaffold-language.sh`. See
   [profiles/README.md](../profiles/README.md) for the descriptor contract and
@@ -933,22 +934,21 @@ The optional trace path/summary pair remains validated when supplied.
 `./scripts/init.sh` detects Python through its shared profile applicability
 function and other project surfaces through explicit marker-file branches.
 For each detected language, `profiles/<id>.profile.sh` supplies the surface
-label, dependency sync, and local gate commands:
+label and local gate commands:
 
 - docs-only: reports that no language gates are present and points agents to shellcheck for touched harness scripts. (markdownlint stays available as optional docs hygiene; it is not a required gate.)
 - Python (source or product configuration): `uv sync --all-groups`, ruff format/check, mypy, and pytest. Non-package uv release metadata alone does not activate product gates; lock integrity remains independent.
-- Go (scaffold skeleton; `go.mod`): `gofmt -l`, `go vet ./...`, optional golangci-lint, and `go test ./...`.
-- Node.js (`package.json`): prettier, eslint, optional tsc, and the project's test script — pnpm when the project declares it, otherwise npm.
-- Java (scaffold skeleton; `pom.xml`, `build.gradle`, or `build.gradle.kts`): optional Spotless and Checkstyle/PMD/SpotBugs, plus the test task — Maven or Gradle, preferring `./mvnw`/`./gradlew` wrappers.
-- Ruby (scaffold skeleton; `Gemfile`): standardrb or RuboCop and RSpec or Minitest, plus a typecheck gate only when Sorbet/Steep is configured.
+- Go (scaffold skeleton; `go.mod`): `gofmt -l .`, `go vet ./...` and `go test ./...`.
+- Node.js (`package.json`): format, lint, typecheck for detected TypeScript projects, and tests. The profile prefers project scripts (pnpm or npm) and [falls back to tools](../profiles/README.md#the-nodejs-profile-nodeprofilesh) when a script is absent.
+- Java (scaffold skeleton; `pom.xml`, `build.gradle`, or `build.gradle.kts`): `./mvnw -q` with `spotless:check`, `checkstyle:check` and `test`. Gradle markers trigger detection, but the generated commands require the Maven wrapper.
+- Ruby (scaffold skeleton; `Gemfile`): `bundle exec standardrb` and `bundle exec rspec`.
 - Terraform: each directory containing a `*.tf` or `*.tf.json` source file is a validation root, including reusable modules. Discovery has no depth limit and omits dependency caches, generated build output, harness tracking, and other checkouts. Preflight checks formatting per root. With `REQUIRE_AZ=1`, every selected root must initialize and validate; missing tools, discovery errors and unsuccessful initialization or validation fail preflight. Initialization uses a separate temporary data directory, `-backend=false -input=false -lockfile=readonly`, and may need access to locked providers and module sources. In optional mode a missing CLI or a root without its own `.terraform` directory is an explicit skip, not validation evidence. Local validation neither reads production state nor authorizes provisioning.
 
 Missing optional tools are explicit skips or warnings. Hard requirements such as `git`, `gh`, and GitHub auth remain
 hard failures.
 
 markdownlint is treated as **optional** docs hygiene, not a required harness gate — markdownlint is not
-part of the pre-commit, end-of-session, or pre-PR gates. The devcontainer pin for it is likewise optional
-tooling, not a mandatory harness requirement. Run markdownlint ad hoc for optional Markdown style
+part of the pre-commit, end-of-session, or pre-PR gates. Run markdownlint ad hoc for optional Markdown style
 feedback; a red markdownlint result never blocks issue work.
 
 ### Trace emission
@@ -957,8 +957,9 @@ Every lifecycle script (`start-issue.sh`, `check-feature-list.sh`, `review-gate.
 `merge-pr.sh`, `finish-issue.sh`) emits schema-v1 trace spans via `scripts/lib/trace-lib.sh` to the per-issue trace
 file `.copilot-tracking/issues/issue-NN/trace.jsonl` at the **main checkout** root — one append-only file per
 issue regardless of which worktree a script runs from, so the record survives worktree teardown. The trace is
-local-only, gitignored, and never committed. Tracing never blocks the lifecycle: every trace failure — including
-a missing `trace-lib.sh` — is a warn-and-continue no-op. The span vocabulary and shape are frozen by the schema
+local-only, gitignored, and never committed. Automatic span emission is best effort:
+a missing `trace-lib.sh` produces a warning. This does not waive the
+[review gate's evidence requirements](#review-gate). The span vocabulary and shape are frozen by the schema
 contract in `docs/observability-and-trace-schema.md` (`schemas/trace-schema.v1.json`).
 
 The retired trace reporter no longer generates `trace-summary.json`, version-bucket aggregates, or
@@ -986,7 +987,7 @@ traces and upgrade records remain readable, not an installation path.
 
 The trace record is itself audited by the **trace gate** (`./scripts/validation/review-gate.sh trace`): it wraps the
 report-only `check-trace-consistency.sh` checker — which now also owns the schema/type/redaction validation
-folded from the retired `validate-trace.sh` (issue #335) — and emits one `review-gate.trace` tool span per run
+folded from the retired `validate-trace.sh` (issue #335) — and emits one `review-gate.trace` tool span per completed check
 with numeric finding counts. The retired log_without_span / span_without_log Action-Log reconciliation was
 removed in issue #332; `progress.md` is still read for the retained `pr_mismatch` and
 `finished_with_inflight_status` gates. The checker is live on real runs: in issue-number mode it reads the
@@ -1070,7 +1071,7 @@ loud failures, never a reason to silently change the candidate.
 (`review-gate.sh trace`) **warn-only**: findings from the trace validator and the cross-artifact consistency checker
 are printed with a `⚠` summary but do not change the exit code — live traces predating the current doctrine would
 otherwise fail every in-flight run. Setting `REQUIRE_TRACE_CONSISTENCY=1` (the documented promotion flag, mirroring
-`REQUIRE_FEATURES_COMPLETE`) turns findings into a hard failure: `check` exits non-zero and `finish-issue.sh` refuses
+`REQUIRE_FEATURES_COMPLETE`) makes violations, not warnings, blocking: `check` exits non-zero and `finish-issue.sh` refuses
 before `worktree remove`, leaving the worktree intact.
 
 That tool default is distinct from review policy: a reviewer still blocks a
@@ -1163,7 +1164,9 @@ the failure as unrelated or flaky:
 - Git version-specific command and pipeline behavior.
 
 A green run is a **hard precondition for merge**: merge through `./scripts/merge-pr.sh --squash --delete-branch` (a method flag is required non-interactively), which
-verifies `gh pr checks` is green before merging. For belt-and-braces enforcement, a repo admin
+verifies CI for the captured PR head before merging. If `gh pr checks` reports
+`Resource not accessible by personal access token`, the wrapper checks GitHub's
+overall result and the repository's Actions jobs for that head. For belt-and-braces enforcement, a repo admin
 should enable a **branch-protection required check** on `main` so the gate cannot be bypassed.
 
 **Merge covenant + provenance audit (#460).** Raw `gh pr merge` is never the sanctioned path.

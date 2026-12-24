@@ -20,8 +20,8 @@ For context, see the
 ## 1. Decide how to adopt the harness
 
 The harness core is **language-agnostic** — it ships the issue lifecycle,
-worktrees, gates, and PR closeout, and learns a language only through a profile
-descriptor. There are two common ways to start:
+worktrees, gates, and PR closeout. Language profiles supply the checks for
+each detected language. There are two common ways to start:
 
 - **Use this repository as the project root.** Clone it and start adding your
   code under `apps/`, `packages/`, or `infra/` as it lands. The harness scripts
@@ -63,7 +63,8 @@ Check the tools for your project (see also the
 - macOS or Linux (Windows via WSL2 is untested).
 - [GitHub CLI](https://cli.github.com/) authenticated — `gh auth login`. **Hard-required.**
 - Git with commit signing configured (SSH or GPG).
-- Bash, jq and ShellCheck for the harness checks.
+- Bash with the `mapfile` builtin, jq and ShellCheck for the harness checks.
+  On macOS, the system Bash 3.2 lacks `mapfile`.
 - [Azure CLI](https://learn.microsoft.com/cli/azure/) (`az login`) only once
   Azure / Terraform work starts — run `REQUIRE_AZ=1 ./scripts/init.sh` then.
 - Install the tools for the [profiles your project activates](#3-choose-a-language).
@@ -125,22 +126,23 @@ always require the canonical binding above.
 
 Pick the language for your project's first surface. The harness ships profiles
 for **Python and Node.js**; **Go, Java, and Ruby** are generator-supported
-(scaffold on demand). Each is detected by a marker file and runs its own gates:
+(scaffold on demand). Preflight checks Python source and configuration
+and looks for marker files for the other languages:
 
 | Language | Status | Detect | Gates | Web framework hints |
 | --- | --- | --- | --- | --- |
 | **Python** | shipped | [Python source or configuration](../profiles/README.md#python-applicability-pythonprofilesh) | ruff format, ruff check, mypy, pytest (via `uv`) | FastAPI, Django, Flask |
-| **Node.js** | shipped | `package.json` | prettier, eslint, optional tsc, test script (pnpm/npm) | Next.js, Express, NestJS |
-| **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, optional golangci-lint, go test | Gin, Echo, Chi, net/http |
-| **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) | Spring Boot, Quarkus |
-| **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep | Rails, Sinatra, Hanami |
+| **Node.js** | shipped | `package.json` | format, lint, conditional typecheck, tests (pnpm/npm scripts or tool fallbacks) | Next.js, Express, NestJS |
+| **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, go test | Gin, Echo, Chi, net/http |
+| **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | Spotless, Checkstyle and tests via `./mvnw`; adapt the skeleton for Gradle | Spring Boot, Quarkus |
+| **Ruby** | scaffold skeleton | `Gemfile` | Standard Ruby and RSpec via `bundle exec` | Rails, Sinatra, Hanami |
 
 For Terraform work, use `REQUIRE_AZ=1` to require backend-disabled initialization
 and validation in [each configuration directory](HARNESS.md#gates-and-sensors).
 Optional preflight can skip uninitialized roots; it is not provisioning evidence. A
 project can use multiple profiles. Check the preflight output for each one.
 The upstream harness's Python evaluation source activates sync, ruff
-and mypy. Pytest reports a skip when no Python tests are collected; the
+and mypy. The harness reports a skip when pytest collects no tests; the
 evaluation oracle is exercised by its shell sensor.
 Harness shell changes still require `shellcheck`.
 
@@ -385,11 +387,11 @@ unchanged repeat is adopter-only rather than reporting the same conflict.
 A first upgrade from an older install with no lock conservatively treats every
 differing managed file as a conflict.
 
-**Tested upgrade skew: `v0.36.0` to `v0.37.3`.** The executable rehearsal
+**Upgrade rehearsal: `v0.36.0` to the version in this checkout.** The test
 uses a lock-bearing `v0.36.0` install with five downstream-diverged managed files
-matching the issue-49 layout. The first update preserved every adopter version
-and wrote an adjacent `.rej` for the current upstream change; after the lock
-advanced, a repeat update classified each as adopter-only and exited cleanly.
+matching the issue-49 layout. The first update with `--with-dev-sensors` must
+preserve every adopter version and write an adjacent `.rej` for each conflict.
+After the lock advances, a repeat update must keep all five files and exit cleanly.
 This is the range and divergence shape exercised, not a compatibility guarantee
 for earlier or arbitrary versions.
 
@@ -521,8 +523,8 @@ The public `./scripts/run-sensors.sh` entrypoint forwards to the categorized
 implementation and preserves its arguments and exit status.
 It starts each sensor without the caller's lifecycle inputs: variables that begin
 with `TRACE_`, `RELEASE_`, `REQUIRE_`, `ARM_`, `REVIEW_GATE_`, `SKIP_`, `POST_PR_`
-or `CREATE_PR_`, and `ABANDONED`, `FORCE` and `DELETE_BRANCH`. A sensor that needs
-one of them must set it itself.
+or `CREATE_PR_`, and `HARNESS_BASE_BRANCH`, `ABANDONED`, `FORCE` and
+`DELETE_BRANCH`. A sensor that needs one of them must set it itself.
 
 Preflight, issue startup, issue status, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
 under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,
@@ -538,6 +540,8 @@ The installer and language scaffolder now live in `scripts/install/`, with their
 `tests/scripts/install/`, behind the stable `scripts/install-harness.sh` and
 `scripts/scaffold-language.sh` entrypoints.
 Both run from their own installed source without a source-checkout fallback.
+The CI tool installer also lives in `scripts/install/`, behind `scripts/install-ci-tool.sh`.
+The optional container launcher lives in `scripts/fleet/`, behind `scripts/fleet.sh`.
 Exact manifests and the tombstone ledger retain their `scripts/install-harness.*`
 data paths. The source-only audit command lives at `scripts/maintenance/audit-sweep.sh`,
 with its sensor under `tests/scripts/maintenance/`; it is excluded from both adopter
