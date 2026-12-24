@@ -15,6 +15,8 @@ scripts/lib/github-identity-lib.sh
 scripts/init.sh
 scripts/lifecycle/init.sh
 scripts/lifecycle/start-issue.sh
+scripts/issue-status.sh
+scripts/lifecycle/issue-status.sh
 scripts/install-harness.sh
 scripts/install/install-harness.sh
 scripts/install-ci-tool.sh
@@ -62,6 +64,7 @@ docs/product-quality-rubric.md
 docs/failure-mode-taxonomy.md
 docs/observability-and-trace-schema.md
 docs/github-copilot.md
+docs/parent-issues.md
 schemas/trace-schema.v1.json
 
 # Discoverable instructions, reviewer, operational/audit skills and their helpers.

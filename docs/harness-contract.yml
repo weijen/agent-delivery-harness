@@ -200,6 +200,9 @@ layout_moves:
     public_entrypoint: scripts/start-issue.sh
   - from: tests/scripts/test_issue_scaffold.sh
     to: tests/scripts/lifecycle/test_issue_scaffold.sh
+  - from: scripts/issue-status.sh
+    to: scripts/lifecycle/issue-status.sh
+    public_entrypoint: scripts/issue-status.sh
   - from: scripts/init.sh
     to: scripts/lifecycle/init.sh
     public_entrypoint: scripts/init.sh
@@ -323,6 +326,12 @@ scripts:
   - id: start-issue-implementation
     path: scripts/lifecycle/start-issue.sh
     role: Begin an issue in an isolated branch + worktree; scaffold tracking state.
+  - id: issue-status
+    path: scripts/issue-status.sh
+    role: Stable public issue status entrypoint.
+  - id: issue-status-implementation
+    path: scripts/lifecycle/issue-status.sh
+    role: Give an issue exactly one status label.
   - id: check-feature-list
     path: scripts/validation/check-feature-list.sh
     role: Validate per-issue feature_list.json structure and completion.

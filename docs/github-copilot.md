@@ -63,6 +63,9 @@ CLI `-p` sends a request to read the file; it does not claim native prompt-file
 slash commands or automatic `${input:...}` substitution. To reuse a workflow as
 a native CLI skill, follow that host's skill documentation separately.
 
+For work that is too big for one session, see
+[parent and child issues](parent-issues.md).
+
 By default the prompt covers the [whole lifecycle](HARNESS.md#lifecycle),
 not just the first feature. The agent verifies, commits and pushes each
 feature, updates progress and continues through review, approval, final

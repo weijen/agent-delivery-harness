@@ -148,8 +148,9 @@ New candidate changes need corresponding review, approval and final evidence.
 ### Child issues
 
 A child issue delivers part of a larger parent issue into the parent's branch,
-not into `main`. The parent branch must already be on `origin`. Start the child
-from the main checkout with the branch name:
+not into `main`. [Parent and child issues](parent-issues.md) covers how to split,
+run and finish such work. The parent branch must already be on `origin`. Start the
+child from the main checkout with the branch name:
 
 ```sh
 HARNESS_BASE_BRANCH=feature/issue-12-parent ./scripts/start-issue.sh 34
