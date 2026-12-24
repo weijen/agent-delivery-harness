@@ -325,6 +325,14 @@ green "✓ Pushed"
 TRACE_STAGE="pr_create"
 pr_number="$(gh pr view --json number -q .number 2>/dev/null || true)"
 if [ -n "$pr_number" ]; then
+  if [ "$BASE_BRANCH" != main ]; then
+    pr_base="$(gh pr view "$pr_number" --json baseRefName -q .baseRefName)"
+    if [ "$pr_base" != "$BASE_BRANCH" ]; then
+      red "✗ PR #${pr_number} targets ${pr_base}, not ${BASE_BRANCH}."
+      echo "  Correct it with: gh pr edit ${pr_number} --base ${BASE_BRANCH}"
+      exit 1
+    fi
+  fi
   green "✓ PR #${pr_number} already exists — verified candidate pushed."
 else
   bold "==> Opening PR"

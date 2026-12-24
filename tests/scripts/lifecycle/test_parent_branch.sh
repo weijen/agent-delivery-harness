@@ -41,6 +41,10 @@ cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 # shellcheck source=/dev/null
 source "$MERGE_FIXTURE"
+if [ "$1" = api ] && [[ "$2" == *"/pulls/"* ]]; then
+  merge_fixture_response "$@" | jq --slurpfile record "$GH_RECORD" '.base.ref = $record[0].baseRefName'
+  exit
+fi
 merge_fixture_response "$@" && exit 0
 case "$1 ${2:-}" in
   "issue view") echo 'Child fixture' ;;
@@ -53,6 +57,7 @@ case "$1 ${2:-}" in
     [ -f "$GH_CREATED" ] || exit 1
     case "$*" in
       *headRefName*) cat "$GH_RECORD" ;;
+      *baseRefName*) jq -r .baseRefName "$GH_RECORD" ;;
       *state,mergeCommit*) printf 'MERGED\t%s\n' "$(jq -r .mergeCommit.oid "$GH_RECORD")" ;;
       *) echo 123 ;;
     esac ;;
@@ -118,6 +123,9 @@ expect_ok env HARNESS_BASE_BRANCH="$PARENT" ./scripts/start-issue.sh 42 SLUG=chi
 expect_ok ./scripts/start-issue.sh 42 SLUG=child
 expect_ok env HARNESS_BASE_BRANCH="$PARENT" ./scripts/start-issue.sh 42 SLUG=child
 expect_refusal "already uses ${PARENT}" env HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh 42 SLUG=child
+# The issue title may have changed; the branch in the worktree decides.
+expect_ok env HARNESS_BASE_BRANCH="$PARENT" ./scripts/start-issue.sh 42
+expect_refusal "already uses ${PARENT}" env HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh 42
 [ "$(git config "branch.${CHILD}.gh-merge-base")" = "$PARENT" ] || fail "a refused restart changed the record"
 
 expect_ok ./scripts/start-issue.sh 43 SLUG=plain
@@ -166,7 +174,12 @@ write_record() { # <base>
     '{headRefName:$branch,headRefOid:$head,baseRefName:$base,headRepository:{nameWithOwner:"example/test"},
       isCrossRepository:false,state:"MERGED",mergedAt:"2026-01-01T00:00:00Z",number:123,mergeCommit:{oid:$merge}}' >"$GH_RECORD"
 }
+# The approval covers the change against the parent, so no other target may merge.
+write_record main
+expect_refusal "targets main, not ${PARENT}" ./scripts/create-pr.sh
+expect_refusal "targets main, not ${PARENT}" ./scripts/merge-pr.sh --squash --delete-branch
 write_record "$PARENT"
+expect_ok ./scripts/create-pr.sh
 expect_ok ./scripts/merge-pr.sh --squash
 cd "$R"
 finish() { env FORCE=1 DELETE_BRANCH=1 ./scripts/finish-issue.sh 42 SLUG=child; }

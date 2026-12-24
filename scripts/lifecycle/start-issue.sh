@@ -11,7 +11,8 @@
 #      created on top of a healthy environment. (Set SKIP_INIT=1 to bypass — for
 #      scripted tests only; it defeats the purpose otherwise.)
 #   2. Derive a slug from the issue title (gh) → branch feature/issue-NN-<slug>.
-#   3. Create a worktree at <repo>/.worktrees/issue-NN on that branch (off main).
+#   3. Create a worktree at <repo>/.worktrees/issue-NN on that branch (off main,
+#      or off the parent branch in HARNESS_BASE_BRANCH for a child issue).
 #   4. Scaffold .copilot-tracking/issues/issue-NN/ (feature_list.json, progress.md)
 #      if missing.
 #   5. Print the cd path + next steps. Idempotent: never clobbers an existing
@@ -107,7 +108,7 @@ if [ "${SKIP_INIT:-0}" = "1" ]; then
 else
   bold "==> Running preflight (./scripts/init.sh)"
   preflight_rc=0
-  "${ROOT}/scripts/init.sh" || preflight_rc=$?
+  env -u HARNESS_BASE_BRANCH "${ROOT}/scripts/init.sh" || preflight_rc=$?
   if [ "$preflight_rc" -ne 0 ]; then
     trace_span lifecycle \
       "harness.lifecycle_step=preflight" \
@@ -133,6 +134,11 @@ if declare -F harness_identity_configure_git >/dev/null 2>&1; then
   harness_identity_configure_git "$ROOT"
 fi
 resolve_issue_env "$ISSUE_NUM" "$SLUG_ARG"
+# An existing worktree decides its branch, even when the issue title has changed.
+if [ -e "$WORKTREE_DIR" ]; then
+  wt_branch="$(git -C "$WORKTREE_DIR" symbolic-ref --quiet --short HEAD || true)"
+  [ -z "$wt_branch" ] || BRANCH="$wt_branch"
+fi
 bold "==> Issue ${ISSUE_NUM}"
 echo "  branch:   ${BRANCH}"
 echo "  worktree: ${WORKTREE_DIR}"

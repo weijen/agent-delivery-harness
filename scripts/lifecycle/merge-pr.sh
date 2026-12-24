@@ -146,6 +146,16 @@ head_sha="$(jq -er --argjson pr "$pr_number" '
 if [ -n "$requested_head" ] && [ "$requested_head" != "$head_sha" ]; then
   red "Requested head does not match PR candidate"; exit 1
 fi
+# Review and evidence cover a child issue only against its parent branch.
+base_branch="$(harness_base_branch)"
+if [ "$base_branch" != main ]; then
+  pr_base="$(jq -r '.base.ref' <<<"$snapshot")"
+  if [ "$pr_base" != "$base_branch" ]; then
+    red "✗ PR #${pr_number} targets ${pr_base}, not ${base_branch}."
+    echo "  Correct it with: gh pr edit ${pr_number} --base ${base_branch}"
+    exit 1
+  fi
+fi
 
 # --- 2. Gate on green CI ----------------------------------------------------
 TRACE_STAGE="ci_checks"
