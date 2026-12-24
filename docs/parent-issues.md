@@ -77,8 +77,10 @@ computer with Docker, `jq` and a `gh` login.
 
 **Prepare once.**
 
-1. Build the image: `docker build -t harness-fleet scripts/fleet`. If the project needs
-   more tools, build an image `FROM harness-fleet` and name it in `FLEET_IMAGE`.
+1. If the project needs more tools than Node.js, Python, Git and the harness tools, build
+   `docker build -t harness-fleet scripts/fleet`, then your own image `FROM harness-fleet`,
+   and name it in `FLEET_IMAGE`. Otherwise the launcher builds its image when it needs it.
+   If this computer cannot use the public npm registry, set `NPM_CONFIG_REGISTRY`.
 2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
    for this repository only. Contents, issues, pull requests and workflows need write
    access; actions and commit statuses need read access. Create a second one with only
@@ -114,8 +116,10 @@ can influence a session that holds the repository token. Use this only where you
 who can write there. Commits are signed with a key made in the container, so GitHub
 shows them as unverified.
 
-Finished containers stay, so you can inspect them. Remove them with
-`docker rm -f $(docker ps -aq --filter label=fleet.parent=<owner>/<repository>#<parent>)`.
+**Cleanup.** The launcher removes the container of each finished child, and at the end the
+orchestrator's container and its own image if nothing uses it. It saves the session logs in
+`.copilot-tracking/fleet/<parent>/` first. The container of an open issue stays, so that its
+worker can continue. Your own image also stays.
 
 ## Deliver a child
 
