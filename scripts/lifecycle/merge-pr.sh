@@ -160,7 +160,42 @@ fi
 # --- 2. Gate on green CI ----------------------------------------------------
 TRACE_STAGE="ci_checks"
 bold "==> Verifying CI checks for PR #${pr_number}"
+# A fine-grained key cannot list the checks of a private repository. It can read
+# GitHub's overall result, which covers every check, and the jobs of this
+# repository. Print both in the form of `gh pr checks --json name,state,link`.
+restricted_checks() {
+  local overall runs id jobs checks
+  # GraphQL, not Bash, binds the query variables.
+  # shellcheck disable=SC2016
+  overall="$(gh api graphql -F 'owner={owner}' -F 'repo={repo}' -F pr="$pr_number" \
+    -f query='query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo){
+      pullRequest(number:$pr){headRefOid statusCheckRollup{state}}}}')" || return 1
+  checks="$(jq -ec --arg sha "$head_sha" '.data.repository.pullRequest | select(.headRefOid == $sha)
+    | [{name:"All checks", state:(.statusCheckRollup.state // "MISSING"), link:""}]' <<<"$overall")" || return 1
+  runs="$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=${head_sha}&event=pull_request&per_page=100")" || return 1
+  for id in $(jq -r '.workflow_runs | group_by(.workflow_id)[] | max_by(.run_number) | .id' <<<"$runs"); do
+    jobs="$(gh api "repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100")" || return 1
+    checks="$(jq -c --argjson checks "$checks" '$checks + [.jobs[] | {name, link:.html_url,
+      state:(if .status == "completed" then (.conclusion | ascii_upcase) else "PENDING" end)}]' <<<"$jobs")" || return 1
+  done
+  printf '%s\n' "$checks"
+}
+list_checks() {
+  if [ "$restricted_key" -eq 1 ]; then restricted_checks; else gh pr checks "$pr_number" --json name,state,link; fi
+}
+restricted_key=0
 checks_out="$(gh pr checks "$pr_number" 2>&1)" && checks_rc=0 || checks_rc=$?
+if [ "$checks_rc" -ne 0 ] && [[ "$checks_out" == *"Resource not accessible by personal access token"* ]]; then
+  restricted_key=1
+  checks_out="$(restricted_checks)" || { red "✗ Refusing to merge PR #${pr_number}: this key cannot read the check results."; exit 1; }
+  # "All checks" is not one check, so it must not count as "fail" for G2 below.
+  checks_out="$(jq -r '.[] | [.name, (if .state == "SUCCESS" then "pass"
+      elif .state == "SKIPPED" or .state == "NEUTRAL" then "skipping"
+      elif .state == "PENDING" or .state == "EXPECTED" or .state == "MISSING" then "pending"
+      elif .link == "" then "not green" else "fail" end), .link] | @tsv' <<<"$checks_out")"
+  checks_rc=0
+  if cut -f2 <<<"$checks_out" | grep -Eqv '^(pass|skipping)$'; then checks_rc=1; fi
+fi
 if [ "$checks_rc" -ne 0 ]; then
   printf '%s\n' "$checks_out"
   red "✗ Refusing to merge PR #${pr_number}: required CI checks are not green (still pending or failing)."
@@ -259,7 +294,7 @@ require_actions_job() {
       ' >/dev/null || return 1
   fi
 }
-current_checks="$(gh pr checks "$pr_number" --json name,state,link)"
+current_checks="$(list_checks)"
 if ! jq -e 'type == "array" and length > 0 and all(.[];
     .state == "SUCCESS" or .state == "NEUTRAL" or .state == "SKIPPED")' \
     <<<"$current_checks" >/dev/null; then

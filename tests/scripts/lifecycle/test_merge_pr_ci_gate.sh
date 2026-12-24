@@ -71,6 +71,23 @@ cat > "${BIN}/gh" <<'EOF'
 set -uo pipefail
 # shellcheck source=/dev/null
 source "$MERGE_FIXTURE"
+# A repository-only key: no check details, only the overall result and the jobs.
+if [ -n "${FAKE_OVERALL:-}" ]; then
+  denied='GraphQL: Resource not accessible by personal access token (node.statusCheckRollup)'
+  case "$*" in
+    'pr checks '*) echo "$denied" >&2; exit 1 ;;
+    'api graphql '*'contexts('*) echo "$denied" >&2; exit 1 ;;
+    'api graphql '*)
+      jq -nc --arg head "$(git rev-parse HEAD)" --arg state "$FAKE_OVERALL" \
+        '{data:{repository:{pullRequest:{headRefOid:$head,statusCheckRollup:(if $state == "none" then null else {state:$state} end)}}}}'
+      exit ;;
+    *'actions/runs?head_sha='*) echo '{"workflow_runs":[{"id":9,"workflow_id":1,"run_number":1},{"id":10,"workflow_id":1,"run_number":2}]}'; exit ;;
+    *'actions/runs/10/jobs'*)
+      merge_fixture_response api 'repos/{owner}/{repo}/actions/jobs/20' \
+        | jq -c '{jobs:[. + {html_url:"https://github.com/example/test/actions/runs/10/job/20"}]}'
+      exit ;;
+  esac
+fi
 merge_fixture_response "$@" && exit 0
 case "$1 $2" in
   "auth token")
@@ -170,6 +187,16 @@ res="$(FAKE_EVIDENCE=empty-association FAKE_CHECKS_OUT='checks pass' run_merge "
 if [ "${res%%$'\n'*}" != 0 ] || [ ! -e "$SENTINEL" ]; then
   fail "successful current PR job with matching head and empty run.pull_requests was refused"
 fi
+
+# A repository-only key reaches the same decisions as a normal login.
+res="$(FAKE_OVERALL=SUCCESS run_merge "$SENTINEL")"
+[ "${res%%$'\n'*}" = 0 ] && [ -f "$SENTINEL" ] || fail "green checks refused with a repository-only key: $res"
+# "none" as job evidence: this repository's own job is green, another check decides.
+for case in none:PENDING none:EXPECTED none:FAILURE none:ERROR none:none pending:PENDING failure:FAILURE \
+  cancelled:FAILURE skipped:SUCCESS unrelated:SUCCESS wrong-job:SUCCESS stale:SUCCESS run-failed:SUCCESS empty-association:SUCCESS; do
+  res="$(FAKE_EVIDENCE="${case%:*}" FAKE_OVERALL="${case#*:}" run_merge "$SENTINEL")"
+  [ "${res%%$'\n'*}" != 0 ] && [ ! -e "$SENTINEL" ] || fail "merge attempted with a repository-only key for $case"
+done
 
 # A successful merge command is not authoritative merge confirmation.
 SENTINEL="${TMP_DIR}/unconfirmed.log"
