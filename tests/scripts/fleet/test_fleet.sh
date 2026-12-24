@@ -130,6 +130,7 @@ new_world() {
   echo 1000 >"$W/clock"; echo 0 >"$W/round"; echo open >"$W/parent"
   touch "$W/sessions" "$W/board" "$W/calls"
   git init -q "$W/origin"
+  git -C "$W/origin" config maintenance.auto false # no background work while it is cloned
   mkdir "$W/origin/.github"; touch "$W/origin/.github/keep"
   git -C "$W/origin" add .
   git -C "$W/origin" -c user.name=T -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm seed
