@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.57.0 (2026-12-24)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.56.0
+  ([`5559ada`](https://github.com/weijen/agent-delivery-harness/commit/5559adaea703d759f3c166a6ea9d09d7d3ac1086))
+
+### Features
+
+- **#654**: Add a portable Azure DevOps skill
+  ([#655](https://github.com/weijen/agent-delivery-harness/pull/655),
+  [`66cd26c`](https://github.com/weijen/agent-delivery-harness/commit/66cd26c008b4b67db74ffb78b886c1bbbda1bdc9))
+
+
 ## v0.56.0 (2026-12-24)
 
 ### Bug Fixes
