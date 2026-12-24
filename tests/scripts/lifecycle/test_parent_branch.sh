@@ -88,6 +88,8 @@ git -C "$R" config commit.gpgsign false
 git -C "$R" add .
 git -C "$R" commit -qm seed
 git clone -q --bare "$R" "$ORIGIN"
+# A push does not pass the settings above to the receiving repository.
+git -C "$ORIGIN" config receive.autogc false
 git -C "$R" remote add origin "$ORIGIN"
 
 advance() { # <branch> <file> <text> — another worker pushes to origin

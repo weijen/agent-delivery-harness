@@ -203,6 +203,9 @@ layout_moves:
   - from: scripts/issue-status.sh
     to: scripts/lifecycle/issue-status.sh
     public_entrypoint: scripts/issue-status.sh
+  - from: scripts/fleet.sh
+    to: scripts/fleet/fleet.sh
+    public_entrypoint: scripts/fleet.sh
   - from: scripts/init.sh
     to: scripts/lifecycle/init.sh
     public_entrypoint: scripts/init.sh
@@ -332,6 +335,15 @@ scripts:
   - id: issue-status-implementation
     path: scripts/lifecycle/issue-status.sh
     role: Give an issue exactly one status label.
+  - id: fleet
+    path: scripts/fleet.sh
+    role: Stable public fleet entrypoint.
+  - id: fleet-implementation
+    path: scripts/fleet/fleet.sh
+    role: Run the children of a parent issue in containers.
+  - id: fleet-container-setup
+    path: scripts/fleet/setup.sh
+    role: Prepare a new container for one session.
   - id: check-feature-list
     path: scripts/validation/check-feature-list.sh
     role: Validate per-issue feature_list.json structure and completion.

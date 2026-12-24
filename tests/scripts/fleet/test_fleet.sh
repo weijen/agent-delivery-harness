@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# fleet.sh starts ready children once, wakes the orchestrator, survives restarts
+# and failures, and updates the board (issue #645). Docker, GitHub, the keychain
+# and the clock are replaced; commands "in a container" run in a local folder.
+# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_DIR}"' EXIT
+export W="${TMP_DIR}/world" REAL_DATE
+REAL_DATE="$(command -v date)"
+unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
+
+fail() {
+  cat "${W}/out" "${W}/sessions" "${W}/board" >&2 || true
+  printf 'FAIL: %s\n' "$*" >&2
+  exit 1
+}
+
+mkdir -p "${TMP_DIR}/bin" "${TMP_DIR}/repo/scripts"
+cp -R "${ROOT}/scripts/fleet" "${ROOT}/scripts/fleet.sh" "${TMP_DIR}/repo/scripts/"
+git -C "${TMP_DIR}/repo" init -q
+git -C "${TMP_DIR}/repo" config user.name 'Harness Test'
+git -C "${TMP_DIR}/repo" config user.email 'harness-test@example.invalid'
+export FLEET_SETUP="${ROOT}/scripts/fleet/setup.sh"
+mkdir "${TMP_DIR}/repo/.github"
+echo 'HARNESS_GH_ACCOUNT=fixture' >"${TMP_DIR}/repo/.github/harness-identity.env"
+
+cat >"${TMP_DIR}/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "docker $*" >>"$W/calls"
+case "$1" in
+  inspect) [ -d "$W/box/$2" ] ;;
+  start) [ -d "$W/box/$2" ] ;;
+  ps) ls "$W/box" ;;
+  rm) rm -rf "${W:?}/box/$3" ;;
+  cp) ;;
+  run)
+    while [ "$1" != --name ]; do shift; done
+    mkdir "$W/box/$2" ;;
+  exec)
+    shift; input=/dev/null
+    while [[ "$1" == -* ]]; do
+      case "$1" in
+        -e) [ -n "${!2:-}" ] || { echo "empty $2" >&2; exit 1; }; shift ;;
+        -i) input=/dev/stdin ;;
+      esac
+      shift
+    done
+    export HOME="$W/box/$1"; name="$1"; shift
+    if [ "${2:-}" = /tmp/fleet-setup.sh ]; then
+      if [ -e "$W/setup-fails" ]; then exit 1; fi
+      # The real setup, with a local repository in place of GitHub.
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.${W}/origin.insteadOf" \
+        GIT_CONFIG_VALUE_0=https://github.com/example/project.git
+      bash "$FLEET_SETUP" "${@:3}" <"$input"
+    else
+      BOX="$name" "$@" <"$input"
+    fi ;;
+esac
+SH
+# A session runs while the file "running" exists.
+cat >"${TMP_DIR}/bin/flock" <<'SH'
+#!/usr/bin/env bash
+if [ "$2" != -o ]; then [ ! -e "$HOME/fleet/running" ]; exit; fi
+touch "$HOME/fleet/running"
+printf 'session %s %s\n' "$BOX" "${*:4}" | tr '\n' ' ' >>"$W/sessions"; echo >>"$W/sessions"
+echo '{"type":"assistant.message","data":{"content":"I need a decision"}}'
+# Real sessions write thousands of streaming events after a message.
+for ((i = 0; i < 500; i++)); do echo '{"type":"assistant.message_delta"}'; done
+SH
+cat >"${TMP_DIR}/bin/gh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "gh $*" >>"$W/calls"
+if [ -e "$W/github-down" ]; then echo "API rate limit exceeded" >&2; exit 1; fi
+case "$1 $2" in
+  "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
+  "auth setup-git") ;;
+  "repo view") echo example/project ;;
+  "api repos/example/project/issues/1") cat "$W/parent" ;;
+  "api repos/example/project/issues/1/sub_issues?per_page=100")
+    # Things can change just before and just after GitHub answers.
+    source "$W/world.sh"
+    round="$(cat "$W/round")"
+    if [ "$(type -t "before_$round")" = function ]; then "before_$round"; fi
+    jq -s . "$W"/issues/*
+    if [ "$(type -t "after_$round")" = function ]; then "after_$round"; fi ;;
+  "issue edit")
+    [ "$4 $5" = "--remove-label ready" ]
+    jq -c '.labels |= map(select(.name != "ready"))' "$W/issues/$3" >"$W/new"; mv "$W/new" "$W/issues/$3" ;;
+  "label create") ;;
+  "project "*)
+    [ ! -e "$W/board-down" ] || exit 1
+    case "$2" in
+      view) echo PROJECT ;;
+      field-list) echo '{"id":"FIELD","options":[{"id":"opt-todo","name":"To do"},{"id":"opt-progress","name":"In progress"},{"id":"opt-done","name":"Done"}]}' ;;
+      item-add) echo "item-${7##*/}" ;;
+      item-edit) echo "$4 ${10}" >>"$W/board" ;;
+    esac ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+SH
+# Like secret-tool on Linux, this prints no newline.
+# shellcheck disable=SC2016 # written to the fake command
+printf '#!/usr/bin/env bash\nprintf "secret-of-%%s" "$3"\n' >"${TMP_DIR}/bin/security"
+# The clock moves only when the launcher sleeps; then the scenario's next step runs.
+cat >"${TMP_DIR}/bin/date" <<'SH'
+#!/usr/bin/env bash
+if [ "$*" = +%s ]; then cat "$W/clock"; else exec "$REAL_DATE" "$@"; fi
+SH
+cat >"${TMP_DIR}/bin/sleep" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo $(($(cat "$W/clock") + $1)) >"$W/clock"
+echo "sleep $1" >>"$W/calls"
+round=$(($(cat "$W/round") + 1)); echo "$round" >"$W/round"
+if [ "$round" -gt 60 ]; then echo "the launcher never stopped" >&2; kill "$PPID"; fi
+source "$W/world.sh"
+"step_$round" 2>/dev/null || [ "$(type -t "step_$round")" != function ]
+SH
+chmod +x "${TMP_DIR}/bin/"*
+export PATH="${TMP_DIR}/bin:${PATH}"
+
+new_world() {
+  rm -rf "$W" "${TMP_DIR}/repo/.copilot-tracking"
+  mkdir -p "$W/box" "$W/issues"
+  echo 1000 >"$W/clock"; echo 0 >"$W/round"; echo open >"$W/parent"
+  touch "$W/sessions" "$W/board" "$W/calls"
+  git init -q "$W/origin"
+  git -C "$W/origin" config maintenance.auto false # no background work while it is cloned
+  mkdir "$W/origin/.github"; touch "$W/origin/.github/keep"
+  git -C "$W/origin" add .
+  git -C "$W/origin" -c user.name=T -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm seed
+  cat >"$W/world.sh" <<'SH'
+issue() { # <number> <state> <open blockers> <labels...>
+  local number="$1" state="$2" blockers="$3"; shift 3
+  jq -nc --argjson n "$number" --arg s "$state" --argjson b "$blockers" '{number:$n, state:$s,
+    labels:($ARGS.positional | map({name:.})), html_url:"https://github.com/example/project/issues/\($n)",
+    issue_dependencies_summary:{blocked_by:$b}}' --args "$@" >"$W/issues/$number"
+}
+ends() { rm "$W/box/fleet-project-$1/fleet/running"; }
+SH
+  # shellcheck source=/dev/null
+  source "$W/world.sh"
+}
+# Later steps may use issue and ends, and run after each round of the launcher.
+steps() { cat >>"$W/world.sh"; }
+fleet() { "${TMP_DIR}/repo/scripts/fleet.sh" "$@" >>"$W/out" 2>&1; }
+started() { grep -c "^session fleet-project-$1 " "$W/sessions" || true; }
+expect_started() { [ "$(started "$1")" = "$2" ] || fail "#$1 started $(started "$1") times, not $2"; }
+
+# --- A complete parent: parallel, blocked, stopped, continued, closed --------------
+new_world
+issue 2 open 0 ready status:todo; issue 3 open 0 ready status:todo; issue 4 open 1 ready status:todo
+steps <<'SH'
+step_1() { issue 2 open 0 status:in-progress; touch "$W/first-round"; cp "$W/sessions" "$W/first-sessions"; ends 1; }
+step_2() { ends 3; }
+step_3() { issue 3 open 0 ready status:in-progress; ends 1; }
+step_4() { ends 2; issue 2 closed 0 status:done; issue 4 open 0 ready status:todo; }
+step_5() { ends 3; ends 4; ends 1; issue 3 closed 0 status:done; issue 4 closed 0 status:done; }
+step_7() { echo closed >"$W/parent"; ends 1; }
+SH
+FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
+[ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = 'fleet-project-1 fleet-project-2 fleet-project-3' ] \
+  || fail "the first round did not start the orchestrator and exactly the two free children"
+expect_started 2 1; expect_started 3 2; expect_started 4 1
+[ "$(cat "$W/box/fleet-project-2/repo/.github/harness-identity.env")" = HARNESS_GH_ACCOUNT=fixture ] \
+  || fail "the container did not get the identity file"
+grep -Eq '^session fleet-project-3 copilot --continue ' "$W/sessions" || fail "the stopped worker did not continue"
+grep -Fq 'The worker for #3 stopped before the issue was closed. Its last message: I need a decision' "$W/sessions" \
+  || fail "the orchestrator was not told about the stopped worker"
+[ "$(grep -o 'Child #2 is closed' "$W/sessions" | wc -l | tr -d ' ')" = 1 ] || fail "a closed child was not reported once"
+grep -Fxq 'item-2 opt-progress' "$W/board" || fail "the board misses a running child"
+grep -Fxq 'item-4 opt-done' "$W/board" || fail "the board misses a closed child"
+[ "$(sort "$W/board" | uniq -d)" = '' ] || fail "the board was updated without a change"
+if grep -Fq 'secret-of' "$W/calls" "$W/out" "$W/sessions" || grep -RFq 'secret-of' "${TMP_DIR}/repo/.copilot-tracking"; then
+  fail "a secret appears in arguments or logs"
+fi
+if grep '^docker run' "$W/calls" | grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock'; then fail "a container can reach the host"; fi
+if grep '^sleep' "$W/calls" | awk '$2 < 30 { bad=1 } END { exit !bad }'; then fail "GitHub is asked too often"; fi
+
+# --- Restart: nothing starts twice, and nothing that happened is lost ---------------
+new_world
+issue 2 open 0 ready
+steps <<'SH'
+step_1() { kill "$PPID"; }
+step_2() { ends 1; }
+step_3() { echo closed >"$W/parent"; ends 1; }
+SH
+if fleet run 1; then fail "the launcher was not interrupted"; fi
+issue 2 closed 0 ready
+rm "$W/box/fleet-project-2/fleet/running"
+fleet run 1 || fail "the restarted launcher failed"
+expect_started 2 1
+grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end during the restart was lost"
+# A label that remained after a start does not start the child again.
+new_world
+issue 2 open 0 ready
+mkdir -p "$W/box/fleet-project-2/fleet"; touch "$W/box/fleet-project-2/fleet/running"
+steps <<'SH'
+step_1() { echo closed >"$W/parent"; ends 1; }
+SH
+fleet run 1 || fail "the launcher failed with a running child"
+expect_started 2 0
+if grep -q ready "$W/issues/2"; then fail "the remaining label was not removed"; fi
+
+# --- Changes while the launcher looks around ------------------------------------------
+new_world
+issue 2 open 0 ready
+steps <<'SH'
+step_1() { ends 1; }
+after_2() { issue 2 closed 0; ends 2; }
+step_4() { ends 1; }
+step_5() { issue 3 open 0; }
+after_6() { issue 3 open 0 ready; ends 1; }
+before_8() { ends 3; issue 3 open 0 ready; }
+step_10() { echo closed >"$W/parent"; }
+SH
+fleet run 1 || fail "the launcher stopped although a child was ready"
+if grep -Fq 'worker for #2 stopped' "$W/sessions"; then fail "a closed child was reported as stopped"; fi
+grep -Fq 'Child #2 is closed' "$W/sessions" || fail "a closed child was not reported"
+expect_started 3 2
+
+# --- Failures: setup, GitHub, the board, a limit, and nothing left to do -------------
+new_world
+issue 2 open 0 ready; issue 3 open 0 ready
+touch "$W/setup-fails" "$W/board-down"
+steps <<'SH'
+step_10() { rm "$W/setup-fails"; }
+step_20() { touch "$W/github-down"; }
+step_22() { rm "$W/github-down"; }
+step_29() { cp "$W/sessions" "$W/limited"; }
+step_30() { ends 2; issue 2 closed 0; }
+step_31() { ends 1; }
+step_33() { ends 3; issue 3 closed 0; ends 1; }
+step_36() { ends 1; }
+step_37() { ends 1; }
+SH
+if FLEET_BOARD=7 FLEET_MAX_WORKERS=1 fleet run 1; then fail "a parent that cannot continue was reported as finished"; fi
+[ "$(grep -c '#2 container setup failed' "$W/out")" -le 4 ] || fail "setup is retried without increasing waits"
+expect_started 2 1; expect_started 3 1
+if grep -q 'fleet-project-3 ' "$W/limited"; then fail "the limit was ignored"; fi
+grep -Fq 'GitHub did not answer' "$W/out" || fail "GitHub's limit was not reported"
+grep -Fq 'The board was not updated; work continues' "$W/out" || fail "the missing board was not reported"
+[ "$(grep -c 'gh project view' "$W/calls")" -le 8 ] || fail "the board is retried too often"
+grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" || fail "the end was not explained"
+
+# The limit counts a running child that comes later in the list.
+new_world
+issue 2 open 0 ready; issue 3 open 0
+mkdir -p "$W/box/fleet-project-3/fleet"; touch "$W/box/fleet-project-3/fleet/running"
+steps <<'SH'
+step_2() { echo closed >"$W/parent"; ends 1; }
+SH
+FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+expect_started 2 0
+
+fleet status 1 || fail "status failed"
+tail -4 "$W/out" | grep -Fq '#3 ' || fail "status does not show the workers"
+
+echo "fleet checks passed"

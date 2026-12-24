@@ -17,6 +17,10 @@ scripts/lifecycle/init.sh
 scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
+scripts/fleet.sh
+scripts/fleet/fleet.sh
+scripts/fleet/setup.sh
+scripts/fleet/Dockerfile
 scripts/install-harness.sh
 scripts/install/install-harness.sh
 scripts/install-ci-tool.sh

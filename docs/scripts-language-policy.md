@@ -92,6 +92,8 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
   without a flat wrapper. Source-only version synchronization and its release
   sensors also use these categories; PSR calls the canonical command directly,
   preserving caller cwd rather than anchoring version writes to the script.
+  The optional container launcher lives in `scripts/fleet/`, behind public
+  `scripts/fleet.sh`, with its sensor in `tests/scripts/fleet/`.
   `layout_moves` in `docs/harness-contract.yml`
   records exact old-to-new identities as each stage lands.
 - **Preserve contracts during relocation.** Keep only intentional documented

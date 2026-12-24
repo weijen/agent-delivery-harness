@@ -7,6 +7,7 @@ The rule of one delivering agent and one reviewer still applies inside each issu
 
 - Orchestrator: [plan](#plan), [run](#run-the-children), then [finish](#finish-the-parent).
 - Worker: go to [deliver a child](#deliver-a-child).
+- Owner: to run all of it unattended, see [containers](#run-the-children-in-containers).
 
 There is one level of children: a child is never split again. Deliver one parent
 at a time.
@@ -67,6 +68,54 @@ Write down exact text, limits and order when they matter. A worker cannot guess 
 5. If a worker stops, read its last comment, its branch and its worktree. Correct the
    issue if needed, then start a new session that continues the work, or finish the
    child yourself as its worker. Keep finished work. Other children can continue.
+
+## Run the children in containers
+
+This is optional. `./scripts/fleet.sh` runs the orchestrator and every worker in its
+own Docker container, so nobody has to start sessions. It needs a macOS or Linux
+computer with Docker, `jq` and a `gh` login.
+
+**Prepare once.**
+
+1. Build the image: `docker build -t harness-fleet scripts/fleet`. If the project needs
+   more tools, build an image `FROM harness-fleet` and name it in `FLEET_IMAGE`.
+2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+   for this repository only. Contents, issues, pull requests and workflows need write
+   access; actions and commit statuses need read access. Create a second one with only
+   the account permission **Copilot Requests**.
+3. Save them in the keychain as `fleet-<repository name>` and `fleet-copilot`. On macOS:
+   `security add-generic-password -a "$USER" -s fleet-copilot -w`. On Linux:
+   `secret-tool store --label=fleet service fleet-copilot`.
+
+**Run.** After the owner approves the plan, start this in the main checkout:
+
+```sh
+./scripts/fleet.sh run <parent>      # continues until the parent is closed
+./scripts/fleet.sh status <parent>   # in another terminal
+```
+
+You can stop `run` with Ctrl+C and start it again. The sessions continue without it.
+It ends with an error if nothing is running and nothing can start.
+
+**Orchestrator.** Do not start sessions yourself. Add the label `ready` to each child that
+can start, or to a stopped child that must continue, then end your turn. The launcher
+wakes you when a child closes or its worker stops.
+
+| Setting | Meaning |
+| --- | --- |
+| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. |
+| `FLEET_MAX_WORKERS` | Most workers at the same time. The default is no limit. |
+| `FLEET_MODEL` | Copilot model. |
+| `FLEET_IMAGE`, `FLEET_REPO_KEY`, `FLEET_COPILOT_KEY` | Other image or keychain item names. |
+
+**Know the limits.** Containers have no host folders, Docker access or host signing key,
+but they can use the internet. Everything in the repository, including text from issues,
+can influence a session that holds the repository token. Use this only where you trust
+who can write there. Commits are signed with a key made in the container, so GitHub
+shows them as unverified.
+
+Finished containers stay, so you can inspect them. Remove them with
+`docker rm -f $(docker ps -aq --filter label=fleet.parent=<owner>/<repository>#<parent>)`.
 
 ## Deliver a child
 
