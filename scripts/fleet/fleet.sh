@@ -133,13 +133,13 @@ start() { # <issue> <prompt> — start or continue a session; it outlives this l
   log "#$1 session started"
 }
 
-remove() { # <issue> — save the session log, then remove the container
+remove() { # <issue> — save the session log, then remove the container if its session has ended
   local name saved="${STATE}/$1.log.jsonl"
   name="$(container "$1")"
-  due "cleanup-$1" || return 1
-  if ! docker exec "$name" bash -c 'cat ~/fleet/log.jsonl' >"${saved}.new" 2>/dev/null || ! mv "${saved}.new" "$saved"; then
+  # The free lock is proof. An earlier answer can be missing or old.
+  if ! docker exec "$name" bash -c 'flock -n ~/fleet/lock true && cat ~/fleet/log.jsonl' >"${saved}.new" 2>/dev/null || ! mv "${saved}.new" "$saved"; then
     later "cleanup-$1"
-    log "#$1 container stays: its log was not saved"
+    log "#$1 container stays: its session runs, or its log was not saved"
   elif ! docker rm -f "$name" >/dev/null; then
     later "cleanup-$1"
     log "#$1 container was not removed"
@@ -151,7 +151,7 @@ remove() { # <issue> — save the session log, then remove the container
 clean_up() { # <sessions> <children> — the parent is finished
   local number
   { echo "$PARENT"; jq -r '.[] | select(.state == "closed") | .number' <<<"$2"; } | while read -r number; do
-    if grep -q "^${number} " <<<"$1"; then remove "$number" || true; fi
+    if grep -q "^${number} " <<<"$1"; then remove "$number"; fi
   done
   if [ -z "${FLEET_IMAGE:-}" ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
     if [ -n "$(docker ps -aq --filter "ancestor=${IMAGE}")" ]; then log "The image ${IMAGE} stays: a container uses it"
@@ -233,7 +233,7 @@ run() {
       elif [ "$session" = running ] && [ "$state" = closed ]; then
         finishing=$((finishing + 1))
       elif [ "$session" = reported ] && [ "$state" = closed ] && [ "$parent" = open ]; then
-        remove "$number" || true
+        if due "cleanup-$number"; then remove "$number"; fi
       fi
     done < <(jq -r '.[] | [.number, .state, any(.labels[]; .name == "ready"),
       (.issue_dependencies_summary.blocked_by // 0)] | @tsv' <<<"$children")

@@ -65,6 +65,7 @@ case "$1" in
         GIT_CONFIG_VALUE_0=https://github.com/example/project.git
       bash "$FLEET_SETUP" "${@:3}" <"$input"
     else
+      if [[ "$*" == *'echo running'* ]] && [ -e "$W/probe-fails" ]; then exit 126; fi
       if [[ "$*" == *'cat ~/fleet/log.jsonl'* ]] && [ -e "$W/save-fails" ]; then exit 1; fi
       BOX="$name" "$@" <"$input"
     fi ;;
@@ -249,8 +250,15 @@ SH
 fleet run 1 || fail "a failed cleanup made a finished parent fail"
 [ "$(grep -c . "$W/while-running")" = 4 ] || fail "cleanup did not wait for a running session"
 if [ "$(find "$W/box" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" != 4 ]; then fail "a container was removed without its log"; fi
-grep -Fq '#2 container stays: its log was not saved' "$W/out" || fail "the failed cleanup was not reported"
+grep -Fq '#2 container stays: its session runs, or its log was not saved' "$W/out" || fail "the failed cleanup was not reported"
 rm "$W/save-fails"
+# Docker does not answer the question whether the session runs.
+touch "$W/probe-fails" "$W/box/fleet-project-1/fleet/running"
+fleet run 1 || fail "an unanswered question made a finished parent fail"
+[ -e "$W/box/fleet-project-1" ] || fail "a running session was deleted because Docker did not answer"
+[ ! -e "$W/box/fleet-project-2" ] || fail "an earlier failure still delays the last cleanup"
+mkdir -p "$W/box/fleet-project-2/fleet"; echo '{}' >"$W/box/fleet-project-2/fleet/log.jsonl"
+rm "$W/probe-fails" "$W/box/fleet-project-1/fleet/running"
 echo other-project >"$W/image-users"
 touch "$W/box/fleet-project-2/fleet/reported"
 : >"$W/out"
