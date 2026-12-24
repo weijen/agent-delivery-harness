@@ -461,7 +461,10 @@ The installed `.github/workflows/harness-smoke.yml` is selected from
 `profiles/adopter-smoke.yml`. It validates installed shell files,
 customization frontmatter, and the installed harness sensors without assuming
 this repository's Python environment, release history, or L0 evaluation
-authoring assets. Keep your application's language gates in its own CI;
+authoring assets. When a pull request changes no harness file, the job skips the
+harness's own tests, says so and still runs your own sensors. Commit
+`.harness-lock`; without it every pull request runs all tests.
+Keep your application's language gates in its own CI;
 harness smoke is not a substitute for application tests. Developer opt-in
 uses the same portable workflow, including its additional installed sensors.
 Run `bash tests/evals/bin/run-l0-suite.sh` from the developer installation
@@ -521,9 +524,9 @@ with `TRACE_`, `RELEASE_`, `REQUIRE_`, `ARM_`, `REVIEW_GATE_`, `SKIP_`, `POST_PR
 or `CREATE_PR_`, and `ABANDONED`, `FORCE` and `DELETE_BRANCH`. A sensor that needs
 one of them must set it itself.
 
-Preflight, issue startup, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
+Preflight, issue startup, issue status, PR publication, merge and closeout now live in `scripts/lifecycle/`, with their sensors
 under `tests/scripts/lifecycle/`; `scripts/init.sh`, `scripts/start-issue.sh`,
-`scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
+`scripts/issue-status.sh`, `scripts/create-pr.sh`, `scripts/merge-pr.sh` and `scripts/finish-issue.sh`
 remain their stable public entrypoints. Startup refuses invocation through a
 linked checkout before creating state; its public and canonical paths work from
 an unrelated invocation directory.

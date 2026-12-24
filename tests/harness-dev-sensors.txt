@@ -4,6 +4,7 @@
 # Portable developer selection is defined by its asset manifest.
 # Keep entries unique and sorted with LC_ALL=C.
 tests/meta/test_*.sh
+tests/scripts/fleet/test_fleet.sh
 tests/scripts/install/test_install_harness_adopter_profile.sh
 tests/scripts/install/test_install_harness_claude.sh
 tests/scripts/install/test_install_harness_claude_retirement.sh
@@ -13,6 +14,7 @@ tests/scripts/install/test_install_harness_symlinked_parent.sh
 tests/scripts/install/test_install_harness_version_skew.sh
 tests/scripts/install/test_lifecycle_install_layout.sh
 tests/scripts/lifecycle/test_init_gates.sh
+tests/scripts/lifecycle/test_issue_status.sh
 tests/scripts/lifecycle/test_parent_branch.sh
 tests/scripts/maintenance/test_audit_sweep.sh
 tests/scripts/maintenance/test_install_harness_tombstone_exclusion.sh
@@ -22,6 +24,7 @@ tests/scripts/maintenance/test_release_workflow.sh
 tests/scripts/maintenance/test_tombstone_workflow_history.sh
 tests/scripts/test_adopter_smoke_workflow.sh
 tests/scripts/test_adopter_workflow_contract.sh
+tests/scripts/test_adopter_workflow_scope.sh
 tests/scripts/test_customization_frontmatter_validator.sh
 tests/scripts/test_eval_manifest_validator.sh
 tests/scripts/test_run_evals_scorecard.sh

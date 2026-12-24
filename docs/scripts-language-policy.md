@@ -74,7 +74,7 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
   commands, and have no duplicate flat wrappers. `scripts/run-sensors.sh` is
   an intentional public compatibility entrypoint; other validation tools use
   their canonical paths. Preflight, startup, PR publication, merge and closeout live in `scripts/lifecycle/`
-  behind public `scripts/init.sh`, `scripts/start-issue.sh`, `scripts/create-pr.sh`,
+  behind public `scripts/init.sh`, `scripts/start-issue.sh`, `scripts/issue-status.sh`, `scripts/create-pr.sh`,
   `scripts/merge-pr.sh` and `scripts/finish-issue.sh` entrypoints,
   with their sensors in `tests/scripts/lifecycle/`.
   The installer and scaffolder live in `scripts/install/`, with sensors in `tests/scripts/install/`,
@@ -92,6 +92,8 @@ gate on its own trigger, not inherit the reverted pilot's verdict.
   without a flat wrapper. Source-only version synchronization and its release
   sensors also use these categories; PSR calls the canonical command directly,
   preserving caller cwd rather than anchoring version writes to the script.
+  The optional container launcher lives in `scripts/fleet/`, behind public
+  `scripts/fleet.sh`, with its sensor in `tests/scripts/fleet/`.
   `layout_moves` in `docs/harness-contract.yml`
   records exact old-to-new identities as each stage lands.
 - **Preserve contracts during relocation.** Keep only intentional documented

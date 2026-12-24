@@ -53,6 +53,8 @@ jobs:
       - id: core_sensors
         name: Run installed harness sensors
         shell: bash
+        env:
+          SENSOR_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           ./scripts/validation/validate.sh bash -euo pipefail <<'SH'
           source scripts/lib/test-budget-lib.sh
@@ -61,6 +63,21 @@ jobs:
           if [ -z "$discovered" ]; then
             echo "No harness sensor scripts found." >&2
             exit 1
+          fi
+          # .harness-lock names every file the installer owns, including this workflow.
+          owned="$(cut -f2 .harness-lock)" || owned=""
+          if ! grep -Fxq .github/workflows/harness-smoke.yml <<< "$owned" \
+            || ! git merge-base --is-ancestor "${SENSOR_DIFF_BASE:-}" HEAD \
+            || ! changed="$(git diff --no-renames --name-only "$SENSOR_DIFF_BASE" HEAD)"; then
+            echo "Cannot determine the changed files: running all tests."
+          elif grep -Fxq -e .harness-lock -f <(printf '%s\n' "$owned") <<< "$changed"; then
+            echo "Harness files changed: running all tests."
+          else
+            echo "No harness file changed: skipping the harness's own tests."
+            # Skip only exact installed copies; project and customised tests still run.
+            installed="$(sed $'s/\t/  /' .harness-lock | shasum -a 256 -c 2>/dev/null | sed -n 's/: OK$//p')" || true
+            discovered="$(grep -Fxv -f <(printf '%s\n' "$installed") <<< "$discovered")" || [ "$?" -eq 1 ] || exit 1
+            [ -n "$discovered" ] || return 0
           fi
           mapfile -t tests <<< "$discovered"
           rc=0

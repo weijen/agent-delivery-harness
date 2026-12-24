@@ -29,7 +29,8 @@ bypass gates or fabricate completion.
 
 The latest explicit planning-only, review-only, one-feature-only, pause or cancellation
 request governs, even after resumption. Stop for genuine safety, authority or escalation
-blocks; authorization for one issue does not extend to another.
+blocks; authorization for one issue does not extend to another. An approved plan for a
+[parent issue](../../docs/parent-issues.md) covers the children in that plan.
 
 ### Authorization
 
@@ -96,7 +97,8 @@ Workflow per issue:
    crosses a real runtime boundary). If the derived list exceeds 5 features, **STOP before
    implementation** and propose splitting it into 2–3+ issues for the human to decide; include
    footprint analysis to distinguish serial execution from genuinely parallel-safe work, and
-   never silently accept or silently self-split an oversized issue.
+   never silently accept or silently self-split an oversized issue. To deliver it as
+   child issues, follow [parent and child issues](../../docs/parent-issues.md).
 2. **Deliver features with TDD, one at a time.** Start with the smallest real path
    from input to the user's observable result, not complete defensive layers around
    each component. Write the failing test first; never weaken or

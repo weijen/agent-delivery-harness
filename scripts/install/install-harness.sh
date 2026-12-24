@@ -58,6 +58,7 @@ MANAGED_CLEANUP_PATHS=(
 	docs/failure-mode-taxonomy.md
 	docs/observability-and-trace-schema.md
 	docs/github-copilot.md
+	docs/parent-issues.md
 	docs/RELEASING.md
 	docs/evaluation
 	docs/runtime-adapters
@@ -84,7 +85,8 @@ commands, profiles, core sensors and their fixtures, discoverable instructions,
 agents and skills, current runtime contract docs and schemas, and VERSION
 identity. Research, archive, release tooling and optional runtime-adapter guides
 and templates are not default assets. The smoke workflow comes from profiles/adopter-smoke.yml;
-Both modes use that portable workflow, which runs all installed sensors.
+Both modes use that portable workflow, which skips unchanged installed sensors on
+pull requests that change no installed file.
 Developer mode also supplies tests/evals/bin/run-l0-suite.sh for explicit L0 runs.
 Source-only release/history/meta checks stay in the harness repository. Project language gates
 belong in the adopter's own CI. Never touches non-harness project files.
