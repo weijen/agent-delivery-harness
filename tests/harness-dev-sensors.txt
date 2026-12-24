@@ -23,6 +23,7 @@ tests/scripts/maintenance/test_release_workflow.sh
 tests/scripts/maintenance/test_tombstone_workflow_history.sh
 tests/scripts/test_adopter_smoke_workflow.sh
 tests/scripts/test_adopter_workflow_contract.sh
+tests/scripts/test_adopter_workflow_scope.sh
 tests/scripts/test_customization_frontmatter_validator.sh
 tests/scripts/test_eval_manifest_validator.sh
 tests/scripts/test_run_evals_scorecard.sh

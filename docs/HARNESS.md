@@ -1120,7 +1120,12 @@ so the suite needs no secrets and runs on fork PRs.
 Both installed profiles select [the adopter workflow](../profiles/adopter-smoke.yml)
 for that destination. Only the source repository retains the maintainer workflow,
 including applicable Python profile, tombstone-history and source functional gates.
-Python detection precedes environment setup/sync; the independent lock check
+The adopter workflow always runs, but skips the harness's own sensors when the
+pull request changes no file recorded in `.harness-lock`, nor the lock itself.
+It compares with the pull request's own base. If the lock is missing or the
+comparison fails, all sensors run. Project-owned and customized sensors, and the
+shell and frontmatter checks, always run.
+In the source workflow, Python detection precedes environment setup/sync; the independent lock check
 still runs. Historical upgrades and maintenance checks run only for declared
 changes or their explicit boundaries, not through an additional unconditional
 workflow step. Release planning uses PSR no-operation mode; when a release is
