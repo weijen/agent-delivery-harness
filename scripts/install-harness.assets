@@ -82,6 +82,8 @@ schemas/trace-schema.v1.json
 .github/prompts/session-ritual.prompt.md
 .github/skills/_audit-conventions.md
 .github/skills/_review-known-false-positives.md
+.github/skills/azure-devops/SKILL.md
+.github/skills/azure-devops/references/operations.md
 .github/skills/code-review/SKILL.md
 .github/skills/copilot-log-review/SKILL.md
 .github/skills/create-pr/SKILL.md

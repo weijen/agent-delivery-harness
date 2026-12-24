@@ -40,6 +40,11 @@ For reader-focused documents, request the
 guides document type, format, diagrams and ASD-STE100 verification; use it
 alongside any applicable format-specific skill.
 
+For Azure Boards, Repos or Pipelines tasks, the optional
+[`azure-devops` skill](../.github/skills/azure-devops/SKILL.md) provides
+project-agnostic operations guidance. It does not replace the GitHub lifecycle
+or grant authority to change Azure DevOps resources.
+
 Both installer profiles ship the entry point, lifecycle, workflow guide and
 session prompt. Normal installer reconciliation preserves differing adopter
 instructions and reports conflicts; resolve those by incorporating the routing
