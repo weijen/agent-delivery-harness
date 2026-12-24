@@ -515,10 +515,11 @@ _main_root_from_common_dir() {
 # formatted patches (stable patch-id even strips whitespace inside literals).
 # Upstream-only paths disappear relative to the candidate's own merge base.
 _contribution_id() {
-  local commit="$1" top base
+  local commit="$1" top base target
   shift
   top="$(git rev-parse --show-toplevel)" || return 1
-  base="$(git merge-base --all origin/main "$commit")" || return 1
+  target="origin/$(harness_base_branch)"
+  base="$(git merge-base --all "$target" "$commit")" || return 1
   [[ "$base" != *$'\n'* ]] || return 1
   git -C "$top" diff-tree -r -z --raw --no-abbrev --no-renames --ignore-submodules=none \
     "$base" "$commit" -- . "$@" | git hash-object --stdin
@@ -802,13 +803,14 @@ write_marker() {
 # The ordinary docs exception is for local edits, not integration. A merge
 # can have a docs-only tip diff while changing the contribution against main.
 ordinary_docs_lineage() {
-  local from="$1" merges old_base new_base
+  local from="$1" merges old_base new_base target
+  target="origin/$(harness_base_branch)"
   git merge-base --is-ancestor "$from" HEAD || return 1
   merges="$(git rev-list -1 --merges "${from}..HEAD")" || return 1
   [ -z "$merges" ] || return 1
-  if git remote get-url origin >/dev/null 2>&1 || git rev-parse --verify -q origin/main >/dev/null; then
-    old_base="$(git merge-base --all origin/main "$from")" || return 1
-    new_base="$(git merge-base --all origin/main HEAD)" || return 1
+  if git remote get-url origin >/dev/null 2>&1 || git rev-parse --verify -q "$target" >/dev/null; then
+    old_base="$(git merge-base --all "$target" "$from")" || return 1
+    new_base="$(git merge-base --all "$target" HEAD)" || return 1
     [[ "$old_base" != *$'\n'* && "$old_base" == "$new_base" ]] || return 1
   fi
 }
@@ -849,7 +851,7 @@ case "$command" in
     # Approval attests to review. The explicit final pre-PR gate produces the
     # separate computational evidence required by publication.
     # Store the exact branch contribution in the existing two-line marker.
-    # Returns blank when origin/main is unavailable: carry fails closed later.
+    # Returns blank when the base branch is unavailable: carry fails closed later.
     _patch_id=""
     _patch_id="$(_contribution_id HEAD 2>/dev/null)" || _patch_id=""
     # Canonical first: a failed main-root write must not leave a local marker
@@ -911,7 +913,7 @@ case "$command" in
     _carry_id=""
     _carry_id="$(_contribution_id HEAD 2>/dev/null)" || _carry_id=""
     if [ -z "$_carry_id" ]; then
-      yellow "⚠ carry-rebase-approval: patch-id computation failed (origin/main unavailable?) — carry impossible"
+      yellow "⚠ carry-rebase-approval: patch-id computation failed (base branch unavailable?) — carry impossible"
       exit 1
     fi
 

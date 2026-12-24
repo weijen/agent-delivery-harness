@@ -139,6 +139,26 @@ echo "  worktree: ${WORKTREE_DIR}"
 
 # --- 3. Create worktree + branch (non-destructive) --------------------------
 trace_lifecycle_arm
+# Closeout keeps the record of a deleted branch; a new branch starts without it.
+if [ ! -e "$WORKTREE_DIR" ] && ! git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
+  git config --unset "branch.${BRANCH}.gh-merge-base" || true
+fi
+base_branch="$(harness_base_branch "$BRANCH")"
+if [ -n "${HARNESS_BASE_BRANCH:-}" ] && [ "$HARNESS_BASE_BRANCH" != "$base_branch" ]; then
+  if [ -e "$WORKTREE_DIR" ] || git config --get "branch.${BRANCH}.gh-merge-base" >/dev/null; then
+    red "✗ ${BRANCH} already uses ${base_branch}; refusing to change it to ${HARNESS_BASE_BRANCH}." >&2
+    exit 1
+  fi
+  base_branch="$HARNESS_BASE_BRANCH"
+  if ! git check-ref-format --branch "$base_branch" >/dev/null 2>&1; then
+    red "✗ Invalid parent branch: ${base_branch}" >&2
+    exit 1
+  fi
+  if ! git fetch origin "+refs/heads/${base_branch}:refs/remotes/origin/${base_branch}"; then
+    red "✗ Parent branch ${base_branch} is not on origin, or origin is unavailable." >&2
+    exit 1
+  fi
+fi
 if [ -e "$WORKTREE_DIR" ]; then
   WORKTREE_REUSED=true
   green "✓ Worktree already exists — reusing it (no changes made)."
@@ -147,9 +167,9 @@ if [ -e "$WORKTREE_DIR" ]; then
   exit 0
 fi
 
-base_ref=main
-if git show-ref --verify --quiet refs/remotes/origin/main; then
-  base_ref=origin/main
+base_ref="$base_branch"
+if git show-ref --verify --quiet "refs/remotes/origin/${base_branch}"; then
+  base_ref="origin/${base_branch}"
 fi
 
 if git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
@@ -157,6 +177,9 @@ if git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
   git worktree add "$WORKTREE_DIR" "$BRANCH"
 else
   git worktree add -b "$BRANCH" "$WORKTREE_DIR" "$base_ref"
+fi
+if [ "$base_branch" != main ]; then
+  git config "branch.${BRANCH}.gh-merge-base" "$base_branch"
 fi
 green "✓ Worktree created at ${WORKTREE_DIR} (base: ${base_ref})"
 

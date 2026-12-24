@@ -7,6 +7,14 @@ green()  { printf '\033[32m%s\033[0m\n' "$*"; }
 yellow() { printf '\033[33m%s\033[0m\n' "$*"; }
 bold()   { printf '\033[1m%s\033[0m\n' "$*"; }
 
+# The branch that <branch> (default: current) merges into. start-issue.sh records
+# a parent branch in the setting that `gh pr create` also reads; others use main.
+harness_base_branch() {
+  local branch="${1:-}"
+  [ -n "$branch" ] || branch="$(git symbolic-ref --quiet --short HEAD || true)"
+  git config --get "branch.${branch}.gh-merge-base" 2>/dev/null || printf 'main\n'
+}
+
 lifecycle_runtime_trace_init() {
   LIFECYCLE_RUNTIME_CALLER="$1"
   local runtime_dir

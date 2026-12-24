@@ -230,7 +230,7 @@ finish__progress_path_safe() {
 }
 
 finish__merged_branch_record() {
-  local branch="$1" pr_number="${2:-}" repository="" repo="" base="" records="" record=""
+  local branch="$1" pr_number="${2:-}" repository="" repo="" base="" records="" record="" recorded=""
   if ! repository="$(GH_REPO='' gh repo view --json nameWithOwner,defaultBranchRef)"; then
     printf 'branch cleanup blocked: repository evidence unavailable.\n' >&2
     return 1
@@ -255,6 +255,9 @@ finish__merged_branch_record() {
     printf 'branch cleanup blocked: merged-PR evidence unavailable.\n' >&2
     return 1
   fi
+  # A child issue merges into its recorded parent branch, not the default branch.
+  recorded="${branch:-$(jq -r '.[0].headRefName // empty' <<<"$records")}"
+  base="$(git config --get "branch.${recorded}.gh-merge-base" || printf '%s' "$base")"
   jq -er --arg branch "$branch" --arg repo "$repo" --arg base "$base" '
     [.[] | select((($branch == "") or .headRefName == $branch) and .state == "MERGED"
       and (.headRefName | type == "string" and length > 0)
@@ -320,7 +323,7 @@ finish__verify_merge_record() {
 
 finish_delete_merged_branch() {
   local branch="$1" expected_head="${2:-}" recorded_merge="${3:-}" ref="refs/heads/$1"
-  local actual="" record="" worktrees=""
+  local actual="" record="" worktrees="" parent=""
   actual="$(git rev-parse --verify "$ref")" || return 1
   if [ -z "$expected_head" ]; then
     if [ "${ABANDONED:-0}" = 1 ]; then
@@ -335,7 +338,10 @@ finish_delete_merged_branch() {
     return 1
   fi
   # Retain Git's native ancestry and worktree protections as the normal path.
+  parent="$(git config --get "branch.${branch}.gh-merge-base" || true)"
   if git branch -d -- "$branch" 2>/dev/null; then
+    # Git drops branch settings with the branch; a closeout retry still needs this one.
+    [ -z "$parent" ] || git config "branch.${branch}.gh-merge-base" "$parent"
     return 0
   fi
   if [ -z "$record" ]; then
