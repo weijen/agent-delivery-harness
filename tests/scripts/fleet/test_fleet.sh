@@ -34,10 +34,19 @@ echo "docker $*" >>"$W/calls"
 case "$1" in
   inspect) [ -d "$W/box/$2" ] ;;
   start) [ -d "$W/box/$2" ] ;;
-  ps) ls "$W/box" ;;
+  ps)
+    if [[ "$*" == *ancestor=* ]]; then cat "$W/image-users" 2>/dev/null || true; fi
+    ls "$W/box" ;;
+  image)
+    case "$2" in
+      inspect) [ -e "$W/image" ] ;;
+      rm) rm "$W/image" ;;
+    esac ;;
+  build) [ ! -e "$W/build-fails" ]; touch "$W/image" ;;
   rm) rm -rf "${W:?}/box/$3" ;;
   cp) ;;
   run)
+    [ -e "$W/image" ] || [[ "$*" == *project-image* ]]
     while [ "$1" != --name ]; do shift; done
     mkdir "$W/box/$2" ;;
   exec)
@@ -51,12 +60,12 @@ case "$1" in
     done
     export HOME="$W/box/$1"; name="$1"; shift
     if [ "${2:-}" = /tmp/fleet-setup.sh ]; then
-      if [ -e "$W/setup-fails" ]; then exit 1; fi
       # The real setup, with a local repository in place of GitHub.
       export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.${W}/origin.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/example/project.git
       bash "$FLEET_SETUP" "${@:3}" <"$input"
     else
+      if [[ "$*" == *'cat ~/fleet/log.jsonl'* ]] && [ -e "$W/save-fails" ]; then exit 1; fi
       BOX="$name" "$@" <"$input"
     fi ;;
 esac
@@ -156,7 +165,7 @@ expect_started() { [ "$(started "$1")" = "$2" ] || fail "#$1 started $(started "
 new_world
 issue 2 open 0 ready status:todo; issue 3 open 0 ready status:todo; issue 4 open 1 ready status:todo
 steps <<'SH'
-step_1() { issue 2 open 0 status:in-progress; touch "$W/first-round"; cp "$W/sessions" "$W/first-sessions"; ends 1; }
+step_1() { issue 2 open 0 status:in-progress; cp "$W/box/fleet-project-2/repo/.github/harness-identity.env" "$W/identity"; cp "$W/sessions" "$W/first-sessions"; ends 1; }
 step_2() { ends 3; }
 step_3() { issue 3 open 0 ready status:in-progress; ends 1; }
 step_4() { ends 2; issue 2 closed 0 status:done; issue 4 open 0 ready status:todo; }
@@ -167,7 +176,7 @@ FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
 [ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = 'fleet-project-1 fleet-project-2 fleet-project-3' ] \
   || fail "the first round did not start the orchestrator and exactly the two free children"
 expect_started 2 1; expect_started 3 2; expect_started 4 1
-[ "$(cat "$W/box/fleet-project-2/repo/.github/harness-identity.env")" = HARNESS_GH_ACCOUNT=fixture ] \
+[ "$(cat "$W/identity")" = HARNESS_GH_ACCOUNT=fixture ] \
   || fail "the container did not get the identity file"
 grep -Eq '^session fleet-project-3 copilot --continue ' "$W/sessions" || fail "the stopped worker did not continue"
 grep -Fq 'The worker for #3 stopped before the issue was closed. Its last message: I need a decision' "$W/sessions" \
@@ -179,6 +188,10 @@ grep -Fxq 'item-4 opt-done' "$W/board" || fail "the board misses a closed child"
 if grep -Fq 'secret-of' "$W/calls" "$W/out" "$W/sessions" || grep -RFq 'secret-of' "${TMP_DIR}/repo/.copilot-tracking"; then
   fail "a secret appears in arguments or logs"
 fi
+# Nothing is left of a finished parent except the logs.
+sed '/Parent #1 is closed/q' "$W/out" | grep -Fq '#2 container removed' || fail "a finished child stays until the end"
+[ -z "$(ls "$W/box")" ] && [ ! -e "$W/image" ] || fail "containers or the image are left"
+for i in 1 2 3 4; do grep -q 'I need a decision' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/$i.log.jsonl" || fail "the log of #$i is not saved"; done
 if grep '^docker run' "$W/calls" | grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock'; then fail "a container can reach the host"; fi
 if grep '^sleep' "$W/calls" | awk '$2 < 30 { bad=1 } END { exit !bad }'; then fail "GitHub is asked too often"; fi
 
@@ -224,12 +237,37 @@ if grep -Fq 'worker for #2 stopped' "$W/sessions"; then fail "a closed child was
 grep -Fq 'Child #2 is closed' "$W/sessions" || fail "a closed child was not reported"
 expect_started 3 2
 
+# --- What cleanup must not touch, and a cleanup that was interrupted -------------------
+new_world
+echo closed >"$W/parent"
+issue 2 closed 0; issue 3 open 0; issue 4 closed 0
+for i in 1 2 3 4; do mkdir -p "$W/box/fleet-project-$i/fleet"; echo '{}' >"$W/box/fleet-project-$i/fleet/log.jsonl"; done
+touch "$W/image" "$W/box/fleet-project-4/fleet/running" "$W/save-fails"
+steps <<'SH'
+step_1() { ls "$W/box" >"$W/while-running"; ends 4; }
+SH
+fleet run 1 || fail "a failed cleanup made a finished parent fail"
+[ "$(grep -c . "$W/while-running")" = 4 ] || fail "cleanup did not wait for a running session"
+if [ "$(find "$W/box" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" != 4 ]; then fail "a container was removed without its log"; fi
+grep -Fq '#2 container stays: its log was not saved' "$W/out" || fail "the failed cleanup was not reported"
+rm "$W/save-fails"
+echo other-project >"$W/image-users"
+touch "$W/box/fleet-project-2/fleet/reported"
+: >"$W/out"
+fleet run 1 || fail "the second cleanup failed"
+[ "$(ls "$W/box")" = fleet-project-3 ] || fail "the second cleanup is wrong: $(ls "$W/box")"
+[ -e "$W/image" ] || fail "an image in use was removed"
+if grep -q 'container stays' "$W/out"; then fail "a removed container was reported as kept"; fi
+rm -rf "$W/box/fleet-project-3" "$W/image-users"
+FLEET_IMAGE=project-image fleet run 1 || fail "cleanup with a project image failed"
+if grep -q 'docker image rm project-image' "$W/calls" || [ ! -e "$W/image" ]; then fail "a project image was removed"; fi
+
 # --- Failures: setup, GitHub, the board, a limit, and nothing left to do -------------
 new_world
 issue 2 open 0 ready; issue 3 open 0 ready
-touch "$W/setup-fails" "$W/board-down"
+touch "$W/build-fails" "$W/board-down"
 steps <<'SH'
-step_10() { rm "$W/setup-fails"; }
+step_10() { rm "$W/build-fails"; }
 step_20() { touch "$W/github-down"; }
 step_22() { rm "$W/github-down"; }
 step_29() { cp "$W/sessions" "$W/limited"; }

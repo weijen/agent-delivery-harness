@@ -24,7 +24,7 @@ if [ -f scripts/lib/github-identity-lib.sh ]; then
 fi
 REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 LABEL="fleet.parent=${REPO}#${PARENT}"
-IMAGE="${FLEET_IMAGE:-harness-fleet}"
+IMAGE="${FLEET_IMAGE:-harness-fleet}" # a FLEET_IMAGE belongs to the project: it is never built or removed here
 REPO_KEY="${FLEET_REPO_KEY:-fleet-${REPO#*/}}"
 COPILOT_KEY="${FLEET_COPILOT_KEY:-fleet-copilot}"
 STATE=".copilot-tracking/fleet/${PARENT}"
@@ -93,6 +93,10 @@ prepare() { # <issue> — create the container, or start an existing one
     esac
   fi
   [ -f "$identity" ] || identity=/dev/null
+  if ! docker image inspect "$IMAGE" >/dev/null 2>&1 && [ -z "${FLEET_IMAGE:-}" ]; then
+    log "building the image ${IMAGE}"
+    docker build --build-arg NPM_CONFIG_REGISTRY -t "$IMAGE" "$FLEET_DIR" >"${STATE}/$1.setup.log" 2>&1 || return 1
+  fi
   if key="$(secret "$REPO_KEY")" && [ -n "$key" ] \
     && docker run -d --init --name "$name" --label "$LABEL" --cap-drop ALL \
       --security-opt no-new-privileges --pids-limit 4096 --shm-size 512m "$IMAGE" sleep infinity >/dev/null \
@@ -129,6 +133,33 @@ start() { # <issue> <prompt> — start or continue a session; it outlives this l
   log "#$1 session started"
 }
 
+remove() { # <issue> — save the session log, then remove the container
+  local name saved="${STATE}/$1.log.jsonl"
+  name="$(container "$1")"
+  due "cleanup-$1" || return 1
+  if ! docker exec "$name" bash -c 'cat ~/fleet/log.jsonl' >"${saved}.new" 2>/dev/null || ! mv "${saved}.new" "$saved"; then
+    later "cleanup-$1"
+    log "#$1 container stays: its log was not saved"
+  elif ! docker rm -f "$name" >/dev/null; then
+    later "cleanup-$1"
+    log "#$1 container was not removed"
+  else
+    log "#$1 container removed; log: ${saved}"
+  fi
+}
+
+clean_up() { # <sessions> <children> — the parent is finished
+  local number
+  { echo "$PARENT"; jq -r '.[] | select(.state == "closed") | .number' <<<"$2"; } | while read -r number; do
+    if grep -q "^${number} " <<<"$1"; then remove "$number" || true; fi
+  done
+  if [ -z "${FLEET_IMAGE:-}" ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    if [ -n "$(docker ps -aq --filter "ancestor=${IMAGE}")" ]; then log "The image ${IMAGE} stays: a container uses it"
+    elif docker image rm "$IMAGE" >/dev/null; then log "The image ${IMAGE} was removed"
+    else log "The image ${IMAGE} was not removed"; fi
+  fi
+}
+
 update_board() { # <changed children> — lines of: number, status, url
   local owner="${REPO%%/*}" project field number status url item option
   project="$(gh project view "$FLEET_BOARD" --owner "$owner" --format json --jq .id)" || return 1
@@ -147,7 +178,7 @@ update_board() { # <changed children> — lines of: number, status, url
 
 run() {
   local parent children statuses shown="" changed nudged=0 nudge
-  local sessions number state ready blockers session running waiting events ended
+  local sessions number state ready blockers session running waiting finishing events ended
   rm -f "${STATE}"/*.retry
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
   log "launcher started for parent #${PARENT}"
@@ -176,12 +207,12 @@ run() {
       fi
     fi
 
-    waiting=0 events="" ended=""
+    waiting=0 finishing=0 events="" ended=""
     running="$(awk -v parent="$PARENT" '$1 != parent && $2 == "running" { n++ } END { print n + 0 }' <<<"$sessions")"
     while IFS=$'\t' read -r number state ready blockers; do
       [ -n "$number" ] || continue
       session="$(awk -v n="$number" '$1 == n { print $2 }' <<<"$sessions")"
-      if [ "$state" = open ] && [ "$ready" = true ]; then
+      if [ "$state" = open ] && [ "$ready" = true ] && [ "$parent" = open ]; then
         if [ "$session" != running ]; then
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
@@ -199,13 +230,22 @@ run() {
         ended="${ended} ${number}"
         if [ "$state" = closed ]; then events="${events}Child #${number} is closed. "
         else events="${events}The worker for #${number} stopped before the issue was closed. Its last message: $(last_message "$number") "; fi
+      elif [ "$session" = running ] && [ "$state" = closed ]; then
+        finishing=$((finishing + 1))
+      elif [ "$session" = reported ] && [ "$state" = closed ] && [ "$parent" = open ]; then
+        remove "$number" || true
       fi
     done < <(jq -r '.[] | [.number, .state, any(.labels[]; .name == "ready"),
       (.issue_dependencies_summary.blocked_by // 0)] | @tsv' <<<"$children")
 
     session="$(awk -v n="$PARENT" '$1 == n { print $2 }' <<<"$sessions")"
     if [ "$session" != running ]; then
-      if [ "$parent" = closed ]; then log "Parent #${PARENT} is closed"; return 0; fi
+      if [ "$parent" = closed ]; then
+        if [ "$finishing" -gt 0 ]; then sleep 30; continue; fi
+        log "Parent #${PARENT} is closed"
+        clean_up "$sessions" "$children"
+        return 0
+      fi
       nudge=0
       if [ -z "$session" ] || [ "$session" = none ]; then events="The owner approved the plan. ${events}"; fi
       if [ -n "$events" ] || [ "$running" -gt 0 ]; then nudged=0
