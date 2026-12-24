@@ -43,6 +43,24 @@ document_skill=".github/skills/document-writing/SKILL.md"
 cmp -s "${ROOT}/${document_skill}" "${default_target}/${document_skill}" \
   || fail "default install must ship the document-writing skill unchanged"
 
+ado_skill="${default_target}/.github/skills/azure-devops"
+bash "${default_target}/tests/evals/bin/validate-customization-frontmatter.sh" \
+	"${ado_skill}/SKILL.md" \
+	|| fail "installed Azure DevOps skill must have valid frontmatter"
+
+# An active PR can have a successful preview merge, but it is not complete.
+awk '/^```jq$/ { recipe=1; next } recipe && /^```$/ { exit } recipe' \
+	"${ado_skill}/references/operations.md" >"${TMP_DIR}/merge.jq"
+[ -s "${TMP_DIR}/merge.jq" ] || fail "missing installed Azure DevOps completion filter"
+merge_commit="$(jq -er -f "${TMP_DIR}/merge.jq" <<'JSON'
+{"status":"active","mergeStatus":"succeeded","lastMergeCommit":{"commitId":"1111111111111111111111111111111111111111"}}
+{"status":"completed","mergeStatus":"succeeded"}
+{"status":"completed","mergeStatus":"succeeded","lastMergeCommit":{"commitId":"2222222222222222222222222222222222222222"}}
+JSON
+)" || fail "installed Azure DevOps completion filter failed"
+[ "$merge_commit" = "2222222222222222222222222222222222222222" ] \
+	|| fail "expected only the completed PR's merge commit"
+
 # Check the unbound identity contract before this default fixture is mutated.
 TEMPLATE="${default_target}/.github/harness-identity.env.example"
 [ -f "$TEMPLATE" ] || fail "installer must ship harness-identity.env.example"
