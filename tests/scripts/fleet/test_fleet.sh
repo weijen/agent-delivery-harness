@@ -247,6 +247,16 @@ grep -Fq 'The board was not updated; work continues' "$W/out" || fail "the missi
 [ "$(grep -c 'gh project view' "$W/calls")" -le 8 ] || fail "the board is retried too often"
 grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" || fail "the end was not explained"
 
+# The limit counts a running child that comes later in the list.
+new_world
+issue 2 open 0 ready; issue 3 open 0
+mkdir -p "$W/box/fleet-project-3/fleet"; touch "$W/box/fleet-project-3/fleet/running"
+steps <<'SH'
+step_2() { echo closed >"$W/parent"; ends 1; }
+SH
+FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+expect_started 2 0
+
 fleet status 1 || fail "status failed"
 tail -4 "$W/out" | grep -Fq '#3 ' || fail "status does not show the workers"
 

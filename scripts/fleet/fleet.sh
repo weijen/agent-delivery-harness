@@ -81,7 +81,7 @@ last_message() { # <issue>
 }
 
 prepare() { # <issue> — create the container, or start an existing one
-  local name key identity=.github/harness-identity.env
+  local name key created=0 identity=.github/harness-identity.env
   name="$(container "$1")"
   if docker inspect "$name" >/dev/null 2>&1; then
     docker start "$name" >/dev/null || return 1
@@ -96,12 +96,13 @@ prepare() { # <issue> — create the container, or start an existing one
   if key="$(secret "$REPO_KEY")" && [ -n "$key" ] \
     && docker run -d --init --name "$name" --label "$LABEL" --cap-drop ALL \
       --security-opt no-new-privileges --pids-limit 4096 --shm-size 512m "$IMAGE" sleep infinity >/dev/null \
+    && created=1 \
     && docker cp -q "${FLEET_DIR}/setup.sh" "${name}:/tmp/fleet-setup.sh" \
     && { printf '%s\n' "$key"; cat "$identity"; } | docker exec -i "$name" bash /tmp/fleet-setup.sh \
       "$REPO" "$(git config user.name)" "$(git config user.email)" >"${STATE}/$1.setup.log" 2>&1; then
     return 0
   fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  if [ "$created" -eq 1 ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
   return 1
 }
 
@@ -152,7 +153,11 @@ run() {
   log "launcher started for parent #${PARENT}"
   while :; do
     # Sessions first: what a session did before it ended is then in GitHub's answer.
-    sessions="$(all_sessions)"
+    if ! sessions="$(all_sessions)"; then
+      log "Docker did not answer; waiting 1 minute"
+      sleep 60
+      continue
+    fi
     # Two requests per round. GitHub's limit is shared by everything the account does.
     if ! parent="$(gh api "repos/${REPO}/issues/${PARENT}" --jq .state)" \
       || ! children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")"; then
@@ -171,11 +176,11 @@ run() {
       fi
     fi
 
-    running=0 waiting=0 events="" ended=""
+    waiting=0 events="" ended=""
+    running="$(awk -v parent="$PARENT" '$1 != parent && $2 == "running" { n++ } END { print n + 0 }' <<<"$sessions")"
     while IFS=$'\t' read -r number state ready blockers; do
       [ -n "$number" ] || continue
       session="$(awk -v n="$number" '$1 == n { print $2 }' <<<"$sessions")"
-      if [ "$session" = running ]; then running=$((running + 1)); fi
       if [ "$state" = open ] && [ "$ready" = true ]; then
         if [ "$session" != running ]; then
           if [ "$blockers" -gt 0 ]; then continue; fi
