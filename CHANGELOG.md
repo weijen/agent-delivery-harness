@@ -2,6 +2,72 @@
 
 <!-- version list -->
 
+## v0.56.0 (2026-12-24)
+
+### Bug Fixes
+
+- **#640**: Keep session logs out of Git
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#645**: Count every running worker for the limit
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#645**: Repair container setup, event order and check counting
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#649**: Remove a container only when its session has ended
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.55.0
+  ([`596ebc4`](https://github.com/weijen/agent-delivery-harness/commit/596ebc4fea0d900da64f99b30609fd9719074880))
+
+### Features
+
+- **#640**: Deliver big work as parent and child issues
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#643**: Add a script that sets one issue status label
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#643**: Add parent and child issue guide
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#643**: Add parent and child issue instructions
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#644**: Skip unchanged harness tests on PRs
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#645**: Merge with a repository-only key
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#645**: Run child issues in containers
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+- **#649**: Remove finished containers and the unused image
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+### Testing
+
+- **#645**: Stop Git background work in copied test repositories
+  ([#653](https://github.com/weijen/agent-delivery-harness/pull/653),
+  [`d87aa64`](https://github.com/weijen/agent-delivery-harness/commit/d87aa647a61a2b16b3e955faf6a9ab1403ad5cbc))
+
+
 ## v0.55.0 (2026-12-24)
 
 ### Bug Fixes
