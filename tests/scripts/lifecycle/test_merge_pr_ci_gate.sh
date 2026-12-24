@@ -81,8 +81,12 @@ if [ -n "${FAKE_OVERALL:-}" ]; then
       jq -nc --arg head "$(git rev-parse HEAD)" --arg state "$FAKE_OVERALL" \
         '{data:{repository:{pullRequest:{headRefOid:$head,statusCheckRollup:(if $state == "none" then null else {state:$state} end)}}}}'
       exit ;;
-    *'actions/runs?head_sha='*) echo '{"workflow_runs":[{"id":9,"workflow_id":1,"run_number":1},{"id":10,"workflow_id":1,"run_number":2}]}'; exit ;;
-    *'actions/runs/10/jobs'*)
+    *'actions/runs?head_sha='*) # With FAKE_TWICE, a push started the same workflow too.
+      if [[ "$*" == *event=* ]]; then FAKE_TWICE=''; fi
+      jq -nc --arg twice "${FAKE_TWICE:-}" '{workflow_runs:([{id:9,workflow_id:1,event:"pull_request",run_number:1},
+        {id:10,workflow_id:1,event:"pull_request",run_number:2}] + if $twice == "" then [] else [{id:12,workflow_id:1,event:"push",run_number:3}] end)}'
+      exit ;;
+    *'actions/runs/10/jobs'*|*'actions/runs/12/jobs'*)
       merge_fixture_response api 'repos/{owner}/{repo}/actions/jobs/20' \
         | jq -c '{jobs:[. + {html_url:"https://github.com/example/test/actions/runs/10/job/20"}]}'
       exit ;;
@@ -191,6 +195,8 @@ fi
 # A repository-only key reaches the same decisions as a normal login.
 res="$(FAKE_OVERALL=SUCCESS run_merge "$SENTINEL")"
 [ "${res%%$'\n'*}" = 0 ] && [ -f "$SENTINEL" ] || fail "green checks refused with a repository-only key: $res"
+res="$(FAKE_TWICE=1 FAKE_OVERALL=SUCCESS run_merge "$SENTINEL")"
+if [ "${res%%$'\n'*}" = 0 ] || [ -e "$SENTINEL" ]; then fail "two checks with the required name were accepted with a repository-only key"; fi
 # "none" as job evidence: this repository's own job is green, another check decides.
 for case in none:PENDING none:EXPECTED none:FAILURE none:ERROR none:none pending:PENDING failure:FAILURE \
   cancelled:FAILURE skipped:SUCCESS unrelated:SUCCESS wrong-job:SUCCESS stale:SUCCESS run-failed:SUCCESS empty-association:SUCCESS; do

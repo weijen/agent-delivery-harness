@@ -66,6 +66,14 @@ events() { # <issue> <type> — the newest events, without the many streaming ev
   docker exec "$(container "$1")" bash -c 'grep -F "\"type\":\"$1\"" ~/fleet/log.jsonl | tail -n 40' events "$2" 2>/dev/null </dev/null || true
 }
 
+all_sessions() { # lines of: issue, state. Starts containers that were stopped, such as by a reboot.
+  local name
+  docker ps -a --filter "label=${LABEL}" --format '{{.Names}}' | while read -r name; do
+    docker start "$name" >/dev/null || true
+    printf '%s %s\n' "${name##*-}" "$(session "${name##*-}")"
+  done
+}
+
 last_message() { # <issue>
   events "$1" assistant.message \
     | jq -Rrs '[split("\n")[] | fromjson? | select(.agentId == null)
@@ -73,19 +81,23 @@ last_message() { # <issue>
 }
 
 prepare() { # <issue> — create the container, or start an existing one
-  local name identity=.github/harness-identity.env
+  local name key identity=.github/harness-identity.env
   name="$(container "$1")"
   if docker inspect "$name" >/dev/null 2>&1; then
     docker start "$name" >/dev/null || return 1
     # shellcheck disable=SC2016 # expands in the container
-    if docker exec "$name" bash -c '[ -d ~/fleet ]'; then return 0; fi
-    docker rm -f "$name" >/dev/null || return 1
+    case "$(docker exec "$name" bash -c '[ -d ~/fleet ] && echo complete || echo incomplete')" in
+      complete) return 0 ;;
+      incomplete) docker rm -f "$name" >/dev/null || return 1 ;;
+      *) return 1 ;; # Docker did not answer: never delete work on a guess.
+    esac
   fi
   [ -f "$identity" ] || identity=/dev/null
-  if docker run -d --init --name "$name" --label "$LABEL" --cap-drop ALL \
+  if key="$(secret "$REPO_KEY")" && [ -n "$key" ] \
+    && docker run -d --init --name "$name" --label "$LABEL" --cap-drop ALL \
       --security-opt no-new-privileges --pids-limit 4096 --shm-size 512m "$IMAGE" sleep infinity >/dev/null \
     && docker cp -q "${FLEET_DIR}/setup.sh" "${name}:/tmp/fleet-setup.sh" \
-    && { secret "$REPO_KEY" && cat "$identity"; } | docker exec -i "$name" bash /tmp/fleet-setup.sh \
+    && { printf '%s\n' "$key"; cat "$identity"; } | docker exec -i "$name" bash /tmp/fleet-setup.sh \
       "$REPO" "$(git config user.name)" "$(git config user.email)" >"${STATE}/$1.setup.log" 2>&1; then
     return 0
   fi
@@ -133,12 +145,14 @@ update_board() { # <changed children> — lines of: number, status, url
 }
 
 run() {
-  local parent children statuses shown="" changed nudged=0
-  local number state ready blockers sessions running waiting events ended
-  docker ps -aq --filter "label=${LABEL}" | while read -r id; do docker start "$id" >/dev/null; done
+  local parent children statuses shown="" changed nudged=0 nudge
+  local sessions number state ready blockers session running waiting events ended
+  rm -f "${STATE}"/*.retry
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
   log "launcher started for parent #${PARENT}"
   while :; do
+    # Sessions first: what a session did before it ended is then in GitHub's answer.
+    sessions="$(all_sessions)"
     # Two requests per round. GitHub's limit is shared by everything the account does.
     if ! parent="$(gh api "repos/${REPO}/issues/${PARENT}" --jq .state)" \
       || ! children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")"; then
@@ -160,19 +174,23 @@ run() {
     running=0 waiting=0 events="" ended=""
     while IFS=$'\t' read -r number state ready blockers; do
       [ -n "$number" ] || continue
-      sessions="$(session "$number")"
-      if [ "$sessions" = running ]; then running=$((running + 1)); fi
+      session="$(awk -v n="$number" '$1 == n { print $2 }' <<<"$sessions")"
+      if [ "$session" = running ]; then running=$((running + 1)); fi
       if [ "$state" = open ] && [ "$ready" = true ]; then
-        if [ "$sessions" != running ]; then
+        if [ "$session" != running ]; then
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
           if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
           start "$number" "Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. In a private repository, this login cannot use 'gh pr checks': wait for CI with 'gh run list --commit <sha>', at most every 30 seconds, then use merge-pr.sh." || continue
           running=$((running + 1))
+        elif [ "$(session "$number")" != running ]; then
+          # It ended a moment ago, so the label can be a new request.
+          waiting=1
+          continue
         fi
         # After the start, so that a restart of the launcher cannot lose the child.
         gh issue edit "$number" --remove-label ready >/dev/null || log "#${number} label ready was not removed"
-      elif [ "$sessions" = ended ]; then
+      elif [ "$session" = ended ]; then
         ended="${ended} ${number}"
         if [ "$state" = closed ]; then events="${events}Child #${number} is closed. "
         else events="${events}The worker for #${number} stopped before the issue was closed. Its last message: $(last_message "$number") "; fi
@@ -180,20 +198,22 @@ run() {
     done < <(jq -r '.[] | [.number, .state, any(.labels[]; .name == "ready"),
       (.issue_dependencies_summary.blocked_by // 0)] | @tsv' <<<"$children")
 
-    sessions="$(session "$PARENT")"
-    if [ "$sessions" != running ]; then
+    session="$(awk -v n="$PARENT" '$1 == n { print $2 }' <<<"$sessions")"
+    if [ "$session" != running ]; then
       if [ "$parent" = closed ]; then log "Parent #${PARENT} is closed"; return 0; fi
-      if [ "$sessions" = none ]; then events="The owner approved the plan. ${events}"; fi
+      nudge=0
+      if [ -z "$session" ] || [ "$session" = none ]; then events="The owner approved the plan. ${events}"; fi
       if [ -n "$events" ] || [ "$running" -gt 0 ]; then nudged=0
       elif [ "$waiting" -eq 0 ]; then
         if [ "$nudged" -eq 1 ]; then
           log "STUCK: nothing is running and nothing can start. Last message: $(last_message "$PARENT")"
           return 1
         fi
-        nudged=1
+        nudge=1
         events="Nothing is running and the parent is still open. Check every child and continue. "
       fi
       if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children in containers'. ${events}End your turn when you only wait for workers. Nobody can answer questions."; then
+        nudged="$nudge"
         for number in $ended; do
           log "#${number} reported to the orchestrator"
           # shellcheck disable=SC2016 # expands in the container

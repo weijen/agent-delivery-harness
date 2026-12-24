@@ -172,8 +172,8 @@ restricted_checks() {
       pullRequest(number:$pr){headRefOid statusCheckRollup{state}}}}')" || return 1
   checks="$(jq -ec --arg sha "$head_sha" '.data.repository.pullRequest | select(.headRefOid == $sha)
     | [{name:"All checks", state:(.statusCheckRollup.state // "MISSING"), link:""}]' <<<"$overall")" || return 1
-  runs="$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=${head_sha}&event=pull_request&per_page=100")" || return 1
-  for id in $(jq -r '.workflow_runs | group_by(.workflow_id)[] | max_by(.run_number) | .id' <<<"$runs"); do
+  runs="$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=${head_sha}&per_page=100")" || return 1
+  for id in $(jq -r '.workflow_runs | group_by([.workflow_id, .event])[] | max_by(.run_number) | .id' <<<"$runs"); do
     jobs="$(gh api "repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100")" || return 1
     checks="$(jq -c --argjson checks "$checks" '$checks + [.jobs[] | {name, link:.html_url,
       state:(if .status == "completed" then (.conclusion | ascii_upcase) else "PENDING" end)}]' <<<"$jobs")" || return 1
