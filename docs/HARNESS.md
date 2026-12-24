@@ -145,6 +145,25 @@ excluded as specified in the [budget reference](#shared-test-execution-budget).
 Final selection is the complete applicable set, not the old full inventory.
 New candidate changes need corresponding review, approval and final evidence.
 
+### Child issues
+
+A child issue delivers part of a larger parent issue into the parent's branch,
+not into `main`. The parent branch must already be on `origin`. Start the child
+from the main checkout with the branch name:
+
+```sh
+HARNESS_BASE_BRANCH=feature/issue-12-parent ./scripts/start-issue.sh 34
+```
+
+Only `start-issue.sh` reads this variable. It records the parent in the Git
+setting `branch.<child>.gh-merge-base`, and refuses to change a recorded parent.
+Preparation, review carry, check selection, the pull request and cleanup then
+use the parent branch wherever this guide says `main` or `origin/main`. All other
+steps and gates stay the same.
+
+GitHub closes linked issues only when a pull request merges into the default
+branch. After the child merges, close its issue with `gh issue close`.
+
 ### Review and recovery
 
 | What happened? | What to do |
@@ -602,7 +621,7 @@ interfaces, not commands that execute tests.
 
 The local runner executes these sets through `--gate pre-pr`, `--gate release`
 and `--gate maintenance`. Pre-PR derives the change from the candidate's merge
-base with the already available `origin/main`; missing base discovery is an
+base with the already available `origin/main` or [parent branch](#child-issues); missing base discovery is an
 error, and final callers cannot narrow the result through declarations or a
 different `--diff`. `--gate ci --diff <pull-request-base>` uses the same policy
 with the workflow's explicit base. Neither command fetches or enforces new
