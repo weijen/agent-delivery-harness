@@ -1,0 +1,95 @@
+# Deliver big work as parent and child issues
+
+Use this guide when one issue is too big for one session. An **orchestrator**
+splits the parent issue into child issues, and one **worker** session delivers each
+child with the normal [lifecycle](../.github/instructions/harness.instructions.md).
+The rule of one delivering agent and one reviewer still applies inside each issue.
+
+- Orchestrator: [plan](#plan), [run](#run-the-children), then [finish](#finish-the-parent).
+- Worker: go to [deliver a child](#deliver-a-child).
+
+There is one level of children: a child is never split again. Deliver one parent
+at a time.
+
+## Status labels
+
+Each child has exactly one of these labels: `status:todo`, `status:in-progress`,
+`status:in-review`, `status:done` or `status:blocked`. Change it with:
+
+```sh
+./scripts/issue-status.sh <child> in-progress
+```
+
+## Plan
+
+1. Read the parent issue, its comments and everything it links to. If one session
+   can finish it, do not split it. Use the normal lifecycle.
+2. Check that the finished parent will work by itself and that one reviewer can
+   understand all of it. If not, propose more than one parent.
+3. Split the parent. Each child is a useful result that one session can finish and
+   that is worth its own review. Put shared parts, such as the data model, in an
+   early child. Children that change the same files must run one after the other.
+4. Post the plan as one comment on the parent: the reason for the split, the order
+   and what can run at the same time, the full text of each child, where each
+   parent requirement is covered, and the main risks.
+5. Stop until the owner approves the plan. Before that, create no issue, branch or
+   worker.
+
+The owner approves once. This approval covers creating and delivering every child
+in the plan, and finishing the parent. Later, decide from the parent issue and record
+the decision. Ask the owner only when the requirements or the approved plan must change.
+
+### What a child issue contains
+
+A worker sees only its own issue, so the text must be complete:
+
+- the goal
+- the exact requirements, with links to their source
+- the contracts it must keep
+- the acceptance criteria
+- what is out of scope
+- the parent branch name
+
+Write down exact text, limits and order when they matter. A worker cannot guess them.
+
+## Run the children
+
+1. Start the parent with `./scripts/start-issue.sh <parent>`. In its worktree, push
+   the new branch with `git push -u origin HEAD`. This is the parent branch.
+2. Create each child with
+   `gh issue create --parent <parent> --blocked-by <children> --title "..." --body-file <file>`.
+   Omit `--blocked-by` if it waits for nothing. Then set its status to `todo`.
+3. Start every child whose dependencies are merged into the parent branch and have
+   passed step 4. Give each child its own new session in the main checkout, with this
+   request: "Deliver issue `<child>` as the worker in `docs/parent-issues.md`."
+4. After every child merge, run `git pull --ff-only` in the parent worktree and test
+   the combined code. Repair and push any problem before you start more children.
+5. If a worker stops, read its last comment, its branch and its worktree. Correct the
+   issue if needed, then start a new session that continues the work, or finish the
+   child yourself as its worker. Keep finished work. Other children can continue.
+
+## Deliver a child
+
+1. Read the issue and its comments. Start it from its parent branch, as shown in
+   [Child issues](HARNESS.md#child-issues). Set the status to `in-progress`.
+2. Follow the full lifecycle. Set `in-review` when the independent review starts.
+3. After the merge and `finish-issue.sh`, comment what you delivered and what later
+   children must know. Set `done`, then close the issue.
+
+Change only what this child needs. If the issue is wrong, too big or needs work from
+another child, push your finished work, set `blocked`, comment the exact reason and stop.
+
+## Finish the parent
+
+1. When all children are closed, write the parent's `feature_list.json` from its own
+   acceptance criteria. The approved split already answers the rule to stop above
+   five features.
+2. Test complete user journeys on the combined code, especially where the children's
+   work meets. Repair what you find.
+3. Continue the lifecycle at preparation. Set `CREATE_PR_NO_REWRITE=1` for both
+   `create-pr.sh --prepare` and `create-pr.sh`, because the parent branch is shared
+   and its history must not be rewritten.
+4. Ask the independent reviewer to start from the original parent request and check
+   that the parts work together. It does not repeat the child reviews. The exposure
+   check still covers the whole diff.
+5. Merge into `main` after green CI and close out the parent as usual.

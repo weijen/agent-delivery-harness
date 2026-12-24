@@ -58,6 +58,7 @@ MANAGED_CLEANUP_PATHS=(
 	docs/failure-mode-taxonomy.md
 	docs/observability-and-trace-schema.md
 	docs/github-copilot.md
+	docs/parent-issues.md
 	docs/RELEASING.md
 	docs/evaluation
 	docs/runtime-adapters

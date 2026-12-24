@@ -10,6 +10,7 @@ Choose by the requested outcome, not file count or keywords.
 | --- | --- |
 | Question, explanation or read-only review | Answer directly; no issue, plan, worktree or implementation pipeline |
 | Issue delivery in a harness-enabled project | Read [the canonical lifecycle](harness.instructions.md); it owns all delivery gates and proportionality |
+| Issue too big for one session, or a child of such an issue | Read [parent and child issues](../../docs/parent-issues.md); each child still follows the canonical lifecycle |
 | Explicit maintenance audit | Read the requested skill and respect its edit/report policy; an audit does not authorise publication or unrelated fixes |
 | Other work in a project without an issue lifecycle | Follow the project's conventions and classify impact below |
 
