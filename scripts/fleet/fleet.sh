@@ -90,6 +90,12 @@ update_board() { # <changed children> — lines of: number, status, url
 run() {
   local parent children statuses shown="" changed nudged=0 nudge
   local sessions number state ready blockers session running waiting finishing events ended
+  # The command line is checked too, because a process number can be reused.
+  if [ -s "${STATE}/launcher" ] && [[ "$(ps -o command= -p "$(cat "${STATE}/launcher")" 2>/dev/null)" == *"fleet.sh run ${PARENT}" ]]; then
+    echo "error: a launcher for parent #${PARENT} already runs; see ./scripts/fleet.sh status ${PARENT}" >&2
+    return 1
+  fi
+  echo "$$" >"${STATE}/launcher"
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
@@ -169,7 +175,7 @@ run() {
         nudge=1
         events="Nothing is running and the parent is still open. Check every child and continue. "
       fi
-      if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. ${events}End your turn when you only wait for workers. Nobody can answer questions."; then
+      if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. The launcher already runs: do not start it. ${events}End your turn when you only wait for workers. Nobody can answer questions."; then
         nudged="$nudge"
         for number in $ended; do
           log "#${number} reported to the orchestrator"

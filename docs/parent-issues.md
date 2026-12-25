@@ -87,7 +87,7 @@ You can stop `run` with Ctrl+C and start it again. The sessions continue without
 It ends with an error if nothing is running and nothing can start. Sessions stop while
 the computer sleeps, for example when you close the lid.
 
-**Orchestrator.** Do not start sessions yourself. Add the label `ready` to each child that
+**Orchestrator.** The launcher already runs. Do not start it or any session yourself. Add the label `ready` to each child that
 can start, or to a stopped child that must continue, then end your turn. The launcher
 wakes you when a child closes or its worker stops.
 

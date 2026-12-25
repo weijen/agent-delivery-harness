@@ -384,6 +384,19 @@ fleet run 1 || fail "the restarted launcher failed"
 [ "$(sessions_of 2 | wc -l | tr -d ' ')" = 1 ] || fail "the restarted launcher started a worker twice"
 grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end after the restart was lost"
 
+# A second launcher, such as one that the orchestrator starts, could start a worker twice.
+process_world
+issue 2 open 0 ready
+mkdir -p "$D"; echo 99999999 >"$D/launcher" # left by a launcher that was killed
+steps <<'SH'
+step_1() { up 2; if "$0" run 1 >"$W/second" 2>&1; then touch "$W/two-launchers"; fi; ends 2; issue 2 closed 0; ends 1; }
+step_2() { up 1; echo closed >"$W/parent"; ends 1; }
+SH
+sed -i.bak 's|"$0" run 1|"'"${TMP_DIR}"'/repo/scripts/fleet.sh" run 1|' "$W/world.sh"
+fleet run 1 || fail "an old launcher file stopped the launcher"
+[ ! -e "$W/two-launchers" ] && grep -Fq 'already runs' "$W/second" || fail "a second launcher started for the same parent"
+grep -Fq 'The launcher already runs: do not start it.' "$W/sessions" || fail "the orchestrator can start a second launcher"
+
 # If this computer cannot say what runs, nothing is started on a guess.
 process_world
 issue 2 open 0 ready
