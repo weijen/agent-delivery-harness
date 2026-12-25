@@ -41,6 +41,57 @@ def _project_items(project_number: str, owner: str) -> list[dict[str, object]]:
     return items
 
 
+def _project_status_option(
+    project_number: str, owner: str, status: str
+) -> tuple[str, str]:
+    payload = json.loads(
+        _gh(
+            "project",
+            "field-list",
+            project_number,
+            "--owner",
+            owner,
+            "--format",
+            "json",
+        )
+    )
+    if not _is_json_object(payload):
+        raise AssertionError("GitHub returned an invalid project field list.")
+    fields = payload.get("fields")
+    if not isinstance(fields, list):
+        raise AssertionError("GitHub returned an invalid project field list.")
+    field = next(
+        (
+            item
+            for item in fields
+            if _is_json_object(item)
+            and isinstance(name := item.get("name"), str)
+            and name.casefold() == "harness status"
+        ),
+        None,
+    )
+    if field is None:
+        raise AssertionError("The project has no Harness status field.")
+    field_id = field.get("id")
+    if not isinstance(field_id, str):
+        raise AssertionError("The project has no Harness status field.")
+    options = field.get("options")
+    if not isinstance(options, list):
+        raise AssertionError("The Harness status field has no options.")
+    option = next(
+        (
+            item
+            for item in options
+            if _is_json_object(item) and item.get("name") == status
+        ),
+        None,
+    )
+    option_id = option.get("id") if option is not None else None
+    if not isinstance(option_id, str):
+        raise AssertionError(f"The Harness status field has no {status!r} option.")
+    return field_id, option_id
+
+
 def _wait_for_item(
     project_number: str, owner: str, issue_url: str
 ) -> dict[str, object]:
@@ -99,6 +150,7 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
     )
     project_number = str(project["number"])
     project_id = project["id"]
+    assert isinstance(project_id, str)
 
     try:
         assert project["public"] is False
@@ -138,6 +190,56 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert isinstance(waits_for, str) and f"#{blocker_number}" in waits_for
         assert board_item.get("parent") == parent["html_url"]
         assert board_item.get("pull request", "") == pull_request_url
+
+        item_id = board_item.get("id")
+        assert isinstance(item_id, str)
+        status_field_id, done_option_id = _project_status_option(
+            project_number, owner, "Done"
+        )
+        _gh(
+            "project",
+            "item-edit",
+            "--id",
+            item_id,
+            "--project-id",
+            project_id,
+            "--field-id",
+            status_field_id,
+            "--single-select-option-id",
+            done_option_id,
+        )
+        repaired = subprocess.run(
+            sync_args, check=False, capture_output=True, text=True
+        )
+        assert repaired.returncode == 0, repaired.stderr
+        assert json.loads(repaired.stdout)["changed"] > 0
+        board_item = _wait_for_item(project_number, owner, issue["html_url"])
+        assert board_item.get("harness status") == "To do"
+
+        _gh(
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($projectId:ID!,$itemId:ID!){deleteProjectV2Item(input:{projectId:$projectId,itemId:$itemId}){deletedItemId}}",
+            "-F",
+            f"projectId={project_id}",
+            "-F",
+            f"itemId={item_id}",
+        )
+        assert not any(
+            isinstance(content := item.get("content"), dict)
+            and content.get("url") == issue["html_url"]
+            for item in _project_items(project_number, owner)
+        )
+        removed_id = board_item.get("id")
+        restored = subprocess.run(
+            sync_args, check=False, capture_output=True, text=True
+        )
+        assert restored.returncode == 0, restored.stderr
+        assert json.loads(restored.stdout)["changed"] > 0
+        board_item = _wait_for_item(project_number, owner, issue["html_url"])
+        assert board_item.get("id") != removed_id
+        assert board_item.get("harness status") == "To do"
 
         text_file = tmp_path / "status.json"
         text_sync = subprocess.run(

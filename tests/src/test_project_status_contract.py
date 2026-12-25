@@ -130,6 +130,21 @@ def _github_command(tmp_path: Path) -> list[str]:
     ]
 
 
+def _fake_environment(tmp_path: Path, fake_bin: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
+            "ISSUE_FILE": str(tmp_path / "issue.json"),
+            "BLOCKERS_FILE": str(tmp_path / "blockers.json"),
+            "PARENT_FILE": str(tmp_path / "parent.json"),
+            "TIMELINE_FILE": str(tmp_path / "timeline.json"),
+            "BOARD_STATE": str(tmp_path / "board.json"),
+        }
+    )
+    return env
+
+
 def test_text_file_translator_writes_normalized_issue_idempotently(
     tmp_path: Path,
 ) -> None:
@@ -455,6 +470,126 @@ def test_private_repo_requires_explicit_approval(
         assert result.returncode == 1
         assert "explicit owner approval" in result.stderr
         assert not target_path.exists()
+
+
+def test_issue_details_are_not_copied_to_project_fields(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Prepare example migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [],
+        "body": "Synthetic issue body.",
+        "comments": [{"body": "Synthetic comment."}],
+        "assignees": [{"login": "example-user"}],
+    }
+    fake_bin = _fake_gh(tmp_path, issue, [])
+    env = _fake_environment(tmp_path, fake_bin)
+
+    result = subprocess.run(
+        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode == 0, result.stderr
+    fields = json.loads(Path(env["BOARD_STATE"]).read_text())["items"][0]["fields"]
+    allowed_fields = {
+        "harness status",
+        "waits for",
+        "parent",
+        "pull request",
+        "harness managed",
+    }
+    assert set(fields) <= allowed_fields
+    assert {"harness status", "harness managed"} <= set(fields)
+
+
+def test_human_created_item_is_not_modified(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Prepare example migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [],
+    }
+    human_item = {
+        "id": "person-item",
+        "url": issue["html_url"],
+        "content": {"url": issue["html_url"], "title": issue["title"]},
+        "fields": {"harness status": "Done", "personal note": "Keep unchanged."},
+    }
+    fake_bin = _fake_gh(tmp_path, issue, [])
+    env = _fake_environment(tmp_path, fake_bin)
+    Path(env["BOARD_STATE"]).write_text(
+        json.dumps({"fields": [], "items": [human_item]})
+    )
+
+    result = subprocess.run(
+        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode == 1
+    saved = json.loads(Path(env["BOARD_STATE"]).read_text())
+    assert saved["items"] == [human_item]
+
+
+def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Prepare example migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [],
+    }
+    human_field = {"id": "person-status", "name": "Harness status", "options": []}
+    before = {"fields": [human_field], "items": []}
+    fake_bin = _fake_gh(tmp_path, issue, [])
+    env = _fake_environment(tmp_path, fake_bin)
+    Path(env["BOARD_STATE"]).write_text(json.dumps(before))
+
+    result = subprocess.run(
+        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode == 1
+    assert json.loads(Path(env["BOARD_STATE"]).read_text()) == before
+
+
+def test_removed_managed_item_is_restored_without_deleting_other_items(
+    tmp_path: Path,
+) -> None:
+    issue = {
+        "number": 41,
+        "title": "Prepare example migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [],
+    }
+    fake_bin = _fake_gh(tmp_path, issue, [])
+    env = _fake_environment(tmp_path, fake_bin)
+    command = [*_github_command(tmp_path), "--format", "json"]
+    first = subprocess.run(
+        command, check=False, capture_output=True, text=True, env=env
+    )
+    assert first.returncode == 0, first.stderr
+    state_path = Path(env["BOARD_STATE"])
+    state = json.loads(state_path.read_text())
+    other_item = {
+        "id": "person-item",
+        "url": "https://github.com/example/project/issues/99",
+        "fields": {"personal note": "Keep unchanged."},
+    }
+    state["items"] = [other_item]
+    state_path.write_text(json.dumps(state))
+
+    repaired = subprocess.run(
+        command, check=False, capture_output=True, text=True, env=env
+    )
+
+    assert repaired.returncode == 0, repaired.stderr
+    assert json.loads(repaired.stdout)["changed"] > 0
+    items = json.loads(state_path.read_text())["items"]
+    assert other_item in items
+    assert any(item.get("url") == issue["html_url"] for item in items)
 
 
 def test_timeout_is_reported_without_connecting(tmp_path: Path) -> None:
