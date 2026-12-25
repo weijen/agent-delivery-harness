@@ -171,22 +171,39 @@ wait
 SH
 git -C "$FIX" add tests/scripts/test_interrupt.sh
 git -C "$FIX" commit -q -m interrupt-fixture
-(cd "$FIX" && exec env HARNESS_SENSOR_CONCURRENCY=1 HARNESS_SENSOR_TEST_TIMEOUT=30 \
-  ./scripts/run-sensors.sh green --declared tests/scripts/test_interrupt.sh --diff HEAD >"$PARALLEL_MARK/interrupt.log" 2>&1) &
+real_sleep="$(command -v sleep)" || fail "real sleep executable is unavailable"
+fake_bin="${TMP}/fake-bin"
+mkdir -p "$fake_bin"
+cat >"${fake_bin}/sleep" <<'SH'
+#!/usr/bin/env bash
+duration="${1%%.*}"
+if [[ "$duration" =~ ^[0-9]+$ ]] && [ "$duration" -ge 60 ]; then
+  printf '%s\n' "$$" >"${PARALLEL_MARK:?}/budget-sleeper.pid"
+fi
+exec "${REAL_SLEEP_EXECUTABLE:?}" "$@"
+SH
+chmod +x "${fake_bin}/sleep"
+(cd "$FIX" && exec env -u HARNESS_TEST_ACTIVE PATH="${fake_bin}:${PATH}" REAL_SLEEP_EXECUTABLE="$real_sleep" \
+  HARNESS_SENSOR_CONCURRENCY=1 HARNESS_SENSOR_TEST_TIMEOUT=30 \
+  bash ./scripts/validation/run-sensors.sh green --declared tests/scripts/test_interrupt.sh --diff HEAD >"$PARALLEL_MARK/interrupt.log" 2>&1) &
 interrupt_runner=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  [ -f "$PARALLEL_MARK/interrupt-started" ] && break
+  [ -f "$PARALLEL_MARK/interrupt-started" ] \
+    && [ -f "$PARALLEL_MARK/budget-sleeper.pid" ] && break
   sleep 0.05
 done
 [ -f "$PARALLEL_MARK/interrupt.pid" ] || fail "interruption fixture did not start"
+[ -f "$PARALLEL_MARK/budget-sleeper.pid" ] || fail "shared-budget timer sleeper was not observed"
 kill -TERM "$interrupt_runner" 2>/dev/null || true
 wait "$interrupt_runner" 2>/dev/null || true
 interrupt_pid="$(cat "$PARALLEL_MARK/interrupt.pid")"
 interrupt_pgid="$(cat "$PARALLEL_MARK/interrupt.pgid")"
 [ "$interrupt_pgid" = "$interrupt_pid" ] || fail "interrupted sensor was not in its own process group"
 interrupt_sleep_pid="$(cat "$PARALLEL_MARK/interrupt.sleep.pid")"
+budget_sleeper_pid="$(cat "$PARALLEL_MARK/budget-sleeper.pid")"
 assert_process_reaped "$interrupt_pid" "interrupted sensor"
 assert_process_reaped "$interrupt_sleep_pid" "interrupted sensor child"
+assert_process_reaped "$budget_sleeper_pid" "interrupted shared-budget timer sleeper"
 
 rm -rf "${FIX}/tests/scripts"
 mkdir -p "${FIX}/tests/scripts"
