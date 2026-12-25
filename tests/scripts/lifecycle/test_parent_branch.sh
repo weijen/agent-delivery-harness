@@ -34,7 +34,9 @@ export SKIP_INIT=1 COPILOT_CLI_STATE_ROOT="${TMP_DIR}/native-empty"
 export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 \
   GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 export GH_CREATED="${TMP_DIR}/created" GH_RECORD="${TMP_DIR}/record.json"
+export GH_PARENT_JSON="${TMP_DIR}/parent.json" GH_PARENT_ERROR="${TMP_DIR}/parent-error"
 export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
+printf '{"parent":null}\n' >"$GH_PARENT_JSON"
 
 mkdir -p "${TMP_DIR}/bin"
 cat >"${TMP_DIR}/bin/gh" <<'SH'
@@ -47,7 +49,15 @@ if [ "$1" = api ] && [[ "$2" == *"/pulls/"* ]]; then
 fi
 merge_fixture_response "$@" && exit 0
 case "$1 ${2:-}" in
-  "issue view") echo 'Child fixture' ;;
+  "issue view")
+    case "$*" in
+      *"--json parent"*)
+        [ ! -f "$GH_PARENT_ERROR" ] || exit 1
+        jq -r "$7" "$GH_PARENT_JSON"
+        ;;
+      *) echo 'Child fixture' ;;
+    esac
+    ;;
   "repo view") echo '{"nameWithOwner":"example/test","defaultBranchRef":{"name":"main"}}' ;;
   "pr create") printf '%s\n' "$@" >"$GH_CREATED" ;;
   "pr checks") printf 'harness-smoke\tpass\t1m\n' ;;
@@ -114,9 +124,38 @@ expect_refusal "Parent branch ${PARENT} is not on origin" \
 if git show-ref --verify --quiet "refs/heads/${CHILD}"; then fail "a missing parent still created a branch"; fi
 expect_refusal "Invalid parent branch" env HARNESS_BASE_BRANCH='--upload-pack=x' ./scripts/start-issue.sh 42 SLUG=child
 
+printf '{"parent":{"number":1,"state":"OPEN"}}\n' >"$GH_PARENT_JSON"
+expect_ok ./scripts/start-issue.sh 44 SLUG=child-without-parent-branch
+[ "$(git -C "${R}/.worktrees/issue-44" rev-parse HEAD)" = "$(git rev-parse main)" ] \
+  || fail "an open parent without a remote branch changed the default base"
+
 git push -q origin "main:${PARENT}"
 advance "$PARENT" parent.txt 'first child merged'
 advance main main.txt 'unrelated main work'
+expect_refusal "HARNESS_BASE_BRANCH=${PARENT} ./scripts/start-issue.sh 42" \
+  ./scripts/start-issue.sh 42 SLUG=child
+[ ! -e "$WT" ] || fail "a child with a remote parent branch still created a worktree"
+if git show-ref --verify --quiet "refs/heads/${CHILD}"; then fail "a child with a remote parent branch still created a branch"; fi
+
+expect_ok env HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh 45 SLUG=explicit-main
+[ "$(git -C "${R}/.worktrees/issue-45" rev-parse HEAD)" = "$(git rev-parse main)" ] \
+  || fail "an explicit main choice did not start from main"
+
+printf '{"parent":{"number":1,"state":"CLOSED"}}\n' >"$GH_PARENT_JSON"
+expect_ok ./scripts/start-issue.sh 47 SLUG=closed-parent
+[ "$(git -C "${R}/.worktrees/issue-47" rev-parse HEAD)" = "$(git rev-parse main)" ] \
+  || fail "a closed parent changed the default base"
+
+touch "$GH_PARENT_ERROR"
+expect_refusal "Cannot determine whether issue 46 has an open parent" \
+  ./scripts/start-issue.sh 46 SLUG=github-unavailable
+[ ! -e "${R}/.worktrees/issue-46" ] || fail "a GitHub parent lookup failure created a worktree"
+if git show-ref --verify --quiet refs/heads/feature/issue-46-github-unavailable; then
+  fail "a GitHub parent lookup failure created a branch"
+fi
+rm "$GH_PARENT_ERROR"
+
+printf '{"parent":null}\n' >"$GH_PARENT_JSON"
 expect_ok env HARNESS_BASE_BRANCH="$PARENT" ./scripts/start-issue.sh 42 SLUG=child
 [ "$(git -C "$WT" rev-parse HEAD)" = "$(git --git-dir="$ORIGIN" rev-parse "$PARENT")" ] \
   || fail "child does not start at the current parent branch"

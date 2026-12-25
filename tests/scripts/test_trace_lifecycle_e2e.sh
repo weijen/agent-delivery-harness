@@ -98,7 +98,13 @@ write_fake_gh() {
 source "$MERGE_FIXTURE"
 merge_fixture_response "$@" && exit 0
 case "$1 ${2:-}" in
-  "issue view") printf 'Lifecycle trace fixture\n'; exit 0 ;;
+  "issue view")
+    case "$*" in
+      *"--json parent"*) printf '\n' ;;
+      *) printf 'Lifecycle trace fixture\n' ;;
+    esac
+    exit 0
+    ;;
   "pr view")
     if [ -f "${GH_STATE:?}" ]; then
       case "$*" in

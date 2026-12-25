@@ -226,7 +226,11 @@ case "$1" in
 			printf 'fixture-token\n'
 		fi ;;
 	api) printf 'fixture-user\n' ;;
-	issue) printf 'Installed startup fixture\n' ;;
+	issue)
+		case "$*" in
+			*"--json parent"*) printf '\n' ;;
+			*) printf 'Installed startup fixture\n' ;;
+		esac ;;
 	pr)
 		case "${2:-}" in
 			view)
