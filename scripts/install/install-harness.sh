@@ -67,7 +67,7 @@ MANAGED_CLEANUP_PATHS=(
 
 usage() {
 	cat <<'USAGE'
-Usage: install-harness.sh <target-dir> [--write|--update] [--with-dev-sensors]
+Usage: install-harness.sh <target-dir> [--write|--update] [--with-dev-sensors] [--with-owner-video]
 
   <target-dir>  directory to install the harness assets into
   (no flag)     dry run — print what would be copied, write nothing
@@ -79,6 +79,8 @@ Usage: install-harness.sh <target-dir> [--write|--update] [--with-dev-sensors]
   --with-dev-sensors
                 add portable eval tools, manifests and development sensors
                 from scripts/install-harness.dev.assets to the core profile
+  --with-owner-video
+                add the optional local owner-video skill
 
 Default selection is explicit in scripts/install-harness.assets: lifecycle
 commands, profiles, core sensors and their fixtures, discoverable instructions,
@@ -411,6 +413,14 @@ list_selected_files() {
 		done <"$manifest"
 		[ "$entries" -gt 0 ] || die "${label} asset manifest is empty: ${manifest}"
 	done
+	if [ "$WITH_OWNER_VIDEO" -eq 1 ]; then
+		local owner_video_dir=".github/skills/owner-video"
+		[ -f "${REPO_ROOT}/${owner_video_dir}/SKILL.md" ] \
+			|| die "selected owner-video skill is missing from this harness checkout"
+		while IFS= read -r rel; do
+			[ -n "$rel" ] && printf '%s\n' "$rel"
+		done < <(list_files "$owner_video_dir")
+	fi
 }
 
 sha256_file() {
@@ -774,11 +784,13 @@ prune_retired() {
 TARGET_DIR=""
 MODE="dry"
 WITH_DEV_SENSORS=0
+WITH_OWNER_VIDEO=0
 for arg in "$@"; do
 	case "$arg" in
 	--write) MODE="write" ;;
 	--update) MODE="update" ;;
 	--with-dev-sensors) WITH_DEV_SENSORS=1 ;;
+	--with-owner-video) WITH_OWNER_VIDEO=1 ;;
 	--with-claude) die "--with-claude is retired; the Claude bundle is no longer installed. Remove your own hook settings before upgrading." ;;
 	-h | --help)
 		usage

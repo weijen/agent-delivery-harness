@@ -402,6 +402,7 @@ The core payload comes from
 [install-harness.assets](../scripts/install-harness.assets).
 `--with-dev-sensors` adds
 [install-harness.dev.assets](https://github.com/weijen/agent-delivery-harness/blob/main/scripts/install-harness.dev.assets).
+`--with-owner-video` adds the optional local owner-video skill.
 Most assets retain their source paths; the installed harness smoke workflow
 comes from [profiles/adopter-smoke.yml](../profiles/adopter-smoke.yml).
 
@@ -413,10 +414,13 @@ comes from [profiles/adopter-smoke.yml](../profiles/adopter-smoke.yml).
 | `--write` | Create missing files, leave matching files alone, and refuse differing files. |
 | `--update` | Apply upstream-only changes, preserve adopter-only changes, and report conflicts. |
 | `--with-dev-sensors` | Add optional developer assets to either write mode or a dry run. |
+| `--with-owner-video` | Add the optional owner-video skill to either write mode or a dry run. |
 
 Both write modes also prune eligible obsolete assets. Repeat the developer flag
 on upgrades to retain that profile; omitting it makes previously installed
-developer assets candidates for ownership-safe removal.
+developer assets candidates for ownership-safe removal. Repeat `--with-owner-video`
+on upgrades to retain that skill; without it, unchanged skill files are candidates
+for ownership-safe removal.
 
 The installer selects assets, checks the target and its lock, then identifies
 excluded and retired files. In update mode it shows the classification
