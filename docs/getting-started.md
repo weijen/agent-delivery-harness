@@ -374,6 +374,16 @@ to the preview and use this command instead of the default write:
 ./scripts/install-harness.sh /path/to/project --write --with-dev-sensors  # portable developer/eval tools and sensors
 ```
 
+The local owner-video skill is optional. Select it only when the project needs
+owner-facing plan or completion videos. Add `--with-owner-video` to the install
+command. Repeat the flag on upgrades to keep the skill installed. Without it,
+unchanged skill files are candidates for removal only when the installer can
+prove ownership. The default install does not copy the skill.
+
+```sh
+./scripts/install-harness.sh /path/to/project --write --with-owner-video
+```
+
 For the code walkthrough, update decision charts, and safety limits, see the
 [installer reference](HARNESS.md#installer-reference).
 
