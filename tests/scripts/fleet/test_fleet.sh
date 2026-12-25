@@ -12,7 +12,7 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
 REAL_DATE="$(command -v date)"
 export FLEET_RUNTIME=container
-unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
+unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REVIEW_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
 
 fail() {
   cat "${W}/out" "${W}/sessions" "${W}/board" >&2 || true
@@ -250,6 +250,11 @@ started() { grep -c "^session fleet-project-$1 " "$W/sessions" || true; }
 expect_started() {
   [ "$(started "$1")" = "$2" ] || fail "#$1 started $(started "$1") times, not $2"
 }
+expect_review_model() {
+  if grep -Fv -- "code-review-subagent: model=$1." "$W/sessions"; then
+    fail "a session did not receive review model $1"
+  fi
+}
 
 # --- A complete parent: parallel, blocked, stopped, continued, closed --------------
 new_world
@@ -263,6 +268,7 @@ step_5() { ends 3; ends 4; ends 1; issue 3 closed 0 status:done; issue 4 closed 
 step_7() { echo closed >"$W/parent"; ends 1; }
 SH
 FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
+expect_review_model claude-opus-5.6
 if grep -Fv -- ' --model gpt-6.3-astra ' "$W/sessions"; then
   fail "a new or continued session did not use the default model"
 fi
@@ -501,7 +507,8 @@ mkdir -p "$W/box/fleet-project-3/fleet"; touch "$W/box/fleet-project-3/fleet/run
 steps <<'SH'
 step_2() { echo closed >"$W/parent"; ends 1; }
 SH
-FLEET_MODEL='' FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+FLEET_MODEL='' FLEET_REVIEW_MODEL='' FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+expect_review_model 'current session'
 if grep -Fq -- ' --model' "$W/sessions"; then fail "an empty model did not leave the choice to Copilot"; fi
 expect_started 2 0
 
@@ -698,7 +705,8 @@ step_3() { up 3; ends 2; ends 3; issue 2 closed 0; issue 3 closed 0; issue 4 ope
 step_4() { up 4; ends 4; issue 4 closed 0; ends 1; }
 step_5() { echo closed >"$W/parent"; ends 1; }
 SH
-FLEET_MODEL=custom-model GH_TOKEN=token-of-the-launcher fleet run 1 || fail "the launcher did not finish with the parent"
+FLEET_MODEL=custom-model FLEET_REVIEW_MODEL=custom-review GH_TOKEN=token-of-the-launcher fleet run 1 || fail "the launcher did not finish with the parent"
+expect_review_model custom-review
 if grep -Fv -- ' --model custom-model' "$W/sessions"; then
   fail "a new or continued process did not use the configured model"
 fi

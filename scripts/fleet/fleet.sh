@@ -35,6 +35,13 @@ elif [ -f "${STATE}/events.log" ]; then used=container; fi # started before ther
 RUNTIME="${FLEET_RUNTIME:-${used:-process}}"
 FLEET_MAX_WORKERS="${FLEET_MAX_WORKERS:-5}"
 FLEET_MODEL="${FLEET_MODEL-gpt-6.3-astra}"
+FLEET_REVIEW_MODEL="${FLEET_REVIEW_MODEL-claude-opus-5.6}"
+REVIEW_NOTE="For initial and repair reviews only, invoke code-review-subagent: model=${FLEET_REVIEW_MODEL:-current session}."
+if [ -n "$FLEET_REVIEW_MODEL" ]; then
+  REVIEW_NOTE+=" Pass that model in the task call. If unavailable, run the review with the current session's model instead and record the fallback and actual model in the review_verdict summary."
+else
+  REVIEW_NOTE+=" Pass the current session's actual model ID in the task call."
+fi
 if [ -n "$used" ] && [ "$RUNTIME" != "$used" ]; then
   echo "error: parent #${PARENT} started with FLEET_RUNTIME=${used}; finish it that way" >&2
   exit 1
@@ -278,7 +285,7 @@ run() {
             if [ "$batch" = true ]; then
               worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."
             fi
-            start "$number" "$worker_prompt" || continue
+            start "$number" "$worker_prompt $REVIEW_NOTE" || continue
             running=$((running + 1))
           fi
         elif [ "$(session "$number")" != running ]; then
@@ -331,7 +338,7 @@ run() {
       if [ "$batch" = true ]; then
         orchestrator_prompt="${orchestrator_prompt} This is a batch issue with no parent branch; start from main."
       fi
-      if [ -n "$events" ] && start "$PARENT" "$orchestrator_prompt"; then
+      if [ -n "$events" ] && start "$PARENT" "$orchestrator_prompt $REVIEW_NOTE"; then
         nudged="$nudge"
         for number in $ended; do
           log "#${number} reported to the orchestrator"

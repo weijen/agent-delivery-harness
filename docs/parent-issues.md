@@ -156,7 +156,11 @@ protection, use containers.
 | `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
 | `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
 | `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
+| `FLEET_REVIEW_MODEL` | Initial and repair reviews use Claude Opus 5.6 by default. Set another model or leave the value empty to use the worker's model. If the requested model is unavailable, the reviewer uses the worker's model and records the fallback. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
+
+A different model can catch mistakes the worker missed. We use Opus only for reviews because
+one call counted as 15 premium requests in a small test, compared with 1 for Astra.
 
 The logs are in `.copilot-tracking/fleet/<parent>/` of the main checkout, where Git ignores
 them. The file `id` in the folder of an issue names its Copilot session. To see the
