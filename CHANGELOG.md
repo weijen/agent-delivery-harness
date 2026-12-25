@@ -2,6 +2,144 @@
 
 <!-- version list -->
 
+## v0.64.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#659**: Apply ownership at local gate
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#659**: Check Python lock before sync
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#659**: Enforce native SC2337 checks
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#659**: Finish timed-out group cleanup
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#659**: Require the pre-PR static checker
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Correct macOS ARM64 ShellCheck checksum
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Isolate workflow version outputs
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Repair local static gate
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Scope intentional SC2016 literals
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Source ShellCheck pin from installer
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Update parent gate fixture
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Eliminate scoped SC2337 findings
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Fix nondeterminism and SC2337 checks
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Keep lifecycle e2e mkfifo available
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Repair SC2337 guard review findings
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Stop orphaned experiment processes
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#669**: Reap parallel sensor processes
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.63.0
+  ([`3d62ac9`](https://github.com/weijen/agent-delivery-harness/commit/3d62ac9dfc79ade04e9e7a2074cfc0c7d9757b2f))
+
+### Code Style
+
+- **#668**: Format process experiment
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+### Continuous Integration
+
+- **#669**: Use 8 workers in smoke
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+### Features
+
+- **#659**: Run harness checks in parallel
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#666**: Select adopter tests from lock
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Support pinned ShellCheck platforms
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#667**: Unify static shell checks
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#669**: Run sensor tests concurrently
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+### Testing
+
+- **#659**: Restore workflow surface checks
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#668**: Cover interrupted process groups
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#669**: Synchronize interrupt child readiness
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#669**: Verify timer cleanup on interrupt
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#669**: Wait for fixture readiness
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+- **#672**: Share completed retry setup
+  ([#691](https://github.com/weijen/agent-delivery-harness/pull/691),
+  [`ed9ac64`](https://github.com/weijen/agent-delivery-harness/commit/ed9ac64c0d940349c1eed7419ce013c83905e78c))
+
+
 ## v0.63.0 (2026-12-25)
 
 ### Chores
