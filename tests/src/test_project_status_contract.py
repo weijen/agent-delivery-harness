@@ -591,6 +591,16 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
     assert other_item in items
     assert any(item.get("url") == issue["html_url"] for item in items)
 
+    replacement = next(item for item in items if item.get("url") == issue["html_url"])
+    replacement["id"] = "human-copy"
+    replacement["fields"]["harness status"] = "Blocked"
+    before = json.loads(state_path.read_text())
+    before["items"] = items
+    state_path.write_text(json.dumps(before))
+    refused = subprocess.run(command, capture_output=True, text=True, env=env)
+    assert refused.returncode == 1
+    assert json.loads(state_path.read_text()) == before
+
 
 def test_timeout_is_reported_without_connecting(tmp_path: Path) -> None:
     fake_bin = _fake_gh(tmp_path, {}, [])
