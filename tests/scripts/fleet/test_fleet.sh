@@ -396,14 +396,14 @@ grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end after the restart wa
 # A second launcher, such as one that the orchestrator starts, could start a worker twice.
 process_world
 issue 2 open 0 ready
+export LAUNCHER="${TMP_DIR}/repo/scripts/fleet.sh"
 mkdir -p "$D"; echo "$$" >"$D/launcher" # left by a killed launcher; another process has its number now
 steps <<'SH'
-step_1() { up 2; if "$0" run 1 >"$W/second" 2>&1; then touch "$W/two-launchers"; fi; ends 2; issue 2 closed 0; ends 1; }
+step_1() { up 2; if "$LAUNCHER" run 1 >"$W/second" 2>&1; then touch "$W/two-launchers"; fi; ends 2; issue 2 closed 0; ends 1; }
 step_2() { up 1; echo closed >"$W/parent"; ends 1; }
 SH
-sed -i.bak 's|"$0" run 1|"'"${TMP_DIR}"'/repo/scripts/fleet.sh" run 1|' "$W/world.sh"
 fleet run 1 || fail "an old launcher file stopped the launcher"
-[ ! -e "$W/two-launchers" ] && grep -Fq 'already runs' "$W/second" || fail "a second launcher started for the same parent"
+if [ -e "$W/two-launchers" ] || ! grep -Fq 'already runs' "$W/second"; then fail "a second launcher started for the same parent"; fi
 grep -Fq 'The launcher already runs: do not start it.' "$W/sessions" || fail "the orchestrator can start a second launcher"
 
 # If this computer cannot say what runs, nothing is started on a guess.
