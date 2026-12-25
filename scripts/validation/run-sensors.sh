@@ -524,7 +524,11 @@ HEAD_SHA="$(git rev-parse HEAD)"
 
 if [ "$MODE" = "gate" ]; then
   if [ "$GATE" = "pre-pr" ]; then
-    [ -x ./scripts/validation/check-shell.sh ] && ./scripts/validation/check-shell.sh all
+    if [ ! -x ./scripts/validation/check-shell.sh ]; then
+      printf 'run-sensors.sh: restore executable scripts/validation/check-shell.sh before pre-pr\n' >&2
+      exit 1
+    fi
+    ./scripts/validation/check-shell.sh all
   fi
   case "$GATE" in
     pre-pr)

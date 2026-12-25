@@ -20,6 +20,8 @@ for path in "${files[@]}"; do
   mkdir -p "$FIX/$(dirname "$path")"
   cp "$ROOT/$path" "$FIX/$path"
 done
+printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$FIX/scripts/validation/check-shell.sh"
+chmod +x "$FIX/scripts/validation/check-shell.sh"
 cp "$ROOT/tests/evals/manifests/scripts/"l0-*.json "$FIX/tests/evals/manifests/scripts/"
 export SOURCE_GATE_ROOT SOURCE_GATE_CALLS
 SOURCE_GATE_ROOT="$FIX"
