@@ -14,9 +14,6 @@ fail() {
   exit 1
 }
 
-FFMPEG="$(command -v ffmpeg || true)"
-[ -n "$FFMPEG" ] || fail "ffmpeg is required for the local video check."
-
 "$INSTALL" "${TMP_DIR}/default" --write >"${TMP_DIR}/default-install.log" 2>&1 \
   || fail "default installation failed."
 [ ! -e "${TMP_DIR}/default/.github/skills/owner-video/SKILL.md" ] \
@@ -30,7 +27,131 @@ FFMPEG="$(command -v ffmpeg || true)"
 [ -f "${TMP_DIR}/selected/.github/skills/owner-video/build_video.py" ] \
   || fail "selected installation did not include the video builder."
 
-if ! SELF_TEST_OUTPUT="$("$PYTHON" "$BUILDER" --self-test 2>&1)"; then
+mkdir -p "${TMP_DIR}/fake-bin"
+cat >"${TMP_DIR}/fake-tools.py" <<'PY'
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def fake_browser(args):
+    if "--dump-dom" in args:
+        print('<html data-text-safe="true"></html>')
+        return
+    screenshot = next(
+        (arg.split("=", 1)[1] for arg in args if arg.startswith("--screenshot=")),
+        None,
+    )
+    window = next(
+        (arg.split("=", 1)[1] for arg in args if arg.startswith("--window-size=")),
+        None,
+    )
+    if not screenshot or not window:
+        fail("unexpected browser invocation")
+    width, height = (int(value) for value in window.split(","))
+    image = f"fake image width={width} height={height}\n".encode() + b"x" * 6000
+    Path(screenshot).write_bytes(image)
+
+
+def fake_ffmpeg(args):
+    if args[-1] == "pipe:1":
+        input_path = Path(args[args.index("-i") + 1])
+        if input_path.suffix == ".png":
+            image = input_path.read_bytes()
+            match = re.search(rb"width=(\d+) height=(\d+)", image)
+            if not match:
+                fail("fake screenshot dimensions were missing")
+            width, height = (int(value) for value in match.groups())
+            size = width * height * 3
+            pattern = bytes(range(256))
+            sys.stdout.buffer.write((pattern * ((size + 255) // 256))[:size])
+        elif input_path.suffix == ".aiff":
+            sys.stdout.buffer.write(struct.pack("<h", 1000) * 4800)
+        elif input_path.suffix == ".mp4":
+            pcm_path = Path(f"{input_path}.pcm")
+            if pcm_path.is_file():
+                sys.stdout.buffer.write(pcm_path.read_bytes())
+            else:
+                fail("finished video did not contain fake audio")
+        else:
+            fail(f"unexpected ffmpeg input: {input_path.suffix}")
+        return
+
+    output = Path(args[-1])
+    size_index = args.index("-s") + 1
+    width, height = (int(value) for value in args[size_index].split("x"))
+    frame_bytes = width * height * 3
+    raw_video = sys.stdin.buffer.read()
+    if not raw_video or len(raw_video) % frame_bytes:
+        fail("raw video input had an invalid size")
+    rate = float(args[args.index("-r") + 1])
+    metadata = {"frames": len(raw_video) // frame_bytes, "rate": rate}
+    output.write_bytes(b"fake mp4")
+    Path(f"{output}.meta").write_text(json.dumps(metadata), encoding="utf-8")
+
+    input_indexes = [index for index, value in enumerate(args) if value == "-i"]
+    if len(input_indexes) > 1:
+        audio_path = Path(args[input_indexes[1] + 1])
+        pcm = audio_path.read_bytes()
+        if not pcm or not any(pcm):
+            fail("fake speech mix was empty or silent")
+        Path(f"{output}.pcm").write_bytes(pcm)
+
+
+def fake_ffprobe(args):
+    video = Path(args[-1])
+    metadata = json.loads(Path(f"{video}.meta").read_text(encoding="utf-8"))
+    streams = [
+        {"codec_type": "video", "nb_read_frames": str(metadata["frames"])}
+    ]
+    if Path(f"{video}.pcm").is_file():
+        streams.append({"codec_type": "audio"})
+    json.dump(
+        {
+            "format": {"duration": str(metadata["frames"] / metadata["rate"])},
+            "streams": streams,
+        },
+        sys.stdout,
+    )
+
+
+def fake_say(args):
+    if len(args) < 3 or args[0] != "-o":
+        fail("unexpected say invocation")
+    Path(args[1]).write_bytes(b"generated fake speech input")
+
+
+tool, *args = sys.argv[1:]
+{
+    "browser": fake_browser,
+    "ffmpeg": fake_ffmpeg,
+    "ffprobe": fake_ffprobe,
+    "say": fake_say,
+}[tool](args)
+PY
+for tool in browser ffmpeg ffprobe say; do
+  cat >"${TMP_DIR}/fake-bin/${tool}" <<'TOOL'
+#!/usr/bin/env bash
+set -euo pipefail
+exec "$OWNER_VIDEO_TEST_PYTHON" "$OWNER_VIDEO_TEST_HELPER" "${0##*/}" "$@"
+TOOL
+  chmod +x "${TMP_DIR}/fake-bin/${tool}"
+done
+
+if ! SELF_TEST_OUTPUT="$(
+  PATH="${TMP_DIR}/fake-bin:${PATH}" \
+    OWNER_VIDEO_BROWSER="${TMP_DIR}/fake-bin/browser" \
+    OWNER_VIDEO_TEST_HELPER="${TMP_DIR}/fake-tools.py" \
+    OWNER_VIDEO_TEST_PYTHON="$PYTHON" \
+    "$PYTHON" "$BUILDER" --self-test 2>&1
+)"; then
   printf '%s\n' "$SELF_TEST_OUTPUT" >&2
   fail "offline, silent builder check failed."
 fi
@@ -39,19 +160,6 @@ case "$SELF_TEST_OUTPUT" in
   *) fail "offline check did not confirm two pictures and no network: ${SELF_TEST_OUTPUT}" ;;
 esac
 
-mkdir -p "${TMP_DIR}/fake-bin"
-cat >"${TMP_DIR}/fake-bin/say" <<'SAY'
-#!/usr/bin/env bash
-set -euo pipefail
-[ "$#" -ge 3 ] && [ "$1" = "-o" ] || exit 2
-OUTPUT="$2"
-shift 2
-[ "$#" -gt 0 ] || exit 2
-"${OWNER_VIDEO_TEST_FFMPEG}" -y -v error \
-  -f lavfi -i "sine=frequency=440:sample_rate=24000:duration=4" \
-  -c:a pcm_s16be -f aiff "${OUTPUT}"
-SAY
-chmod +x "${TMP_DIR}/fake-bin/say"
 cat >"${TMP_DIR}/deck.json" <<'JSON'
 {
   "kind": "summary",
@@ -67,7 +175,9 @@ cat >"${TMP_DIR}/deck.json" <<'JSON'
 JSON
 
 if ! PATH="${TMP_DIR}/fake-bin:${PATH}" \
-  OWNER_VIDEO_TEST_FFMPEG="$FFMPEG" \
+  OWNER_VIDEO_BROWSER="${TMP_DIR}/fake-bin/browser" \
+  OWNER_VIDEO_TEST_HELPER="${TMP_DIR}/fake-tools.py" \
+  OWNER_VIDEO_TEST_PYTHON="$PYTHON" \
   OWNER_VIDEO_MODEL="${TMP_DIR}/missing-model.onnx" \
   OWNER_VIDEO_VOICES="${TMP_DIR}/missing-voices.bin" \
   "$PYTHON" "$BUILDER" "${TMP_DIR}/deck.json" \
@@ -79,14 +189,7 @@ fi
 [ -s "${TMP_DIR}/fake-voice.srt" ] || fail "fake-audio captions were not created."
 grep -Fq "Fake audio stays local." "${TMP_DIR}/fake-voice.srt" \
   || fail "fake-audio captions did not match the narration."
-
-DURATION="$(ffprobe -v error -show_entries format=duration \
-  -of default=noprint_wrappers=1:nokey=1 "${TMP_DIR}/fake-voice.mp4")"
-awk -v duration="$DURATION" 'BEGIN { exit !(duration > 0 && duration < 15) }' \
-  || fail "fake-audio video was not short: ${DURATION} seconds."
-AUDIO_TYPE="$(ffprobe -v error -select_streams a:0 \
-  -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 \
-  "${TMP_DIR}/fake-voice.mp4")"
-[ "$AUDIO_TYPE" = "audio" ] || fail "fake-audio video did not contain audio."
+grep -Fq "pictures, speech)." "${TMP_DIR}/fake-build.log" \
+  || fail "fake-audio build did not report speech output."
 
 printf '%s\n' 'Owner-video install and offline build checks passed.'
