@@ -32,8 +32,8 @@ run_syntax() {
 }
 
 run_lint() {
-  shellcheck_pin_file="${ROOT}/.github/workflows/harness-smoke.yml"
-  shellcheck_pin="$(awk '$1 == "SHELLCHECK_VERSION:" { print $2; exit }' "$shellcheck_pin_file")"
+  shellcheck_pin_file="${ROOT}/scripts/install/install-ci-tool.sh"
+  shellcheck_pin="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' "$shellcheck_pin_file")"
   [ -n "$shellcheck_pin" ] || {
     printf 'check-shell.sh: could not resolve pinned ShellCheck version\n' >&2
     exit 1

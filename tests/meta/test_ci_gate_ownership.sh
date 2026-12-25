@@ -62,6 +62,8 @@ fi
 mkdir -p "${FIX}/tests/evals/bin" "${FIX}/.github/workflows"
 cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${FIX}/tests/evals/bin/"
 cp "${ROOT}/.github/workflows/harness-smoke.yml" "${FIX}/.github/workflows/"
+mkdir -p "${FIX}/scripts/install"
+cp "${ROOT}/scripts/install/install-ci-tool.sh" "${FIX}/scripts/install/"
 mkdir -p "${FIX}/tests/scripts/fixtures"
 printf 'deliberately not shell\n' >"${FIX}/tests/scripts/fixtures/invalid.sh"
 mkdir -p "${FIX}/optional/runtime-adapters"

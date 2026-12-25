@@ -39,8 +39,6 @@ export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
 printf '{"parent":null}\n' >"$GH_PARENT_JSON"
 
 mkdir -p "${TMP_DIR}/bin"
-mkdir -p "${R}/.github/workflows"
-cp "${ROOT}/.github/workflows/harness-smoke.yml" "${R}/.github/workflows/"
 mkdir -p "${R}/tests/evals/bin"
 cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${R}/tests/evals/bin/"
 cat >"${TMP_DIR}/bin/gh" <<'SH'

@@ -25,8 +25,7 @@ done
 TARGET="${TMP_DIR}/adopter"
 mkdir -p "${TARGET}/scripts/validation" "${TARGET}/tests/scripts/validation" \
 	"${TARGET}/tests/evals/bin" "${TARGET}/.github/skills/fixture" "${TARGET}/scripts/lib" \
-	"${TARGET}/.github/workflows" "${TMP_DIR}/bin"
-cp "${ROOT}/.github/workflows/harness-smoke.yml" "${TARGET}/.github/workflows/"
+	"${TARGET}/scripts/install" "${TMP_DIR}/bin"
 cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = --version ]; then
@@ -41,6 +40,7 @@ export REAL_SHELLCHECK
 for script in validation/affected-sensors.sh validation/check-shell.sh validation/validate.sh lib/test-budget-lib.sh; do
 	cp "${ROOT}/scripts/${script}" "${TARGET}/scripts/${script}"
 done
+cp "${ROOT}/scripts/install/install-ci-tool.sh" "${TARGET}/scripts/install/"
 printf '#!/usr/bin/env bash\nprintf "success\\n" >>recorded\n' \
 	>"${TARGET}/tests/scripts/validation/test_recording.sh"
 cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${TARGET}/tests/evals/bin/"
