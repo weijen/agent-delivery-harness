@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.58.1 (2026-12-25)
+
+### Bug Fixes
+
+- **#657**: Require child base selection
+  ([#661](https://github.com/weijen/agent-delivery-harness/pull/661),
+  [`3f27d1f`](https://github.com/weijen/agent-delivery-harness/commit/3f27d1f47622530cdc990c8a9e7d40526b0634d5))
+
+- **lifecycle**: Require explicit base for child issue
+  ([#661](https://github.com/weijen/agent-delivery-harness/pull/661),
+  [`3f27d1f`](https://github.com/weijen/agent-delivery-harness/commit/3f27d1f47622530cdc990c8a9e7d40526b0634d5))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.58.0
+  ([`8055d76`](https://github.com/weijen/agent-delivery-harness/commit/8055d76b080c6c14ebdb1315ee7fd11e67826dac))
+
+### Testing
+
+- **#657**: Exercise production parent query
+  ([#661](https://github.com/weijen/agent-delivery-harness/pull/661),
+  [`3f27d1f`](https://github.com/weijen/agent-delivery-harness/commit/3f27d1f47622530cdc990c8a9e7d40526b0634d5))
+
+
 ## v0.58.0 (2026-12-25)
 
 ### Bug Fixes
