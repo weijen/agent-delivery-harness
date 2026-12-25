@@ -69,16 +69,38 @@ for change in 'edit scripts/init.sh' "edit ${WORKFLOW}" 'edit .harness-lock' \
 	'rename scripts/init.sh' 'delete scripts/init.sh'; do
 	path="${TARGET}/${change#* }"
 	case "$change" in
+		'edit .harness-lock')
+			awk -F '\t' 'BEGIN { OFS = "\t" } NR == 2 { $1 = sprintf("%064d", 1) } { print }' \
+				"$path" >"${TMP_DIR}/lock-upgrade"
+			mv "${TMP_DIR}/lock-upgrade" "$path"
+			;;
 		edit*) echo '# edited' >>"$path" ;;
 		rename*) mv "$path" "${TARGET}/renamed.sh" ;;
 		delete*) rm "$path" ;;
 	esac
 	commit "$change"
-	expect "$change" "$BASE" 'one project two ' "$CHANGED"
+	if [ "$change" = 'edit .harness-lock' ]; then
+		expect 'harness upgrade ownership-lock change' "$BASE" 'one project two ' "$CHANGED"
+	else
+		expect "$change" "$BASE" 'one project two ' "$CHANGED"
+	fi
 	project_git reset -q --hard "$BASE"
 done
 
+cp "${TARGET}/.harness-lock" "${TMP_DIR}/lock.saved"
 rm "${TARGET}/.harness-lock"
 commit 'no install record'
 expect 'missing install record' HEAD 'one project two ' "$UNKNOWN"
+
+cp "${TMP_DIR}/lock.saved" "${TARGET}/.harness-lock"
+rm "${TARGET}/.harness-lock"
+ln -s missing-lock "${TARGET}/.harness-lock"
+commit 'unreadable install record'
+expect 'unreadable install record' HEAD 'one project two ' "$UNKNOWN"
+rm "${TARGET}/.harness-lock"
+cp "${TMP_DIR}/lock.saved" "${TARGET}/.harness-lock"
+
+echo 'bad lock data' >>"${TARGET}/.harness-lock"
+commit 'invalid install record'
+expect 'invalid install record' HEAD 'one project two ' "$UNKNOWN"
 printf 'adopter workflow scope honored\n'
