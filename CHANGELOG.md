@@ -2,6 +2,43 @@
 
 <!-- version list -->
 
+## v0.60.0 (2026-12-25)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.59.0
+  ([`9f3a341`](https://github.com/weijen/agent-delivery-harness/commit/9f3a3416407b2b9121ce6d78bc7644450b9aeffd))
+
+### Documentation
+
+- **#662**: Clarify video narration rules
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+### Features
+
+- **#662**: Add opt-in owner video skill
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+### Testing
+
+- **#662**: Add offline owner-video sensor
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Make owner-video sensor hermetic
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Register owner-video sensor
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Verify copied media ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+
 ## v0.59.0 (2026-12-25)
 
 ### Bug Fixes
