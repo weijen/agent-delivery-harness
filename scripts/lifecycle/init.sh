@@ -308,11 +308,12 @@ if [ -f .github/workflows/python-ci.yml ] && grep -Fq 'uv lock --check' .github/
   if ! command -v uv >/dev/null 2>&1; then
     note_fail "uv lock --check unavailable: uv is not installed" "$PROFILE_TOOL_MISSING_FIX"
     exit 1
-  elif [ "${UV_FROZEN:-}" = 1 ] && [ "${UV_OFFLINE:-}" = 1 ] && [ -f tests/harness-dev-sensors.txt ]; then
-    # Managed devices use the portable lock without contacting its recorded index.
-    UV_FROZEN=0 uv --no-config --offline --no-python-downloads export --locked --all-groups \
-      --no-emit-project --format requirements-txt >/dev/null \
-      || { note_fail "Portable uv.lock verification failed" "check the lock against pyproject.toml"; exit 1; }
+  # Local tool sync verifies the portable lock before installing any wheels.
+  elif [ "${PROFILE_LOCAL_TOOLS:-0}" = 1 ]; then
+    if [ "$has_python" != 1 ] && ! profile_export_tools >/dev/null; then
+      note_fail "Portable uv.lock verification failed" "check the lock against pyproject.toml"
+      exit 1
+    fi
   elif ! uv lock --check; then
     note_fail "uv lock --check failed" "verify uv.lock before dependency sync"
     exit 1
@@ -337,7 +338,11 @@ if [ "$fail" -ne 0 ]; then
   yellow "  ! skipping gates until earlier preflight failures are fixed"
 else
   if [ "$has_python" = "1" ]; then
-    run_gate_loop
+    if [ "${PROFILE_LOCAL_TOOLS:-0}" = 1 ]; then
+      UV_PROJECT_ENVIRONMENT=.venv UV_FROZEN=1 UV_OFFLINE=1 run_gate_loop
+    else
+      run_gate_loop
+    fi
   fi
 
   if [ "$has_go" = "1" ]; then

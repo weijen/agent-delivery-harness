@@ -940,7 +940,7 @@ For each detected language, `profiles/<id>.profile.sh` supplies the surface
 label, dependency sync, and local gate commands:
 
 - docs-only: reports that no language gates are present and points agents to shellcheck for touched harness scripts. (markdownlint stays available as optional docs hygiene; it is not a required gate.)
-- Python (source or product configuration): `uv sync --all-groups`, ruff format/check, mypy, and pytest. Non-package uv release metadata alone does not activate product gates; lock integrity remains independent.
+- Python (source or product configuration): `uv sync --all-groups`, ruff format/check, mypy, and pytest. The local harness source checkout instead [installs locked wheels from the configured uv feed](getting-started.md#managed-developer-devices-install-from-the-configured-python-feed). Non-package uv release metadata alone does not activate product gates; lock integrity remains independent.
 - Go (scaffold skeleton; `go.mod`): `gofmt -l`, `go vet ./...`, optional golangci-lint, and `go test ./...`.
 - Node.js (`package.json`): prettier, eslint, optional tsc, and the project's test script — pnpm when the project declares it, otherwise npm.
 - Java (scaffold skeleton; `pom.xml`, `build.gradle`, or `build.gradle.kts`): optional Spotless and Checkstyle/PMD/SpotBugs, plus the test task — Maven or Gradle, preferring `./mvnw`/`./gradlew` wrappers.

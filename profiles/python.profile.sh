@@ -65,7 +65,42 @@ PROFILE_TOOL_MISSING="uv not installed but pyproject.toml present"
 PROFILE_TOOL_MISSING_FIX="install: curl -LsSf https://astral.sh/uv/install.sh | sh"
 PROFILE_SYNC_SKIP_MSG="no pyproject.toml yet — skipping uv sync (will become a hard check once code lands)"
 
-profile_sync() { uv sync --all-groups; }
+# Only the harness's non-package tool environment has a single portable index.
+PROFILE_LOCAL_TOOLS=0
+if [ -z "${CI:-}" ] && [ -f tests/harness-dev-sensors.txt ] && [ -f pyproject.toml ] &&
+	grep -Fxq 'name = "agent-delivery-harness-trace-tools"' pyproject.toml; then
+	PROFILE_LOCAL_TOOLS=1
+	PROFILE_SYNC_FIX="check uv.lock, the installed Python and your configured uv feed"
+fi
+
+profile_export_tools() (
+	# --no-config alone still reads index overrides from the environment.
+	unset UV_DEFAULT_INDEX UV_INDEX UV_INDEX_URL UV_EXTRA_INDEX_URL UV_NO_INDEX UV_FIND_LINKS UV_CONFIG_FILE
+	UV_FROZEN=0 uv --no-config --offline --no-python-downloads export --locked --all-groups \
+		--no-emit-project --format requirements-txt
+)
+
+profile_install_tools() (
+	local requirements
+	requirements="$(mktemp)" || return 1
+	trap 'rm -f "$requirements"' EXIT
+	profile_export_tools >"$requirements" || return 1
+	if [ ! -x .venv/bin/python ]; then
+		uv --no-python-downloads venv .venv || return 1
+	fi
+	uv --no-python-downloads pip sync --python .venv/bin/python \
+		--require-hashes --only-binary=:all: "$requirements"
+)
+
+profile_sync() {
+	if [ "$PROFILE_LOCAL_TOOLS" != 1 ]; then
+		uv sync --all-groups
+	elif [ "${UV_FROZEN:-}" = 1 ] && [ "${UV_OFFLINE:-}" = 1 ]; then
+		profile_export_tools >/dev/null && UV_PROJECT_ENVIRONMENT=.venv uv sync --all-groups
+	else
+		profile_install_tools
+	fi
+}
 
 # --- Quality gates -----------------------------------------------------------
 # Ordered gate slots. Each slot <g> has a profile_gate_<g> command function and
