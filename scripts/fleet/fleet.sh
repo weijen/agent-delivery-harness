@@ -140,7 +140,7 @@ run() {
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
           if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
-          start "$number" "Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. ${WORKER_NOTE}" || continue
+          start "$number" "Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}" || continue
           running=$((running + 1))
         elif [ "$(session "$number")" != running ]; then
           # It ended a moment ago, so the label can be a new request.
@@ -180,7 +180,7 @@ run() {
         nudge=1
         events="Nothing is running and the parent is still open. Check every child and continue. "
       fi
-      if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. The launcher already runs: do not start it. ${events}End your turn when you only wait for workers. Nobody can answer questions."; then
+      if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. The launcher already runs: do not start it. ${events}When you only wait for workers, call task_complete at once: without it, this session continues and the launcher cannot wake you. Nobody can answer questions."; then
         nudged="$nudge"
         for number in $ended; do
           log "#${number} reported to the orchestrator"
