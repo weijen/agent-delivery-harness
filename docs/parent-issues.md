@@ -9,8 +9,8 @@ The rule of one delivering agent and one reviewer still applies inside each issu
 - Worker: go to [deliver a child](#deliver-a-child).
 - Owner: to run all of it unattended, see [the launcher](#run-the-children-with-the-launcher).
 
-There is one level of children: a child is never split again. Deliver one parent
-at a time.
+A normal parent has one level of children. A batch can include a large child and
+that child's children, for three levels total: batch, parent and child.
 
 ## Status labels
 
@@ -129,6 +129,17 @@ then end your turn. The launcher wakes you when a child closes or its worker sto
 Stop only processes that you started. Activate the GitHub account of the project before
 you use `gh`, as in every issue.
 
+**Large issues in a batch.** Add the `large` label to a batch child that needs its
+own parent branch and children. Keep it unready until its split is approved. The
+batch launcher starts the existing parent launcher for it; that launcher delivers
+its children from the parent branch. Only direct batch children start from `main`.
+All worker sessions share `FLEET_MAX_WORKERS`; orchestrators do not count. Separate
+launchers can briefly exceed the limit by one if they check at the same time.
+Batches with a `large` child require `FLEET_RUNTIME=process`; the launcher rejects
+container runtime before it starts a session. A large child's children cannot be
+large or have children of their own. Batch `status` also shows each large child's
+launcher status and its workers.
+
 **Know the limits.** Sessions use your personal Copilot setup: default model, hooks,
 plugins and MCP servers. A worker runs without permission prompts. It can reach everything
 that you can reach: your files, your accounts and the network. Text from issues can
@@ -157,6 +168,8 @@ when workers must not reach your files and accounts, for example when they run u
 for a long time. It costs more preparation. Check first that the image has the tools and
 package settings of the project, and that the final gate fits its time budget there: an
 image for another processor type is much slower.
+Do not use this runtime for a batch with a `large` child; cross-launcher worker counting
+requires `FLEET_RUNTIME=process`.
 
 **Prepare once.**
 
