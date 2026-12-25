@@ -373,13 +373,22 @@ git -C "${TMP_DIR}/repo" check-ignore -q ".copilot-tracking/fleet/1/2/log.jsonl"
 process_world
 issue 2 open 0 ready
 steps <<'SH'
-step_1() { up 2; up 1; kill "$PPID"; }
+step_1() {
+  up 2; up 1
+  ps -o pgid= -p "$PPID" >"$W/launcher-group"; ps -o pgid= -p "$(pgrep -f -- "--session-id $(cat "$D/2/id")" | head -1)" >"$W/worker-group"
+  kill "$PPID"
+}
 step_2() { pgrep -f -- "--session-id $(cat "$D/2/id")" >"$W/survivor"; ends 2; issue 2 closed 0; ends 1; }
 step_4() { echo closed >"$W/parent"; ends 1; }
 SH
 if fleet run 1; then fail "the launcher was not interrupted"; fi
+if cmp -s "$W/launcher-group" "$W/worker-group"; then fail "Ctrl+C in the launcher would also stop the worker"; fi
 issue 2 open 0 ready # the label can remain after a start
-fleet run 1 || fail "the restarted launcher failed"
+# The next launcher runs from a linked worktree, such as the one of the parent.
+git -C "${TMP_DIR}/repo" -c commit.gpgsign=false commit -q --allow-empty -m seed
+git -C "${TMP_DIR}/repo" worktree add -q "${TMP_DIR}/linked"
+cp -R "${TMP_DIR}/repo/scripts" "${TMP_DIR}/linked/"
+"${TMP_DIR}/linked/scripts/fleet.sh" run 1 >>"$W/out" 2>&1 || fail "the restarted launcher failed"
 [ -s "$W/survivor" ] || fail "the worker stopped with its launcher"
 [ "$(sessions_of 2 | wc -l | tr -d ' ')" = 1 ] || fail "the restarted launcher started a worker twice"
 grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end after the restart was lost"
@@ -387,7 +396,7 @@ grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end after the restart wa
 # A second launcher, such as one that the orchestrator starts, could start a worker twice.
 process_world
 issue 2 open 0 ready
-mkdir -p "$D"; echo 99999999 >"$D/launcher" # left by a launcher that was killed
+mkdir -p "$D"; echo "$$" >"$D/launcher" # left by a killed launcher; another process has its number now
 steps <<'SH'
 step_1() { up 2; if "$0" run 1 >"$W/second" 2>&1; then touch "$W/two-launchers"; fi; ends 2; issue 2 closed 0; ends 1; }
 step_2() { up 1; echo closed >"$W/parent"; ends 1; }

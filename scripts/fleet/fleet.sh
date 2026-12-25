@@ -15,7 +15,9 @@ if [ "$#" -ne 2 ] || [[ "$1" != run && "$1" != status ]] || ! [[ "$2" =~ ^[1-9][
   exit 1
 fi
 PARENT="$2"
+# The main checkout, also when this runs in a linked worktree: the state must be shared.
 cd "${FLEET_DIR}/../.."
+cd "$(git rev-parse --git-common-dir)/.."
 if [ -f scripts/lib/github-identity-lib.sh ]; then
   # shellcheck source=scripts/lib/github-identity-lib.sh
   source scripts/lib/github-identity-lib.sh
@@ -90,16 +92,19 @@ update_board() { # <changed children> — lines of: number, status, url
 run() {
   local parent children statuses shown="" changed nudged=0 nudge
   local sessions number state ready blockers session running waiting finishing events ended
-  # The command line is checked too, because a process number can be reused.
-  if [ -s "${STATE}/launcher" ] && [[ "$(ps -o command= -p "$(cat "${STATE}/launcher")" 2>/dev/null)" == *"fleet.sh run ${PARENT}" ]]; then
-    echo "error: a launcher for parent #${PARENT} already runs; see ./scripts/fleet.sh status ${PARENT}" >&2
-    return 1
-  fi
-  echo "$$" >"${STATE}/launcher"
+  # Only one launcher can create the file. The command line shows if its owner still
+  # runs, because a process number can be reused.
+  until (set -o noclobber; echo "$$" >"${STATE}/launcher") 2>/dev/null; do
+    if [[ "$(ps -o command= -p "$(cat "${STATE}/launcher")" 2>/dev/null)" == *"fleet.sh run ${PARENT}" ]]; then
+      echo "error: a launcher for parent #${PARENT} already runs; see ./scripts/fleet.sh status ${PARENT}" >&2
+      return 1
+    fi
+    rm "${STATE}/launcher"
+  done
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
-  log "launcher started for parent #${PARENT}"
+  log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}"
   while :; do
     # Sessions first: what a session did before it ended is then in GitHub's answer.
     if ! sessions="$(all_sessions)"; then

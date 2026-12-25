@@ -107,10 +107,13 @@ use containers.
 | `FLEET_MODEL` | Copilot model. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
 
-The logs are in `.copilot-tracking/fleet/<parent>/`, where Git ignores them. `id` in the
-folder of an issue is its Copilot session. To stop one worker, end its process:
-`pkill -f -- "--session-id $(cat .copilot-tracking/fleet/<parent>/<issue>/id)"`. To see its
-session, wait until it ends, then use `copilot --session-id <id>`.
+The logs are in `.copilot-tracking/fleet/<parent>/` of the main checkout, where Git ignores
+them. The file `id` in the folder of an issue names its Copilot session. To see the
+session, wait until it ends, then use `copilot --session-id <id>`. To stop one worker:
+
+```sh
+id="$(cat .copilot-tracking/fleet/<parent>/<issue>/id)" && [ -n "$id" ] && pkill -f "[-]-session-id $id"
+```
 
 ### Use containers
 

@@ -27,7 +27,8 @@ session() { # <issue> — print none, running, ended or reported; fail if it is 
   local dir="${STATE}/$1" answer=0
   if [ ! -s "${dir}/id" ]; then echo none; return 0; fi
   # The ID in its command line identifies the process; a process number can be reused.
-  pgrep -f -- "--session-id $(cat "${dir}/id")" >/dev/null || answer=$?
+  # -a includes the caller's own session on macOS; the brackets keep pgrep from finding itself.
+  pgrep -af "[-]-session-id $(cat "${dir}/id")" >/dev/null || answer=$?
   if [ "$answer" -eq 0 ]; then echo running
   elif [ "$answer" -ne 1 ]; then return 1
   elif [ ! -e "${dir}/log.jsonl" ]; then echo none
