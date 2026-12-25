@@ -111,7 +111,14 @@ budget_run() (
 	export HARNESS_TEST_ACTIVE
 	budget_phase "$label"
 	mkfifo "$HARNESS_TEST_ACTIVE.done" || exit 1
-	local child watcher rc=0 update_rc=0
+	local child watcher rc=0 update_rc=0 test_timeout="${HARNESS_SENSOR_TEST_TIMEOUT:-300}" test_timeout_ms test_timeout_start test_deadline
+	if ! [[ "$test_timeout" =~ ^[1-9][0-9]*$ ]]; then
+		printf 'test-budget: invalid HARNESS_SENSOR_TEST_TIMEOUT=%s; using 300 seconds\n' "$test_timeout" >&2
+		test_timeout=300
+	fi
+	test_timeout_ms=$((test_timeout * 1000))
+	test_timeout_start="$(budget_now_ms)" || exit 1
+	test_deadline=$((test_timeout_start + test_timeout_ms))
 	# A private job group contains this test and its pipelines, never the caller.
 	set -m
 	("$@") &
@@ -127,7 +134,19 @@ budget_run() (
 				|| ! now="$(budget_now_ms)"; then
 				watch_rc=1
 			else
+				if [ "$now" -ge "$test_deadline" ]; then
+					printf 'test timeout\n' >"$HARNESS_TEST_ACTIVE.timeout"
+					phase="$(cat "$HARNESS_TEST_ACTIVE")"
+				printf 'TIMEOUT elapsed_ms=%s budget=900 test_timeout_ms=%s phase=%s\n' \
+					"$((now - test_timeout_start))" "$test_timeout_ms" "$phase" >&2
+					kill -TERM -- "-$child" 2>/dev/null || true
+					sleep 1
+					kill -KILL -- "-$child" 2>/dev/null || true
+					exit 0
+				fi
 				remaining=$((900000 - spent - now + last))
+			test_remaining=$((test_deadline - now))
+			if [ "$test_remaining" -lt "$remaining" ]; then remaining=$test_remaining; fi
 				if [ "$remaining" -gt 0 ]; then
 					printf -v duration '%d.%03d' "$((remaining / 1000))" "$((remaining % 1000))"
 					(
@@ -175,7 +194,8 @@ budget_run() (
 	printf 'done\n' >&9
 	wait "$watcher" || true
 	exec 9>&-
-	rm -f "$HARNESS_TEST_ACTIVE" "$HARNESS_TEST_ACTIVE.done"
+	if [ -f "$HARNESS_TEST_ACTIVE.timeout" ]; then rc=124; fi
+	rm -f "$HARNESS_TEST_ACTIVE" "$HARNESS_TEST_ACTIVE.done" "$HARNESS_TEST_ACTIVE.timeout"
 	if [ "$update_rc" -ne 0 ]; then
 		[ "$update_rc" -ne 124 ] || printf 'TIMEOUT elapsed_ms=%s budget=900 phase=%s\n' \
 			"$(cat "$HARNESS_TEST_SESSION/timeout")" "$label" >&2
