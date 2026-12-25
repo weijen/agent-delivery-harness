@@ -40,6 +40,47 @@ fi
 
 log() { printf '%s  %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${STATE}/events.log"; }
 
+batch_worker_count() { # <batch issue>
+  local batch="$1" directory number previous_state="$STATE"
+  local count=0 marker numbers
+  for directory in .copilot-tracking/fleet/*; do
+    [ -f "${directory}/batch-parent" ] || continue
+    marker="$(cat "${directory}/batch-parent")"
+    [ "$marker" = "$batch" ] || continue
+    STATE="$directory"
+    if ! numbers="$(session_numbers)"; then
+      STATE="$previous_state"
+      return 1
+    fi
+    while IFS= read -r number; do
+      [ -n "$number" ] || continue
+      [ "$number" = "${directory##*/}" ] && continue
+      [ "$(session "$number")" = running ] && count=$((count + 1))
+    done <<<"$numbers"
+  done
+  STATE="$previous_state"
+  printf '%s\n' "$count"
+}
+
+large_launcher_running() { # <issue> — saved PID belongs to this issue's launcher
+  local pid_file="${STATE}/$1.launcher.pid" pid command
+  [ -s "$pid_file" ] || return 1
+  IFS= read -r pid <"$pid_file"
+  command="$(ps -o command= -p "$pid" 2>/dev/null)" || return 1
+  [[ "$command" == *"fleet.sh run $1"* ]]
+}
+
+start_large_launcher() { # <issue> <batch>
+  local issue="$1" batch="$2" pid_file="${STATE}/$1.launcher.pid"
+  if [ -s "$pid_file" ] && ! large_launcher_running "$issue"; then
+    log "launcher for #${issue} stopped; last output: $(tail -n 10 "${STATE}/$issue.launcher.log" 2>/dev/null || true)"
+  fi
+  FLEET_BATCH_PARENT="$batch" nohup "${FLEET_DIR}/../fleet.sh" run "$issue" \
+    >>"${STATE}/$issue.launcher.log" 2>&1 </dev/null &
+  printf '%s\n' "$!" >"$pid_file"
+  log "#${issue} parent launcher started"
+}
+
 # Wait longer after every failure of <name>: 1, 2, 4 ... at most 30 minutes.
 later() {
   local count=0 wait
@@ -125,8 +166,8 @@ waiting_children() { # <children JSON>
 
 run() {
   local parent_issue parent batch children statuses shown="" changed nudged=0 nudge
-  local sessions number state ready issue_status blockers session running waiting finishing events ended
-  local worker_prompt orchestrator_prompt
+  local sessions number state ready issue_status blockers session running waiting finishing events ended top_large
+  local worker_prompt orchestrator_prompt has_large
   # Only one launcher can create the file. The command line shows if its owner still
   # runs, because a process number can be reused.
   until (set -o noclobber; echo "$$" >"${STATE}/launcher") 2>/dev/null; do
@@ -140,6 +181,24 @@ run() {
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
   log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}"
+  if [ "$RUNTIME" = container ]; then
+    if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
+      || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then
+      log "error: cannot verify container compatibility before session recovery"
+      return 1
+    fi
+    if [ "$batch" = true ]; then
+      if ! has_large="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100" \
+        --jq 'any(.[]; any(.labels[]?; .name == "large"))')"; then
+        log "error: cannot verify container compatibility before session recovery"
+        return 1
+      fi
+      if [ "$has_large" = true ]; then
+        log "error: large issues in a batch require FLEET_RUNTIME=process"
+        return 1
+      fi
+    fi
+  fi
   while :; do
     # Sessions first: what a session did before it ended is then in GitHub's answer.
     if ! sessions="$(all_sessions)"; then
@@ -156,6 +215,20 @@ run() {
       sleep 120
       continue
     fi
+    if [ "$batch" = true ] || [ -n "${FLEET_BATCH_PARENT:-}" ]; then
+      printf '%s\n' "${FLEET_BATCH_PARENT:-$PARENT}" >"${STATE}/batch-parent"
+    fi
+    if [ -n "${FLEET_BATCH_PARENT:-}" ] \
+      && jq -e 'any(.[]; (.sub_issues_summary.total // 0) > 0 or any(.labels[]?; .name == "large"))' \
+        <<<"$children" >/dev/null; then
+      log "error: a batch-launched parent cannot split a child issue (fourth issue level)"
+      return 1
+    fi
+    if [ "$batch" = true ] && [ "$RUNTIME" = container ] \
+      && jq -e 'any(.[]; any(.labels[]?; .name == "large"))' <<<"$children" >/dev/null; then
+      log "error: large issues in a batch require FLEET_RUNTIME=process"
+      return 1
+    fi
 
     if [ -n "${FLEET_BOARD:-}" ]; then
       statuses="$(jq -r '.[] | [.number, (if .state == "closed" then "done" else
@@ -169,39 +242,58 @@ run() {
 
     waiting=0 finishing=0 events="" ended=""
     running="$(awk -v parent="$PARENT" '$1 != parent && $2 == "running" { n++ } END { print n + 0 }' <<<"$sessions")"
-    while IFS=$'\t' read -r number state ready issue_status blockers; do
+    while IFS=$'\t' read -r number state ready issue_status blockers top_large; do
       [ -n "$number" ] || continue
+      [ "$batch" = true ] || top_large=false
       session="$(awk -v n="$number" '$1 == n { print $2 }' <<<"$sessions")"
-      if [ "$state" = open ] && [ "$ready" = true ] && [ "$issue_status" != blocked ] && [ "$parent" = open ]; then
+      if [ "$state" = open ] && { [ "$ready" = true ] || \
+        { [ "$top_large" = true ] && [ -s "${STATE}/${number}.launcher.pid" ]; }; } \
+        && [ "$issue_status" != blocked ] && [ "$parent" = open ]; then
         if [ "$session" != running ]; then
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
-          if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
-          worker_prompt="Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}"
-          if [ "$batch" = true ]; then
-            worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."
+          if [ "$top_large" = true ]; then
+            if ! large_launcher_running "$number"; then
+              if [ -s "${STATE}/${number}.launcher.pid" ]; then
+                events="${events}The launcher for #${number} stopped and will resume. "
+              fi
+              start_large_launcher "$number" "$PARENT"
+            fi
+          else
+            if [ "$batch" = true ] || [ -n "${FLEET_BATCH_PARENT:-}" ]; then
+              running="$(batch_worker_count "${FLEET_BATCH_PARENT:-$PARENT}")"
+            fi
+            if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
+            worker_prompt="Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}"
+            if [ "$batch" = true ]; then
+              worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."
+            fi
+            start "$number" "$worker_prompt" || continue
+            running=$((running + 1))
           fi
-          start "$number" "$worker_prompt" || continue
-          running=$((running + 1))
         elif [ "$(session "$number")" != running ]; then
           # It ended a moment ago, so the label can be a new request.
           waiting=1
           continue
         fi
         # After the start, so that a restart of the launcher cannot lose the child.
-        gh issue edit "$number" --remove-label ready >/dev/null || log "#${number} label ready was not removed"
+        if [ "$ready" = true ]; then
+          gh issue edit "$number" --remove-label ready >/dev/null || log "#${number} label ready was not removed"
+        fi
       elif [ "$session" = ended ]; then
         ended="${ended} ${number}"
         if [ "$state" = closed ]; then events="${events}Child #${number} is closed. "
         else events="${events}The worker for #${number} stopped before the issue was closed. Its last message: $(last_message "$number") "; fi
       elif [ "$session" = running ] && [ "$state" = closed ]; then
         finishing=$((finishing + 1))
+      elif [ "$top_large" = true ] && [ "$state" = closed ] && large_launcher_running "$number"; then
+        finishing=$((finishing + 1))
       elif [ "$session" = reported ] && [ "$state" = closed ] && [ "$parent" = open ]; then
         if due "cleanup-$number"; then remove "$number"; fi
       fi
     done < <(jq -r '.[] | [.number, .state, any(.labels[]?; .name == "ready"),
       ([.labels[]?.name | select(startswith("status:")) | ltrimstr("status:")] | first // "todo"),
-      (.issue_dependencies_summary.blocked_by // 0)] | @tsv' <<<"$children")
+      (.issue_dependencies_summary.blocked_by // 0), any(.labels[]?; .name == "large")] | @tsv' <<<"$children")
 
     session="$(awk -v n="$PARENT" '$1 == n { print $2 }' <<<"$sessions")"
     if [ "$session" != running ]; then
@@ -241,13 +333,23 @@ run() {
 }
 
 status() {
-  local number
+  local number parent_issue children nested_status
   session_numbers | sort -n | while read -r number; do
     printf '#%s %s\n' "$number" "$(session "$number")"
     events "$number" tool.execution_start | jq -Rrs '
       [split("\n")[] | fromjson?] | (last | select(. != null) | "  \(.timestamp[11:19]) \(.data.toolName) \(.data.arguments | objects | .description // .command // .path // "" | tostring | .[0:100] | gsub("\n"; " "))")' || true
     printf '  %s\n' "$(last_message "$number" | tr '\n' ' ' | cut -c1-250)"
   done
+  parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" || return 1
+  if jq -e 'any(.labels[]?; .name == "batch")' <<<"$parent_issue" >/dev/null; then
+    children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")" || return 1
+    while IFS= read -r number; do
+      printf '#%s (large child launcher)\n' "$number"
+      nested_status="$("${FLEET_DIR}/../fleet.sh" status "$number")" || return 1
+      nested_status="${nested_status//$'\n'/$'\n'  }"
+      printf '  %s\n' "$nested_status"
+    done < <(jq -r '.[] | select(any(.labels[]?; .name == "large")) | .number' <<<"$children")
+  fi
 }
 
 "$1"
