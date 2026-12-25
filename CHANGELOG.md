@@ -2,6 +2,50 @@
 
 <!-- version list -->
 
+## v0.59.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#664**: Explain blocked batch work
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.58.1
+  ([`59f982b`](https://github.com/weijen/agent-delivery-harness/commit/59f982b49418f4a3a695bca3d81be4bc1125bd89))
+
+### Documentation
+
+- **#663**: Centralize identity activation
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+- **#663**: Decide ordinary questions as the right expert
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+- **#663**: Record expert decision policy
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+### Features
+
+- **#664**: Deliver a list of separate issues
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+- **#664**: Deliver batch workflow
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+### Testing
+
+- **#664**: Assert blocker issue links
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+
 ## v0.58.1 (2026-12-25)
 
 ### Bug Fixes
