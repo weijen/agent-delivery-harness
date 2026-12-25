@@ -53,26 +53,15 @@ run_lint() {
     case "$file" in
       scripts/fleet/*|tests/scripts/fleet/*|scripts/validation/check-shell.sh|tests/scripts/validation/test_shellcheck_version_pin.sh) continue ;;
     esac
-    while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in
-        *'|| grep '*|*'&& grep '* ) continue ;;
-      esac
-      stripped="${line#"${line%%[![:space:]]*}"}"
-      case "$stripped" in
-        '|| '*|'&& '*|'||'*|'&&'* ) continue ;;
-      esac
-      if [[ "$line" == *"| grep "* ]]; then
-        before="${line%%| grep *}"
-        before="${before%"${before##*[![:space:]]}"}"
-        [[ "$before" == *"|" ]] && continue
-        remainder="${line##*| grep }"
-        options="${remainder%%[[:space:]]*}"
-        if [[ "$options" =~ ^-[[:alnum:]]*q[[:alnum:]]*$ ]]; then
-          printf 'check-shell.sh: forbidden pipefail-unsafe producer | grep -q in %s: %s\n' "$file" "$line" >&2
-          exit 1
-        fi
-      fi
-    done <"$file"
+    if ! perl -0777 -ne '
+      if (/(?<!\|)\|[ \t]*(?:\\\n[ \t]*)?(?:\n[ \t]*)*grep[ \t]+(?:-[A-Za-z]*q[A-Za-z]*|-[A-Za-z]+\s+-q)/) {
+        print "$ARGV\n";
+        exit 1;
+      }
+    ' "$file"; then
+      printf 'check-shell.sh: forbidden pipefail-unsafe producer | grep -q in %s\n' "$file" >&2
+      exit 1
+    fi
   done
   shellcheck -x "${files[@]}"
 }
