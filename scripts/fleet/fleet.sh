@@ -33,6 +33,7 @@ used=""
 if [ -f "${STATE}/runtime" ]; then read -r used <"${STATE}/runtime"
 elif [ -f "${STATE}/events.log" ]; then used=container; fi # started before there was a choice
 RUNTIME="${FLEET_RUNTIME:-${used:-process}}"
+FLEET_MAX_WORKERS="${FLEET_MAX_WORKERS:-5}"
 if [ -n "$used" ] && [ "$RUNTIME" != "$used" ]; then
   echo "error: parent #${PARENT} started with FLEET_RUNTIME=${used}; finish it that way" >&2
   exit 1
@@ -180,7 +181,7 @@ run() {
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
-  log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}"
+  log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}"
   if [ "$RUNTIME" = container ]; then
     if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
       || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then
@@ -263,7 +264,7 @@ run() {
             if [ "$batch" = true ] || [ -n "${FLEET_BATCH_PARENT:-}" ]; then
               running="$(batch_worker_count "${FLEET_BATCH_PARENT:-$PARENT}")"
             fi
-            if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
+            if [ "$running" -ge "$FLEET_MAX_WORKERS" ]; then continue; fi
             worker_prompt="Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}"
             if [ "$batch" = true ]; then
               worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."

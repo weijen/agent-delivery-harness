@@ -149,7 +149,7 @@ protection, use containers.
 | Setting | Meaning |
 | --- | --- |
 | `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
-| `FLEET_MAX_WORKERS` | Maximum number of concurrent child workers. The default is `1000`. |
+| `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
 | `FLEET_MODEL` | Copilot model. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
 

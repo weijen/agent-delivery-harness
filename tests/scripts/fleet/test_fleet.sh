@@ -468,6 +468,21 @@ grep -Fq 'The board was not updated; work continues' "$W/out" || fail "the missi
 [ "$(grep -c 'gh project view' "$W/calls")" -le 8 ] || fail "the board is retried too often"
 grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" || fail "the end was not explained"
 
+# The orchestrator does not take one of the five default worker slots.
+new_world
+for i in 2 3 4 5 6 7; do issue "$i" open 0 ready; done
+steps <<'SH'
+step_1() { cp "$W/sessions" "$W/first-sessions"; ends 2; issue 2 closed 0; }
+step_2() { echo closed >"$W/parent"; ends 1; }
+SH
+fleet run 1 || fail "the launcher failed at the default limit"
+[ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = \
+  'fleet-project-1 fleet-project-2 fleet-project-3 fleet-project-4 fleet-project-5 fleet-project-6' ] \
+  || fail "the sixth ready worker must wait for a free slot"
+expect_started 7 1
+grep -q 'launcher started .*FLEET_MAX_WORKERS=5' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/events.log" \
+  || fail "the startup log omitted the default worker limit"
+
 # The limit counts a running child that comes later in the list.
 new_world
 issue 2 open 0 ready; issue 3 open 0
