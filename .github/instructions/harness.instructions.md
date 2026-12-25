@@ -34,15 +34,36 @@ blocks; authorization for one issue does not extend to another. An approved plan
 
 ### Authorization
 
-For chat-driven coding, draft the issue and obtain approval to create it unless
-that authority is already explicit. If declined, do not implement inline.
-Read-only work and explicitly waived personal scratchpad work are exempt.
-An existing approved issue needs no repeat handshake.
+For chat-driven coding, obtain approval to create a drafted issue unless that
+authority is already explicit. If declined, do not implement inline. Read-only
+work and explicitly waived personal scratchpad work are exempt. An existing
+approved issue needs no repeat handshake.
+
+Once authorized, resolve ordinary open questions in this order:
+
+1. Read the issue, its comments and the project's guidance, contracts and code.
+2. Apply the project's primary human user or expert role, then use your
+   knowledge of that domain. Read the role from one line in the project's
+   `AGENTS.md`; if it is absent, derive it from the repository and state it in
+   the plan.
+3. If project evidence and domain knowledge do not resolve the question, search
+   public sources for relevant standards or common practice. Use generic search
+   terms; never include client names, private project names or confidential
+   details.
+
+Make ordinary, reversible choices within the authorized scope. Record each
+decision in an issue comment with the decision, reason, source and other options.
+List decisions in the final summary, most important first.
+
+Ask the owner before acting if a question remains unresolved or depends on the
+owner's organization's rules, limits or approvals; security, permissions or
+private data; cost; or an action that is hard to undo. Never invent an answer
+for these cases. Do not ask the owner about small repairs to unpublished work,
+including a replacement commit message for an unpushed commit.
 
 Work autonomously within the authorized scope through the agreed endpoint.
-Ask when missing requirements, consequential tradeoffs or authorization prevent
-safe progress, not at routine milestones. Classification does not expand
-authority or waive security, privacy, publication or merge controls.
+Classification does not expand authority or waive security, privacy, publication
+or merge controls.
 
 ## 2. Start-of-session ritual (always)
 
@@ -55,8 +76,8 @@ and recover the actual candidate, evidence and next step. Compaction alone is no
 step. Put routine recovery notes, approvals and progress in `progress.md`.
 Use [Agent-span conventions](#agent-span-conventions) for verdict fields and
 [Same-Class Escalation](#same-class-escalation) for failed/blocked deviations.
-Before authenticated GitHub operations call `harness_identity_activate`;
-never run `gh auth switch`.
+Before each authenticated `gh` or `git` command, use the identity-activation
+command in `AGENTS.md`; never run `gh auth switch`.
 
 1. Start from the main checkout with `./scripts/start-issue.sh <N>`. It runs preflight,
    creates `feature/issue-NN-<slug>` and `.worktrees/issue-NN`, and prints where to work.

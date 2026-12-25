@@ -52,8 +52,11 @@ descriptor. There are two common ways to start:
   before continuing. Switch to your **project's main checkout**. Review the
   installed files and include `.harness-lock` when you commit them.
 
-Keep the project's specs, architecture and delivery plans under `docs/`.
-Link them from the project's own `AGENTS.md`.
+State the project's primary human user or expert in one line in `AGENTS.md`.
+For example: `Primary users: the coordinators who triage service requests.`
+If the role is not clear, derive it from the repository and record it in the
+issue plan. Keep project specs, architecture and delivery plans under `docs/`,
+and link them from `AGENTS.md`.
 
 ## 2. Check prerequisites
 
@@ -369,6 +372,16 @@ to the preview and use this command instead of the default write:
 
 ```sh
 ./scripts/install-harness.sh /path/to/project --write --with-dev-sensors  # portable developer/eval tools and sensors
+```
+
+The local owner-video skill is optional. Select it only when the project needs
+owner-facing plan or completion videos. Add `--with-owner-video` to the install
+command. Repeat the flag on upgrades to keep the skill installed. Without it,
+unchanged skill files are candidates for removal only when the installer can
+prove ownership. The default install does not copy the skill.
+
+```sh
+./scripts/install-harness.sh /path/to/project --write --with-owner-video
 ```
 
 For the code walkthrough, update decision charts, and safety limits, see the

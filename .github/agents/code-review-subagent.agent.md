@@ -31,9 +31,16 @@ validation assets only when existing assertions miss a concrete required failure
 mode. If a path is ambiguous or a test needs a production hook, route it to the
 delivering agent instead. Do not invoke other subagents.
 
-Before authenticated GitHub or Git operations, source
-`scripts/lib/github-identity-lib.sh` and call `harness_identity_activate`.
-Never run `gh auth switch`. Scratch output belongs in `.copilot-tracking/tmp/`.
+Before authenticated GitHub or Git operations, use the identity-activation
+command in `AGENTS.md`; never run `gh auth switch`. Scratch output belongs in
+`.copilot-tracking/tmp/`.
+
+Use the primary human user or expert role stated in the project's `AGENTS.md`.
+If it is absent, check that the delivery plan derives the role from the
+repository. For decisions made during delivery, check the issue comments for the
+decision, reason, source and other options, and check that the final summary
+orders them by importance. Confirm that owner-only questions were not answered
+without authorization.
 
 Use references for the decision at hand:
 

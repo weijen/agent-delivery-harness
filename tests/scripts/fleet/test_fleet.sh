@@ -21,6 +21,7 @@ fail() {
 }
 
 mkdir -p "${TMP_DIR}/bin" "${TMP_DIR}/repo/scripts"
+export W_ROOT="${TMP_DIR}/repo"
 cp -R "${ROOT}/scripts/fleet" "${ROOT}/scripts/fleet.sh" "${TMP_DIR}/repo/scripts/"
 git -C "${TMP_DIR}/repo" init -q
 git -C "${TMP_DIR}/repo" config user.name 'Harness Test'
@@ -92,17 +93,50 @@ case "$1 $2" in
   "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
   "auth setup-git") ;;
   "repo view") echo example/project ;;
-  "api repos/example/project/issues/1") cat "$W/parent" ;;
+  "api repos/example/project/issues/1")
+    labels='[]'
+    [ ! -e "$W/batch" ] || labels='[{"name":"batch"}]'
+    jq -nc --arg state "$(cat "$W/parent")" --argjson labels "$labels" \
+      '{state:$state,labels:$labels}' ;;
   "api repos/example/project/issues/1/sub_issues?per_page=100")
     # Things can change just before and just after GitHub answers.
     source "$W/world.sh"
+    if [ "${3:-}" = --jq ]; then
+      jq -s . "$W"/issues/* | jq -r "$4"
+      exit 0
+    fi
     round="$(cat "$W/round")"
     if [ "$(type -t "before_$round")" = function ]; then "before_$round"; fi
     jq -s . "$W"/issues/*
     if [ "$(type -t "after_$round")" = function ]; then "after_$round"; fi ;;
+  api\ repos/example/project/issues/*/sub_issues?per_page=100)
+    path="${2#repos/example/project/issues/}"
+    number="${path%%/sub_issues*}"
+    if [ -d "$W/nested/$number" ] && [ -n "$(find "$W/nested/$number" -type f -print -quit)" ]; then
+      jq -s . "$W/nested/$number"/*
+    else
+      echo '[]'
+    fi ;;
+  api\ repos/example/project/issues/*/dependencies/blocked_by)
+    path="${2#repos/example/project/issues/}"
+    number="${path%/dependencies/blocked_by}"
+    if [ -f "$W/dependencies/$number" ]; then cat "$W/dependencies/$number"; else echo '[]'; fi ;;
+  api\ repos/example/project/issues/*)
+    path="${2#repos/example/project/issues/}"
+    if [ "$path" = 1 ]; then
+      labels='[]'
+      [ ! -e "$W/batch" ] || labels='[{"name":"batch"}]'
+      jq -nc --arg state "$(cat "$W/parent")" --argjson labels "$labels" \
+        '{state:$state,labels:$labels}'
+    elif [ -f "$W/issues/$path" ]; then cat "$W/issues/$path"
+    else echo "missing issue #$path" >&2; exit 1; fi ;;
   "issue edit")
     [ "$4 $5" = "--remove-label ready" ]
-    jq -c '.labels |= map(select(.name != "ready"))' "$W/issues/$3" >"$W/new"; mv "$W/new" "$W/issues/$3" ;;
+    issue_file="$W/issues/$3"
+    if [ ! -f "$issue_file" ]; then
+      issue_file="$(find "$W/nested" -type f -name "$3" -print -quit)"
+    fi
+    jq -c '.labels |= map(select(.name != "ready"))' "$issue_file" >"$W/new"; mv "$W/new" "$issue_file" ;;
   "label create") ;;
   "project "*)
     [ ! -e "$W/board-down" ] || exit 1
@@ -126,6 +160,11 @@ SH
 cat >"${TMP_DIR}/bin/sleep" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
+command="$(ps -o command= -p "$PPID")"
+case "$command" in
+  *"fleet.sh run 1") ;;
+  *) exec /bin/sleep 0.05 ;;
+esac
 echo $(($(cat "$W/clock") + $1)) >"$W/clock"
 echo "sleep $1" >>"$W/calls"
 round=$(($(cat "$W/round") + 1)); echo "$round" >"$W/round"
@@ -136,7 +175,33 @@ SH
 chmod +x "${TMP_DIR}/bin/"*
 export PATH="${TMP_DIR}/bin:${PATH}"
 
+stop_test_launchers() {
+  local pid_file pid command
+  for pid_file in "${TMP_DIR}/repo/.copilot-tracking/fleet/"*/*.launcher.pid; do
+    [ -s "$pid_file" ] || continue
+    read -r pid <"$pid_file"
+    command="$(ps -o command= -p "$pid" 2>/dev/null || true)"
+    if [[ "$command" == *"${TMP_DIR}/repo/"*fleet.sh\ run\ * ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+}
+
+stop_test_sessions() {
+  local pid command
+  while read -r pid command; do
+    if [[ "$command" == *"${TMP_DIR}/bin/copilot"* ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done < <(ps -ax -o pid= -o command=)
+}
+
+trap 'stop_test_launchers; stop_test_sessions; rm -rf "${TMP_DIR}"' EXIT
+
 new_world() {
+  stop_test_launchers
+  stop_test_sessions
+  /bin/sleep 0.2
   rm -rf "$W" "${TMP_DIR}/repo/.copilot-tracking"
   mkdir -p "$W/box" "$W/issues"
   echo 1000 >"$W/clock"; echo 0 >"$W/round"; echo open >"$W/parent"
@@ -148,10 +213,30 @@ new_world() {
   git -C "$W/origin" -c user.name=T -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm seed
   cat >"$W/world.sh" <<'SH'
 issue() { # <number> <state> <open blockers> <labels...>
-  local number="$1" state="$2" blockers="$3"; shift 3
-  jq -nc --argjson n "$number" --arg s "$state" --argjson b "$blockers" '{number:$n, state:$s,
+  local number="$1" state="$2" blockers="$3" target_dir="${ISSUE_DIR:-$W/issues}" nested_count=0
+  shift 3
+  if [ -d "$W/nested/$number" ]; then
+    nested_count="$(find "$W/nested/$number" -type f -print | wc -l | tr -d ' ')"
+  fi
+  mkdir -p "$target_dir"
+  jq -nc --argjson n "$number" --arg s "$state" --argjson b "$blockers" \
+    --argjson nested "$nested_count" '{number:$n, state:$s,
     labels:($ARGS.positional | map({name:.})), html_url:"https://github.com/example/project/issues/\($n)",
-    issue_dependencies_summary:{blocked_by:$b}}' --args "$@" >"$W/issues/$number"
+    issue_dependencies_summary:{blocked_by:$b},
+    sub_issues_summary:{total:$nested,completed:0,percent_completed:0}}' --args "$@" >"$target_dir/$number"
+}
+nested_issue() { # <parent> <number> <state> <open blockers> <labels...>
+  local parent="$1" ISSUE_DIR="$W/nested/$1"
+  shift
+  issue "$@"
+  local parent_file nested_count
+  parent_file="$(find "$W/issues" "$W/nested" -type f -name "$parent" -print -quit)"
+  if [ -n "$parent_file" ]; then
+    nested_count="$(find "$W/nested/$parent" -type f -print | wc -l | tr -d ' ')"
+    jq -c --argjson count "$nested_count" '.sub_issues_summary.total = $count' \
+      "$parent_file" >"$W/new"
+    mv "$W/new" "$parent_file"
+  fi
 }
 ends() { rm "$W/box/fleet-project-$1/fleet/running"; }
 SH
@@ -162,7 +247,9 @@ SH
 steps() { cat >>"$W/world.sh"; }
 fleet() { "${TMP_DIR}/repo/scripts/fleet.sh" "$@" >>"$W/out" 2>&1; }
 started() { grep -c "^session fleet-project-$1 " "$W/sessions" || true; }
-expect_started() { [ "$(started "$1")" = "$2" ] || fail "#$1 started $(started "$1") times, not $2"; }
+expect_started() {
+  [ "$(started "$1")" = "$2" ] || fail "#$1 started $(started "$1") times, not $2"
+}
 
 # --- A complete parent: parallel, blocked, stopped, continued, closed --------------
 new_world
@@ -178,6 +265,9 @@ SH
 FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
 [ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = 'fleet-project-1 fleet-project-2 fleet-project-3' ] \
   || fail "the first round did not start the orchestrator and exactly the two free children"
+if grep -Fq 'This is a batch issue' "$W/first-sessions"; then
+  fail "an ordinary parent received batch instructions"
+fi
 expect_started 2 1; expect_started 3 2; expect_started 4 1
 [ "$(cat "$W/identity")" = HARNESS_GH_ACCOUNT=fixture ] \
   || fail "the container did not get the identity file"
@@ -192,12 +282,93 @@ if grep -Fq 'secret-of' "$W/calls" "$W/out" "$W/sessions" || grep -RFq 'secret-o
   fail "a secret appears in arguments or logs"
 fi
 # Nothing is left of a finished parent except the logs.
-sed '/Parent #1 is closed/q' "$W/out" | grep -Fq '#2 container removed' || fail "a finished child stays until the end"
+before_close="$(sed '/Parent #1 is closed/q' "$W/out")"
+grep -Fq '#2 container removed' <<<"$before_close" || fail "a finished child stays until the end"
 [ -z "$(ls "$W/box")" ] && [ ! -e "$W/image" ] || fail "containers or the image are left"
 for i in 1 2 3 4; do grep -q 'I need a decision' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/$i.log.jsonl" || fail "the log of #$i is not saved"; done
 git -C "${TMP_DIR}/repo" check-ignore -q .copilot-tracking/fleet/1/2.log.jsonl || fail "a session log can be committed by accident"
-if grep '^docker run' "$W/calls" | grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock'; then fail "a container can reach the host"; fi
+docker_run_calls="$(grep '^docker run' "$W/calls" || true)"
+if grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock' <<<"$docker_run_calls"; then fail "a container can reach the host"; fi
 if grep '^sleep' "$W/calls" | awk '$2 < 30 { bad=1 } END { exit !bad }'; then fail "GitHub is asked too often"; fi
+
+# --- Batch: prompt both roles, respect dependencies, and resume without duplicates -----
+new_world
+issue 2 open 0 ready status:todo; issue 3 open 0 ready status:todo; issue 4 open 1 ready status:todo
+touch "$W/batch"
+steps <<'SH'
+step_1() { cp "$W/sessions" "$W/batch-first-sessions"; kill "$PPID"; }
+step_2() {
+  cp "$W/sessions" "$W/batch-restart-sessions"
+  ends 2; ends 3
+  issue 2 closed 0 status:done; issue 3 closed 0 status:done
+  issue 4 open 0 ready status:todo
+}
+step_3() {
+  ends 4
+  issue 4 closed 0 status:done
+  echo closed >"$W/parent"
+  ends 1
+}
+SH
+if fleet run 1; then fail "the batch launcher was not interrupted"; fi
+expect_started 2 1; expect_started 3 1; expect_started 4 0
+parent_prompt="$(grep '^session fleet-project-1 ' "$W/batch-first-sessions" || true)"
+worker_prompt="$(grep '^session fleet-project-2 ' "$W/batch-first-sessions" || true)"
+[ -n "$parent_prompt" ] || fail "the batch orchestrator did not start"
+[ -n "$worker_prompt" ] || fail "an independent batch worker did not start"
+grep -Fq 'batch issue' <<<"$parent_prompt" || fail "the orchestrator was not told this is a batch"
+grep -Fq 'no parent branch' <<<"$parent_prompt" || fail "the orchestrator was not told there is no parent branch"
+grep -Fq 'from main' <<<"$parent_prompt" || fail "the orchestrator was not told to use main"
+grep -Fq 'batch issue' <<<"$worker_prompt" || fail "the worker was not told this is a batch"
+grep -Fq 'no parent branch' <<<"$worker_prompt" || fail "the worker was not told there is no parent branch"
+grep -Fq 'from main' <<<"$worker_prompt" || fail "the worker was not told to use main"
+fleet run 1 || fail "the batch launcher did not resume"
+[ -z "$(grep '^session fleet-project-4 ' "$W/batch-restart-sessions" || true)" ] \
+  || fail "the dependent issue started before its blocker closed"
+expect_started 2 1; expect_started 3 1; expect_started 4 1
+
+# --- Containers reject batches with large issues before starting sessions --------------
+new_world
+touch "$W/batch"
+issue 2 open 0 ready large status:todo
+# A previous container session may be stopped after a reboot. The runtime's
+# all_sessions probe must not restart it before the large-child check rejects
+# this unsupported combination.
+mkdir -p "$W/box/fleet-project-99/fleet"
+touch "$W/box/fleet-project-99/fleet/running"
+if FLEET_RUNTIME=container fleet run 1; then fail "a container batch accepted a large issue"; fi
+grep -Fq 'large issues in a batch require FLEET_RUNTIME=process' "$W/out" \
+  || fail "container rejection did not explain the required runtime"
+[ ! -s "$W/sessions" ] || fail "the container batch started a session before rejection"
+if grep -q '^docker run ' "$W/calls"; then fail "the container batch started a container before rejection"; fi
+if grep -q '^docker start fleet-project-99$' "$W/calls"; then
+  fail "the container batch restarted a stopped session before rejection"
+fi
+
+# --- Stop reason: do not start blocked issues; report the answer and dependency ----
+new_world
+issue 2 open 0 ready status:blocked; issue 4 open 1 ready status:todo
+touch "$W/batch"
+mkdir -p "$W/dependencies"
+jq -nc --arg url "https://github.com/example/project/issues/2" \
+  '[{number:2,state:"open",html_url:$url}]' >"$W/dependencies/4"
+steps <<'SH'
+step_1() { ends 1; [ ! -e "$W/box/fleet-project-2/fleet/running" ] || ends 2; }
+step_2() { ends 1; }
+step_3() { ends 1; }
+SH
+if fleet run 1; then fail "the blocked batch did not stop"; fi
+expect_started 2 0
+expect_started 4 0
+grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" \
+  || fail "the stopped batch was not reported"
+grep -Fq '#2 waits for your answer' "$W/out" || fail "the owner-answer blocker was not reported"
+grep -Fq '#4 waits for #2' "$W/out" || fail "the open dependency was not reported"
+grep -Fq '#2 waits for your answer: https://github.com/example/project/issues/2' "$W/out" \
+  || fail "the owner-answer issue link was not reported"
+grep -Fq '#4 waits for #2: https://github.com/example/project/issues/4' "$W/out" \
+  || fail "the dependent issue link was not reported"
+grep -Fq 'Logs:' "$W/out" || fail "the logs path was not reported"
 
 # --- Restart: nothing starts twice, and nothing that happened is lost ---------------
 new_world
@@ -308,7 +479,8 @@ FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
 expect_started 2 0
 
 fleet status 1 || fail "status failed"
-tail -4 "$W/out" | grep -Fq '#3 ' || fail "status does not show the workers"
+recent_status="$(tail -4 "$W/out")"
+grep -Fq '#3 ' <<<"$recent_status" || fail "status does not show the workers"
 
 # --- Without containers: every session is a process on this computer ------------------
 # Docker, the keychain and flock must not be needed.
@@ -343,8 +515,150 @@ SH
   # shellcheck source=/dev/null
   source "$W/world.sh"
 }
-trap 'rm -rf "${W}/alive"; /bin/sleep 0.2; rm -rf "${TMP_DIR}"' EXIT
+trap 'stop_test_launchers; stop_test_sessions; rm -rf "${W}/alive"; /bin/sleep 0.2; rm -rf "${TMP_DIR}"' EXIT
 sessions_of() { awk -v n="$1" '$1 == n { print $2 }' "$W/sessions"; }
+expect_process_started() {
+  local count
+  count="$(sessions_of "$1" | wc -l | tr -d ' ')"
+  [ "$count" = "$2" ] || fail "#$1 started $count times, not $2"
+}
+
+# --- Large batch parents share process workers and survive both launcher restarts -----
+process_world
+mkdir -p "$W/nested/2" "$W/nested/3"
+nested_issue 2 5 open 0 ready status:todo
+nested_issue 3 7 open 0 ready status:todo
+issue 2 open 0 ready large status:todo; issue 3 open 0 large status:todo
+touch "$W/batch"
+steps <<'SH'
+step_1() {
+  for _ in {1..100}; do
+    grep -q '^2 ' "$W/sessions" && grep -q '^5 ' "$W/sessions" && break
+    /bin/sleep 0.05
+  done
+  cp "$W/sessions" "$W/nested-first-sessions"
+  launcher="$(cat "$D/2.launcher.pid")"
+  kill "$launcher"
+  for _ in {1..100}; do
+    ps -p "$launcher" >/dev/null 2>&1 || break
+    /bin/sleep 0.05
+  done
+  issue 3 open 0 ready large status:todo
+  kill "$PPID"
+}
+step_2() {
+  for _ in {1..100}; do
+    grep -q '^3 ' "$W/sessions" && break
+    /bin/sleep 0.05
+  done
+  cp "$W/sessions" "$W/nested-restarted-sessions"
+  "$W_ROOT/scripts/fleet.sh" status 1 >"$W/nested-status"
+  ends 5; nested_issue 2 5 closed 0 status:done
+  issue 2 closed 0 large status:done; ends 2
+  for _ in {1..100}; do
+    grep -q '^7 ' "$W/sessions" && break
+    /bin/sleep 0.05
+  done
+  cp "$W/sessions" "$W/nested-after-slot-saved"
+  ends 7; nested_issue 3 7 closed 0 status:done
+  issue 3 closed 0 large status:done; ends 3
+  for launcher in "$(cat "$D/2.launcher.pid")" "$(cat "$D/3.launcher.pid")"; do
+    for _ in {1..100}; do
+      ps -p "$launcher" >/dev/null 2>&1 || break
+      /bin/sleep 0.05
+    done
+  done
+  echo closed >"$W/parent"; ends 1
+}
+SH
+if FLEET_MAX_WORKERS=1 fleet run 1; then fail "the batch launcher was not interrupted"; fi
+grep -q '^2 .*parent issue #2' "$W/nested-first-sessions" \
+  || fail "the large child did not start its orchestrator"
+grep -q '^5 ' "$W/nested-first-sessions" \
+  || fail "the large child's worker did not start"
+if grep -q '^5 .*start from main' "$W/nested-first-sessions"; then
+  fail "a child of a large issue was told to start from main"
+fi
+fleet status 1 || fail "status failed while the batch launcher was stopped"
+grep -Fq '#2 (large child launcher)' "$W/out" || fail "status omitted the large child launcher"
+grep -Fq '  #5 ' "$W/out" || fail "status omitted the nested worker"
+FLEET_MAX_WORKERS=1 fleet run 1 || fail "the restarted batch launchers failed"
+expect_process_started 2 1; expect_process_started 3 1
+expect_process_started 5 1; expect_process_started 7 1
+if grep -q '^7 ' "$W/nested-restarted-sessions"; then
+  fail "the second large issue exceeded the shared worker limit"
+fi
+grep -q '^7 ' "$W/nested-after-slot-saved" \
+  || fail "the second large issue did not start after the shared slot was free"
+
+# --- A dependency on a large issue waits for its parent to close -----------------------
+process_world
+mkdir -p "$W/nested/2"
+nested_issue 2 5 open 0 ready status:todo
+issue 2 open 0 ready large status:todo; issue 3 open 1 ready status:todo
+touch "$W/batch"
+steps <<'SH'
+step_1() {
+  for _ in {1..100}; do
+    grep -q '^5 ' "$W/sessions" && break
+    /bin/sleep 0.05
+  done
+  cp "$W/sessions" "$W/dependency-before-close"
+  ends 5; nested_issue 2 5 closed 0 status:done
+  issue 2 closed 0 large status:done; ends 2
+  issue 3 open 0 ready status:todo
+}
+step_2() {
+  up 3; cp "$W/sessions" "$W/dependency-after-close"
+  ends 3; issue 3 closed 0 status:done
+  for _ in {1..100}; do
+    ps -p "$(cat "$D/2.launcher.pid")" >/dev/null 2>&1 || break
+    /bin/sleep 0.05
+  done
+  echo closed >"$W/parent"; ends 1
+}
+SH
+FLEET_MAX_WORKERS=1 fleet run 1 || fail "the large-issue dependency did not finish"
+if grep -q '^3 ' "$W/dependency-before-close"; then
+  fail "an issue depending on a large issue started before it closed"
+fi
+grep -q '^3 ' "$W/dependency-after-close" \
+  || fail "the dependent issue did not start after its blocker closed"
+
+# --- A blocked nested child does not stop independent batch work ----------------------
+process_world
+mkdir -p "$W/nested/2"
+nested_issue 2 5 open 0 status:blocked
+issue 2 open 0 ready large status:todo; issue 3 open 0 ready status:todo
+touch "$W/batch"
+steps <<'SH'
+step_1() {
+  for _ in {1..100}; do
+    grep -q '^3 ' "$W/sessions" && break
+    /bin/sleep 0.05
+  done
+  cp "$W/sessions" "$W/blocked-first-sessions"
+  ends 3; issue 3 closed 0 status:done
+  touch "$W/continued"
+  kill "$PPID"
+}
+SH
+if FLEET_MAX_WORKERS=1 fleet run 1; then fail "the blocked-child batch did not stop after interruption"; fi
+[ -e "$W/continued" ] || fail "independent batch work did not continue"
+grep -q '^3 ' "$W/blocked-first-sessions" \
+  || fail "independent work did not start beside the blocked child"
+expect_process_started 3 1
+expect_process_started 5 0
+
+# --- A batch-launched parent rejects a fourth issue level before starting sessions -----
+process_world
+mkdir -p "$W/nested/2" "$W/nested/5"
+nested_issue 5 9 open 0 ready status:todo
+nested_issue 2 5 open 0 ready large status:todo
+issue 2 open 0 ready large status:todo
+if FLEET_BATCH_PARENT=1 fleet run 2; then fail "a batch-launched parent accepted a fourth level"; fi
+grep -Fq 'fourth issue level' "$W/out" || fail "the fourth-level rejection was not explained"
+[ ! -s "$W/sessions" ] || fail "the launcher started sessions before rejecting a fourth level"
 
 process_world
 issue 2 open 0 ready; issue 3 open 0 ready; issue 4 open 1 ready
@@ -422,7 +736,8 @@ fleet run 1 || fail "the launcher failed after an unanswered question"
 [ ! -s "$W/while-blind" ] || fail "a worker was started although its state was unknown"
 [ "$(sessions_of 2)" = 00000000-0000-4000-8000-000000000002 ] || fail "the worker lost its session"
 fleet status 1 || fail "status failed"
-tail -4 "$W/out" | grep -Fq '#2 ' || fail "status does not show the workers"
+recent_status="$(tail -4 "$W/out")"
+grep -Fq '#2 ' <<<"$recent_status" || fail "status does not show the workers"
 
 # A parent keeps its runtime: a second one could deliver a child twice.
 if FLEET_RUNTIME=container fleet run 1; then fail "the runtime of a parent changed"; fi

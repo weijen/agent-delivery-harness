@@ -2,6 +2,111 @@
 
 <!-- version list -->
 
+## v0.61.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#665**: Reject container batch before recovery
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.60.0
+  ([`9d7f765`](https://github.com/weijen/agent-delivery-harness/commit/9d7f7653c018b807313bc9f14b123f9a0b3feaa4))
+
+### Features
+
+- **#665**: Deliver big issues inside a list
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+- **#665**: Support large issues in batch
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+
+## v0.60.0 (2026-12-25)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.59.0
+  ([`9f3a341`](https://github.com/weijen/agent-delivery-harness/commit/9f3a3416407b2b9121ce6d78bc7644450b9aeffd))
+
+### Documentation
+
+- **#662**: Clarify video narration rules
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+### Features
+
+- **#662**: Add opt-in owner video skill
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+### Testing
+
+- **#662**: Add offline owner-video sensor
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Make owner-video sensor hermetic
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Register owner-video sensor
+  ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+- **#662**: Verify copied media ([#678](https://github.com/weijen/agent-delivery-harness/pull/678),
+  [`e14921d`](https://github.com/weijen/agent-delivery-harness/commit/e14921d2c41faef8acca3570f0720110eee7db96))
+
+
+## v0.59.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#664**: Explain blocked batch work
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.58.1
+  ([`59f982b`](https://github.com/weijen/agent-delivery-harness/commit/59f982b49418f4a3a695bca3d81be4bc1125bd89))
+
+### Documentation
+
+- **#663**: Centralize identity activation
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+- **#663**: Decide ordinary questions as the right expert
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+- **#663**: Record expert decision policy
+  ([#673](https://github.com/weijen/agent-delivery-harness/pull/673),
+  [`fe5dc5f`](https://github.com/weijen/agent-delivery-harness/commit/fe5dc5fd8a947104eaa7e0bc0a3802223c7b6206))
+
+### Features
+
+- **#664**: Deliver a list of separate issues
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+- **#664**: Deliver batch workflow
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+### Testing
+
+- **#664**: Assert blocker issue links
+  ([#679](https://github.com/weijen/agent-delivery-harness/pull/679),
+  [`ec0c8f8`](https://github.com/weijen/agent-delivery-harness/commit/ec0c8f8ce50f0cf16f9c0bd35ac5628c2e2b3918))
+
+
 ## v0.58.1 (2026-12-25)
 
 ### Bug Fixes
