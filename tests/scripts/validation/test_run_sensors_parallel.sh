@@ -164,9 +164,9 @@ cat >"${FIX}/tests/scripts/test_interrupt.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$$" >"${PARALLEL_MARK:?}/interrupt.pid"
 ps -o pgid= -p "$$" | tr -d ' ' >"${PARALLEL_MARK:?}/interrupt.pgid"
-touch "${PARALLEL_MARK:?}/interrupt-started"
 sleep 30 &
 printf '%s\n' "$!" >"${PARALLEL_MARK:?}/interrupt.sleep.pid"
+touch "${PARALLEL_MARK:?}/interrupt-started"
 wait
 SH
 git -C "$FIX" add tests/scripts/test_interrupt.sh
@@ -189,10 +189,12 @@ chmod +x "${fake_bin}/sleep"
 interrupt_runner=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -f "$PARALLEL_MARK/interrupt-started" ] \
+    && [ -f "$PARALLEL_MARK/interrupt.sleep.pid" ] \
     && [ -f "$PARALLEL_MARK/budget-sleeper.pid" ] && break
   sleep 0.05
 done
 [ -f "$PARALLEL_MARK/interrupt.pid" ] || fail "interruption fixture did not start"
+[ -f "$PARALLEL_MARK/interrupt.sleep.pid" ] || fail "interrupted sensor child PID was not observed"
 [ -f "$PARALLEL_MARK/budget-sleeper.pid" ] || fail "shared-budget timer sleeper was not observed"
 kill -TERM "$interrupt_runner" 2>/dev/null || true
 wait "$interrupt_runner" 2>/dev/null || true
