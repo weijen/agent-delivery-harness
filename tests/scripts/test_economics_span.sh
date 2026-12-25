@@ -256,13 +256,13 @@ run_compute() {
 
 assert_line() {
   local label="$1" output="$2" expected="$3"
-  printf '%s\n' "$output" | grep -Fx -- "$expected" >/dev/null \
+  grep -Fx -- "$expected" >/dev/null <<< "$(printf '%s\n' "$output")" \
     || fail "${label}: missing exact line: ${expected}; output was: $(printf '%s' "$output" | tr '\n' '|')"
 }
 
 assert_not_contains() {
   local label="$1" output="$2" needle="$3"
-  if printf '%s\n' "$output" | grep -F -- "$needle" >/dev/null; then
+  if grep -F -- "$needle" >/dev/null <<< "$(printf '%s\n' "$output")"; then
     fail "${label}: output must not contain: ${needle}; output was: $(printf '%s' "$output" | tr '\n' '|')"
   fi
 }
@@ -357,19 +357,19 @@ run_numeric() {
 
 assert_line() {
   local label="$1" output="$2" expected="$3"
-  printf '%s\n' "$output" | grep -Fx -- "$expected" >/dev/null \
+  grep -Fx -- "$expected" >/dev/null <<< "$(printf '%s\n' "$output")" \
     || fail "${label}: missing exact line '${expected}'"
 }
 
 assert_numeric() {
   local label="$1" output="$2" expected="$3"
-  printf '%s\n' "$output" | grep -Fx -- "$expected" >/dev/null \
+  grep -Fx -- "$expected" >/dev/null <<< "$(printf '%s\n' "$output")" \
     || fail "${label}: missing numeric aggregate '${expected}'"
 }
 
 assert_omits() {
   local label="$1" output="$2" needle="$3"
-  if printf '%s\n' "$output" | grep -F -- "$needle" >/dev/null; then
+  if grep -F -- "$needle" >/dev/null <<< "$(printf '%s\n' "$output")"; then
     fail "${label}: unexpectedly contained '${needle}'"
   fi
 }
@@ -432,7 +432,7 @@ awk '
 cmp -s "$LIB" "$MUTATED_LIB" \
   && fail "mutation setup did not find the inclusive 30-minute boundary"
 mutated_numeric="$(run_numeric "$MUTATED_LIB" "$TRACE_MIXED")"
-if printf '%s\n' "$mutated_numeric" | grep -Fx \
+if grep -Fx <<< "$(printf '%s\n' "$mutated_numeric")" \
     "harness.economics.active_ms=2400250" >/dev/null; then
   fail "sensor did not kill the exclusive 30-minute-boundary mutation"
 fi
@@ -657,7 +657,7 @@ OUT_BR="$(run_stamp "$F_BR" "$I_BR" "$SID" "$STATE_BR" 2>/dev/null)"
 # Markdown block: a clearly-labelled subagent-only native section.
 block_has "$OUT_BR" '## Delivery economics (auto-stamped, trace-derived)' \
   || fail "BRACKET: the base trace-derived economics block must still be present"
-if ! printf '%s\n' "$OUT_BR" | grep -Eqi 'native|subagent-only'; then
+if ! grep -Eqi 'native|subagent-only' <<<"$OUT_BR"; then
   fail "BRACKET: a native/subagent-only economics section must be rendered"
 fi
 # Subagent-only token total = 1000+2000+500 = 3500 (out-of-window 8888/9999 excluded).
@@ -729,7 +729,7 @@ block_has "$OUT_UN" '3500' \
 if block_has "$OUT_UN" '80000000000' || block_has "$OUT_UN" '50000000000'; then
   printf '%s\n' "$OUT_UN"; fail "UNBRACKET: no AIU delta may be printed when unbracketed"
 fi
-if printf '%s\n' "$OUT_UN" | grep -Eqi 'aiu'; then
+if grep -Eqi 'aiu' <<<"$OUT_UN"; then
   # An AIU LABEL with no bracket is the exact half-present field #329 forbids.
   printf '%s\n' "$OUT_UN"; fail "UNBRACKET: no AIU line may be rendered when the window is not bracketed"
 fi
@@ -768,7 +768,7 @@ for corrupt in 777777 666666 555555 444444; do
   fi
 done
 # A fabricated "unknown" model name must never appear (the old default).
-if printf '%s\n' "$OUT_IN" | grep -Fq -- 'unknown'; then
+if grep -Fq -- 'unknown' <<< "$(printf '%s\n' "$OUT_IN")"; then
   printf '%s\n' "$OUT_IN"; fail "INCOMPLETE: absent/invalid model must be EXCLUDED, never mapped to 'unknown'"
 fi
 # A malformed record's partially-valid model name must not sneak into the models.
@@ -806,7 +806,7 @@ OUT_RB="$(run_stamp "$F_RB" "$I_RB" "$SID" "$STATE_RB" 2>/dev/null)"
 block_has "$OUT_RB" '3500' \
   || { printf '%s\n' "$OUT_RB"; fail "ROLLBACK: subagent-only token total 3500 must still render"; }
 # No AIU line and no delta value (positive, negative, or masked zero).
-if printf '%s\n' "$OUT_RB" | grep -Eqi 'aiu'; then
+if grep -Eqi 'aiu' <<<"$OUT_RB"; then
   printf '%s\n' "$OUT_RB"; fail "ROLLBACK: no AIU line may render when the cumulative counter decreased"
 fi
 if block_has "$OUT_RB" '-80000000000' || block_has "$OUT_RB" '80000000000'; then
@@ -855,11 +855,11 @@ NATIVE_BLOCK_IJ="$(run_fn "$F_IJ" render_native_economics "$NATIVE_JSON_IJ")"
 NATIVE_LINES_IJ="$(printf '%s\n' "$NATIVE_BLOCK_IJ" | wc -l | tr -d ' ')"
 [ "$NATIVE_LINES_IJ" = "5" ] \
   || { printf '%s\n' "$NATIVE_BLOCK_IJ"; fail "INJECT: render_native_economics must stay exactly 5 fixed lines (got ${NATIVE_LINES_IJ}); a hostile model label must never inject extra lines"; }
-if printf '%s\n' "$NATIVE_BLOCK_IJ" | grep -Fxq -- '<!-- delivery-economics:end -->' \
-  || printf '%s\n' "$NATIVE_BLOCK_IJ" | grep -Fxq -- '<!-- delivery-economics:start -->'; then
+if grep -Fxq -- '<!-- delivery-economics:end -->' <<<"$NATIVE_BLOCK_IJ" \
+  || grep -Fxq -- '<!-- delivery-economics:start -->' <<<"$NATIVE_BLOCK_IJ"; then
   printf '%s\n' "$NATIVE_BLOCK_IJ"; fail "INJECT: no rendered line may be byte-identical to a delivery-economics marker"
 fi
-if printf '%s\n' "$NATIVE_BLOCK_IJ" | grep -q $'\r'; then
+if grep -q $'\r' <<< "$(printf '%s\n' "$NATIVE_BLOCK_IJ")"; then
   printf '%s\n' "$NATIVE_BLOCK_IJ"; fail "INJECT: rendered native block must never contain a raw CR byte"
 fi
 if block_has "$NATIVE_BLOCK_IJ" "$MODEL_LONG"; then
@@ -874,7 +874,7 @@ block_has "$NATIVE_BLOCK_IJ" 'claude-sonnet-5' \
 # marker region on the second, marker-replace-path stamp).
 OUT_IJ1="$(run_stamp "$F_IJ" "$I_IJ" "$SID" "$STATE_IJ" 2>/dev/null)"
 OUT_IJ2="$(run_stamp "$F_IJ" "$I_IJ" "$SID" "$STATE_IJ" 2>/dev/null)"
-if printf '%s\n' "$OUT_IJ1$OUT_IJ2" | grep -q $'\r'; then
+if grep -q $'\r' <<< "$(printf '%s\n' "$OUT_IJ1$OUT_IJ2")"; then
   fail "INJECT: neither stamp's stdout block may contain a raw CR byte"
 fi
 PROG_IJ="$(progress_of "$F_IJ" "$I_IJ")"
@@ -917,7 +917,7 @@ plant_window_trace "$(trace_of "$F_AB" "$I_AB")" "$I_AB"
 
 OUT_AB="$(run_stamp "$F_AB" "$I_AB" 2>/dev/null)"
 
-if printf '%s\n' "$OUT_AB" | grep -Eqi 'native|subagent-only'; then
+if grep -Eqi 'native|subagent-only' <<<"$OUT_AB"; then
   printf '%s\n' "$OUT_AB"; fail "ABSENT: no native economics section may render without a session"
 fi
 if block_has "$OUT_AB" '- Tokens: n/a'; then

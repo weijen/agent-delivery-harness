@@ -253,7 +253,7 @@ fi
 GUIDE="${ROOT}/docs/observability-and-trace-schema.md"
 current="$(awk '/^## Current operating contract/ {capture=1; next} capture && /^## / {exit} capture {print}' "$GUIDE")"
 for term in sensor-evidence.jsonl deviation review_verdict; do
-  printf '%s\n' "$current" | grep -qiF "$term" \
+  grep -qiF "$term" <<< "$(printf '%s\n' "$current")" \
     || fail "current operating contract must describe ${term}"
 done
 grep -q '^## Historical' "$GUIDE" \

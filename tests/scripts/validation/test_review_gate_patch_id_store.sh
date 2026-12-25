@@ -108,7 +108,7 @@ else
   if [ -z "$line2" ]; then
     fail "line 2 (patch-id) must not be empty"
   fi
-  if ! printf '%s\n' "$line2" | grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$'; then
+  if ! grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$' <<<"$line2"; then
     fail "line 2 '${line2}' is not a 40- or 64-char lowercase hex string"
   fi
 fi
@@ -266,7 +266,7 @@ else
     fail "Scenario F: line 2 must be the deterministic empty-stream hash, not blank"
   elif [ -n "$f_expected_empty_id" ] && [ "$f_line2" != "$f_expected_empty_id" ]; then
     fail "Scenario F: line 2 '${f_line2}' != expected empty-stream hash '${f_expected_empty_id}'"
-  elif ! printf '%s\n' "$f_line2" | grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$'; then
+  elif ! grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$' <<<"$f_line2"; then
     fail "Scenario F: line 2 '${f_line2}' is not a 40- or 64-char lowercase hex string"
   fi
 fi

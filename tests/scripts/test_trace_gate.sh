@@ -383,7 +383,7 @@ fi
 # ============================================================================
 grep -q 'REQUIRE_TRACE_CONSISTENCY' "$CONTRACT_YML" \
   || fail "contract: the REQUIRE_TRACE_CONSISTENCY promotion flag must be documented in docs/harness-contract.yml"
-if ! grep -A5 'id: .*trace-consistency' "$CONTRACT_YML" | grep -q 'mode: warn'; then
+if ! grep -q 'mode: warn' <<< "$(grep -A5 'id: .*trace-consistency' "$CONTRACT_YML")"; then
   fail "contract: a trace-consistency gate with 'mode: warn' must be declared (warn-only phase one, promotion via the documented flag)"
 fi
 grep -q 'review-gate\.trace' "$CONTRACT_YML" \

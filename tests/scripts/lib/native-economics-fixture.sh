@@ -250,5 +250,5 @@ jq_span() {
   jq -e "$2" >/dev/null <<< "$1"
 }
 block_has() {
-  printf '%s\n' "$1" | grep -F -q -- "$2"
+  grep -F -q -- "$2" <<< "$(printf '%s\n' "$1")"
 }
