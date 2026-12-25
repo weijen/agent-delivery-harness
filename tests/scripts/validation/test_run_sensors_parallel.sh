@@ -4,7 +4,24 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "${TMP}"' EXIT
+interrupt_runner=""
+stop_interrupt_runner() {
+  if [ -n "$interrupt_runner" ]; then
+    if kill -0 "$interrupt_runner" 2>/dev/null; then
+      kill -TERM "$interrupt_runner" 2>/dev/null || true
+    fi
+    wait "$interrupt_runner" 2>/dev/null || true
+    interrupt_runner=""
+  fi
+}
+cleanup() {
+  local status=$?
+  trap - EXIT
+  stop_interrupt_runner
+  rm -rf "$TMP"
+  exit "$status"
+}
+trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_process_reaped() {
   local pid="$1" label="$2" state
@@ -187,17 +204,27 @@ chmod +x "${fake_bin}/sleep"
   HARNESS_SENSOR_CONCURRENCY=1 HARNESS_SENSOR_TEST_TIMEOUT=30 \
   bash ./scripts/validation/run-sensors.sh green --declared tests/scripts/test_interrupt.sh --diff HEAD >"$PARALLEL_MARK/interrupt.log" 2>&1) &
 interrupt_runner=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  [ -f "$PARALLEL_MARK/interrupt-started" ] \
-    && [ -f "$PARALLEL_MARK/interrupt.sleep.pid" ] \
-    && [ -f "$PARALLEL_MARK/budget-sleeper.pid" ] && break
-  sleep 0.05
-done
-[ -f "$PARALLEL_MARK/interrupt.pid" ] || fail "interruption fixture did not start"
-[ -f "$PARALLEL_MARK/interrupt.sleep.pid" ] || fail "interrupted sensor child PID was not observed"
-[ -f "$PARALLEL_MARK/budget-sleeper.pid" ] || fail "shared-budget timer sleeper was not observed"
-kill -TERM "$interrupt_runner" 2>/dev/null || true
-wait "$interrupt_runner" 2>/dev/null || true
+wait_for_interrupt_ready() {
+  local deadline=$((SECONDS + 25)) runner_state
+  while :; do
+    if [ -f "$PARALLEL_MARK/interrupt.pid" ] \
+      && [ -f "$PARALLEL_MARK/interrupt.pgid" ] \
+      && [ -f "$PARALLEL_MARK/interrupt-started" ] \
+      && [ -f "$PARALLEL_MARK/interrupt.sleep.pid" ] \
+      && [ -f "$PARALLEL_MARK/budget-sleeper.pid" ]; then
+      return 0
+    fi
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    runner_state="$(ps -o stat= -p "$interrupt_runner" 2>/dev/null || true)"
+    [ -n "$runner_state" ] && [[ "$runner_state" != Z* ]] || return 1
+    sleep 0.05
+  done
+}
+if ! wait_for_interrupt_ready; then
+  [ ! -f "$PARALLEL_MARK/interrupt.log" ] || cat "$PARALLEL_MARK/interrupt.log" >&2
+  fail "interruption fixture did not become ready within 25 seconds"
+fi
+stop_interrupt_runner
 interrupt_pid="$(cat "$PARALLEL_MARK/interrupt.pid")"
 interrupt_pgid="$(cat "$PARALLEL_MARK/interrupt.pgid")"
 [ "$interrupt_pgid" = "$interrupt_pid" ] || fail "interrupted sensor was not in its own process group"
