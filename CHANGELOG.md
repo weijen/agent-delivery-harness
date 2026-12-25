@@ -2,6 +2,52 @@
 
 <!-- version list -->
 
+## v0.63.0 (2026-12-25)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.62.0
+  ([`a7a559b`](https://github.com/weijen/agent-delivery-harness/commit/a7a559b704443d19e0ba852b153f4a58e24310ca))
+
+### Features
+
+- **#686**: Review with a different model
+  ([#690](https://github.com/weijen/agent-delivery-harness/pull/690),
+  [`015a7c2`](https://github.com/weijen/agent-delivery-harness/commit/015a7c2637d24f6027773b0c18448df7037ec7df))
+
+
+## v0.62.0 (2026-12-25)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.61.0
+  ([`9da0713`](https://github.com/weijen/agent-delivery-harness/commit/9da0713b24b7dba3fc290359316bf16bf7779c4f))
+
+### Features
+
+- **#685**: Default fleet sessions to Astra
+  ([#689](https://github.com/weijen/agent-delivery-harness/pull/689),
+  [`f030b04`](https://github.com/weijen/agent-delivery-harness/commit/f030b04371d77ea5eb446d8e5a55a9e5b0d48437))
+
+- **#685**: Default to five fleet workers
+  ([#689](https://github.com/weijen/agent-delivery-harness/pull/689),
+  [`f030b04`](https://github.com/weijen/agent-delivery-harness/commit/f030b04371d77ea5eb446d8e5a55a9e5b0d48437))
+
+- **#685**: Show workers waiting for a slot
+  ([#689](https://github.com/weijen/agent-delivery-harness/pull/689),
+  [`f030b04`](https://github.com/weijen/agent-delivery-harness/commit/f030b04371d77ea5eb446d8e5a55a9e5b0d48437))
+
+- **#685**: Use 5 workers and gpt-6.3-astra by default
+  ([#689](https://github.com/weijen/agent-delivery-harness/pull/689),
+  [`f030b04`](https://github.com/weijen/agent-delivery-harness/commit/f030b04371d77ea5eb446d8e5a55a9e5b0d48437))
+
+### Testing
+
+- **#685**: Synchronize batch interruption
+  ([#689](https://github.com/weijen/agent-delivery-harness/pull/689),
+  [`f030b04`](https://github.com/weijen/agent-delivery-harness/commit/f030b04371d77ea5eb446d8e5a55a9e5b0d48437))
+
+
 ## v0.61.0 (2026-12-25)
 
 ### Bug Fixes

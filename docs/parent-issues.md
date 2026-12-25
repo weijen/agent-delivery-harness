@@ -125,6 +125,11 @@ the computer sleeps, for example when you close the lid.
 the label `ready` to each child that can start, or to a stopped child that must continue,
 then end your turn. The launcher wakes you when a child closes or its worker stops.
 
+- Lower the default worker limit only for a reason. Record it on the parent issue.
+- After each merge, mark all children that can start now as `ready` together.
+- If later children would require a long check to run again, run it at the end of
+  the parent instead. Do not delay children for checks such as ten repeated test runs.
+
 **Workers share this computer.** Use your own ports, test databases and temporary folders.
 Stop only processes that you started. Activate the GitHub account of the project before
 you use `gh`, as in every issue.
@@ -140,7 +145,7 @@ container runtime before it starts a session. A large child's children cannot be
 large or have children of their own. Batch `status` also shows each large child's
 launcher status and its workers.
 
-**Know the limits.** Sessions use your personal Copilot setup: default model, hooks,
+**Know the limits.** Sessions use your personal Copilot setup: hooks,
 plugins and MCP servers. A worker runs without permission prompts. It can reach everything
 that you can reach: your files, your accounts and the network. Text from issues can
 influence it. Use this only where you trust who can write there. If that is not enough
@@ -149,9 +154,13 @@ protection, use containers.
 | Setting | Meaning |
 | --- | --- |
 | `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
-| `FLEET_MAX_WORKERS` | Maximum number of concurrent child workers. The default is `1000`. |
-| `FLEET_MODEL` | Copilot model. |
+| `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
+| `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
+| `FLEET_REVIEW_MODEL` | Initial and repair reviews use Claude Opus 5.6 by default. Set another model or leave the value empty to use the worker's model. If the requested model is unavailable, the reviewer uses the worker's model and records the fallback. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
+
+A different model can catch mistakes the worker missed. We use Opus only for reviews because
+one call counted as 15 premium requests in a small test, compared with 1 for Astra.
 
 The logs are in `.copilot-tracking/fleet/<parent>/` of the main checkout, where Git ignores
 them. The file `id` in the folder of an issue names its Copilot session. To see the
