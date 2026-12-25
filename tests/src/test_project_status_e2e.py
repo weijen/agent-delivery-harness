@@ -73,6 +73,17 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         _gh("api", f"repos/{repository}/issues/{issue_number}/dependencies/blocked_by")
     )
     assert any(item["number"] == blocker_number for item in blockers)
+    parent = json.loads(_gh("api", f"repos/{repository}/issues/{issue_number}/parent"))
+    timeline = json.loads(
+        _gh("api", f"repos/{repository}/issues/{issue_number}/timeline?per_page=100")
+    )
+    pull_requests = [
+        event["source"]["issue"]["pull_request"]["html_url"]
+        for event in timeline
+        if event["event"] == "cross-referenced"
+        and "pull_request" in event["source"]["issue"]
+    ]
+    pull_request_url = pull_requests[-1] if pull_requests else ""
 
     project = json.loads(
         _gh(
@@ -125,6 +136,38 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert isinstance(content, dict) and content.get("title") == issue["title"]
         assert board_item.get("harness status") == "To do"
         assert isinstance(waits_for, str) and f"#{blocker_number}" in waits_for
+        assert board_item.get("parent") == parent["html_url"]
+        assert board_item.get("pull request", "") == pull_request_url
+
+        text_file = tmp_path / "status.json"
+        text_sync = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "sync",
+                "--tool",
+                "text-file",
+                "--repo",
+                repository,
+                "--file",
+                str(text_file),
+                "--issue",
+                str(issue_number),
+                "--format",
+                "json",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert text_sync.returncode == 0, text_sync.stderr
+        text_item = json.loads(text_file.read_text())["items"][0]
+        assert text_item["title"] == content["title"]
+        assert text_item["url"] == issue["html_url"]
+        assert text_item["status"] == board_item.get("harness status")
+        assert text_item["waits_for"] == [blocker_number]
+        assert text_item["parent"] == board_item.get("parent")
+        assert text_item["pull_request"] == board_item.get("pull request", "")
 
         second = subprocess.run(sync_args, check=False, capture_output=True, text=True)
         assert second.returncode == 0, second.stderr

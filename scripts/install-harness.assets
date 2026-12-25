@@ -96,6 +96,9 @@ schemas/trace-schema.v1.json
 .github/skills/find-duplicates/SKILL.md
 .github/skills/find-over-design/SKILL.md
 .github/skills/public-exposure-audit/SKILL.md
+.github/skills/project-status/SKILL.md
+.github/skills/project-status/references/github-projects.md
+.github/skills/project-status/references/text-file.md
 .github/skills/security-audit/SKILL.md
 .github/skills/sync-docs/SKILL.md
 

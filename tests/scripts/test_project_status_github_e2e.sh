@@ -12,4 +12,7 @@ if [ "${PROJECT_STATUS_E2E:-}" != "1" ]; then
 fi
 
 cd "$ROOT"
+# shellcheck source=scripts/lib/github-identity-lib.sh
+source scripts/lib/github-identity-lib.sh
+harness_identity_activate "$ROOT"
 exec uv run pytest -q tests/src/test_project_status.py tests/src/test_project_status_e2e.py
