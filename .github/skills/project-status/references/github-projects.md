@@ -17,5 +17,9 @@ linked pull request. Status comes from the `status:` label or a closed issue.
 The translator changes only its own fields and items. It never deletes an item
 or copies issue bodies, comments or assignees.
 
-`FLEET_BOARD` remains a supported project-number setting. If no project number
-is configured, the command reports that it made no changes.
+Set `FLEET_BOARD` to the project number for automatic updates from the launcher
+and `issue-status.sh`. Without it, neither command contacts Projects. Use a
+fresh board for migration: the sync does not take over existing cards. Group
+the view by `Harness status`. Run manual sync from the main checkout to share
+the ownership record. For a private repository, use manual sync with explicit
+approval instead. A board outage does not stop issue delivery.

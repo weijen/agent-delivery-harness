@@ -29,6 +29,7 @@ tests/scripts/test_adopter_workflow_scope.sh
 tests/scripts/test_customization_frontmatter_validator.sh
 tests/scripts/test_eval_manifest_validator.sh
 tests/scripts/test_project_status_contract.sh
+tests/scripts/test_project_status_entrypoints.sh
 tests/scripts/test_project_status_github_e2e.sh
 tests/scripts/test_project_status_wrapper.sh
 tests/scripts/test_run_evals_scorecard.sh

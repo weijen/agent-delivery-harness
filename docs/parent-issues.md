@@ -153,7 +153,7 @@ protection, use containers.
 
 | Setting | Meaning |
 | --- | --- |
-| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
+| `FLEET_BOARD` | GitHub Project number under the repository owner. Your `gh` login needs the `project` scope. The launcher and `issue-status.sh` use the [same sync command](../.github/skills/project-status/SKILL.md) and its `Harness status` field, not the built-in `Status` field. |
 | `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
 | `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
 | `FLEET_REVIEW_MODEL` | Initial and repair reviews use Claude Opus 5.6 by default. Set another model or leave the value empty to use the worker's model. If the requested model is unavailable, the reviewer uses the worker's model and records the fallback. |

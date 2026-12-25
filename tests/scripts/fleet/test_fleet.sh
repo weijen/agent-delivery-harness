@@ -23,6 +23,8 @@ fail() {
 mkdir -p "${TMP_DIR}/bin" "${TMP_DIR}/repo/scripts"
 export W_ROOT="${TMP_DIR}/repo"
 cp -R "${ROOT}/scripts/fleet" "${ROOT}/scripts/fleet.sh" "${TMP_DIR}/repo/scripts/"
+mkdir -p "${TMP_DIR}/repo/scripts/lifecycle"
+cp "${ROOT}/scripts/lifecycle/project_status" "${TMP_DIR}/repo/scripts/lifecycle/"
 git -C "${TMP_DIR}/repo" init -q
 git -C "${TMP_DIR}/repo" config user.name 'Harness Test'
 git -C "${TMP_DIR}/repo" config user.email 'harness-test@example.invalid'
@@ -93,6 +95,9 @@ case "$1 $2" in
   "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
   "auth setup-git") ;;
   "repo view") echo example/project ;;
+  "api repos/example/project") echo '{"private":false}' ;;
+  api\ repos/example/project/issues/*/parent) echo '{"html_url":"https://github.com/example/project/issues/1"}' ;;
+  api\ repos/example/project/issues/*/timeline*) echo '[]' ;;
   "api repos/example/project/issues/1")
     labels='[]'
     [ ! -e "$W/batch" ] || labels='[{"name":"batch"}]'
@@ -141,10 +146,20 @@ case "$1 $2" in
   "project "*)
     [ ! -e "$W/board-down" ] || exit 1
     case "$2" in
-      view) echo PROJECT ;;
-      field-list) echo '{"id":"FIELD","options":[{"id":"opt-todo","name":"To do"},{"id":"opt-progress","name":"In progress"},{"id":"opt-done","name":"Done"}]}' ;;
-      item-add) echo "item-${7##*/}" ;;
-      item-edit) echo "$4 ${10}" >>"$W/board" ;;
+      view) echo '{"id":"PROJECT"}' ;;
+      field-create) jq -nc --arg name "$7" '{id:$name,name:$name}' >>"$W/fields" ;;
+      field-list)
+        jq -s '{fields:map(if .name == "Harness status" then .options=[
+          {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
+          {id:"opt-done",name:"Done"},{id:"opt-review",name:"In review"},
+          {id:"opt-blocked",name:"Blocked"}] else . end)}' "$W/fields" ;;
+      item-list) jq -s '{items:.}' "$W/items" ;;
+      item-add) jq -nc --arg id "item-${7##*/}" --arg url "$7" '{id:$id,content:{url:$url}}' | tee -a "$W/items" ;;
+      item-edit)
+        if [ "$9" = --single-select-option-id ]; then echo "$4 ${10}" >>"$W/board"; fi
+        jq -c --arg id "$4" --arg key "$8" --arg value "${10}" \
+          'if .id == $id then .[$key]=$value else . end' "$W/items" >"$W/new"
+        mv "$W/new" "$W/items" ;;
     esac ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -205,7 +220,7 @@ new_world() {
   rm -rf "$W" "${TMP_DIR}/repo/.copilot-tracking"
   mkdir -p "$W/box" "$W/issues"
   echo 1000 >"$W/clock"; echo 0 >"$W/round"; echo open >"$W/parent"
-  touch "$W/sessions" "$W/board" "$W/calls"
+  touch "$W/sessions" "$W/board" "$W/calls" "$W/fields" "$W/items"
   git init -q "$W/origin"
   git -C "$W/origin" config maintenance.auto false # no background work while it is cloned
   mkdir "$W/origin/.github"; touch "$W/origin/.github/keep"
@@ -220,7 +235,7 @@ issue() { # <number> <state> <open blockers> <labels...>
   fi
   mkdir -p "$target_dir"
   jq -nc --argjson n "$number" --arg s "$state" --argjson b "$blockers" \
-    --argjson nested "$nested_count" '{number:$n, state:$s,
+    --argjson nested "$nested_count" '{number:$n, state:$s, title:"Example \($n)",
     labels:($ARGS.positional | map({name:.})), html_url:"https://github.com/example/project/issues/\($n)",
     issue_dependencies_summary:{blocked_by:$b},
     sub_issues_summary:{total:$nested,completed:0,percent_completed:0}}' --args "$@" >"$target_dir/$number"
