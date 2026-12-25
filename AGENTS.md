@@ -5,12 +5,14 @@ preflight, isolated worktrees, local progress, quality gates, independent review
 PR closeout. Product requirements and provider conventions belong to the adopting
 project, not the harness.
 
+Primary users: harness maintainers and engineering teams that adopt issue-driven delivery.
+
 ## Post-compaction re-anchor
 
 After any context compaction, re-read this block before any other action.
 - Emit `deviation` when you act before this re-read or miss a lifecycle step, not for compaction alone; emit `review_verdict` at review handback. Routine recovery notes, approvals and progress go in `progress.md`.
 - For failed verdicts, use `TRACE_FAILURE_CLASS`, `TRACE_FINDING_FINGERPRINT` and the other required fields in [Agent-span conventions](.github/instructions/harness.instructions.md#agent-span-conventions); omit unknown optional fields.
-- Before authenticated GitHub operations, call `harness_identity_activate`; never run `gh auth switch`.
+- Before each authenticated `gh` or `git` command, run `source scripts/lib/github-identity-lib.sh && harness_identity_activate "$PWD"` in the same shell; never run `gh auth switch`.
 - Recover the authorized issue objective and next step after compaction;
   resumption does not create a new authorization boundary.
 

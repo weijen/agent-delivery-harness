@@ -52,8 +52,11 @@ descriptor. There are two common ways to start:
   before continuing. Switch to your **project's main checkout**. Review the
   installed files and include `.harness-lock` when you commit them.
 
-Keep the project's specs, architecture and delivery plans under `docs/`.
-Link them from the project's own `AGENTS.md`.
+State the project's primary human user or expert in one line in `AGENTS.md`.
+For example: `Primary users: the coordinators who triage service requests.`
+If the role is not clear, derive it from the repository and record it in the
+issue plan. Keep project specs, architecture and delivery plans under `docs/`,
+and link them from `AGENTS.md`.
 
 ## 2. Check prerequisites
 
