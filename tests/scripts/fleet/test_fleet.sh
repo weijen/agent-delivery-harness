@@ -666,6 +666,8 @@ step_1() {
   done
   cp "$W/sessions" "$W/blocked-first-sessions"
   ends 3; issue 3 closed 0 status:done
+  # Both orchestrators must write their session before the next case reuses $W.
+  up 1 && up 2 || return 1
   touch "$W/continued"
   kill "$PPID"
 }
