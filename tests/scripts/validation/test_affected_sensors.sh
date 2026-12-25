@@ -181,4 +181,51 @@ PATH="${TMP_DIR}/bin:${PATH}" run_resolver "$OUT" "$ERR" scripts/widget.sh || rc
 [ "$rc" = 2 ] || fail "failed reference reads must return 2, not silently omit coverage"
 grep -qi 'reference discovery failed' "$ERR" || fail "reference read error must be visible"
 
+# 10. Adopter selection skips only exact installed sensor copies for product
+# changes, keeps customised/project sensors, and covers harness changes/upgrades.
+"$RESOLVER" --repo-root "$FIX" --tests-root "${FIX}/tests" --list >"${TMP_DIR}/all-sensors"
+cat >"${FIX}/.harness-lock" <<'LOCK'
+# harness-lock-v1	sha256	path
+LOCK
+printf '%s\t%s\n' \
+  "$(shasum -a 256 "${FIX}/tests/scripts/test_gadget.sh" | awk '{print $1}')" \
+  tests/scripts/test_gadget.sh \
+  >>"${FIX}/.harness-lock"
+printf '%s\t%s\n' \
+  "$(shasum -a 256 "${FIX}/tests/scripts/validation/test_widget.sh" | awk '{print $1}')" \
+  tests/scripts/validation/test_widget.sh \
+  >>"${FIX}/.harness-lock"
+printf '# adopter customization\n' >>"${FIX}/tests/scripts/test_gadget.sh"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" docs/product.md
+printf '%s\n' tests/meta/nested/test_widget.sh tests/meta/test_widget_doc.sh \
+  tests/scripts/test_gadget.sh tests/scripts/test_loud.sh >"${TMP_DIR}/expected-product"
+cmp -s "$OUT" "${TMP_DIR}/expected-product" \
+  || fail "product changes must select only project/customised sensors: $(cat "$OUT")"
+
+printf '%064d\t%s\n' 0 scripts/widget.sh >>"${FIX}/.harness-lock"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" scripts/widget.sh
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "harness changes must select all applicable installed and project sensors: $(cat "$OUT")"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" .harness-lock
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "harness upgrades must select all applicable installed and project sensors: $(cat "$OUT")"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" --diff unknown-base \
+  || fail "unavailable adopter diff metadata must fail closed by selecting all sensors"
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "unavailable adopter diff metadata must select every sensor"
+
+rm -f "${FIX}/.harness-lock"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" docs/product.md
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "missing adopter lock must fail closed by selecting every sensor"
+ln -s missing-lock "${FIX}/.harness-lock"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" docs/product.md
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "unreadable adopter lock must fail closed by selecting every sensor"
+rm "${FIX}/.harness-lock"
+printf '# invalid lock\ninvalid\tentry\n' >"${FIX}/.harness-lock"
+run_resolver "$OUT" "$ERR" --adopter-lock "${FIX}/.harness-lock" docs/product.md
+cmp -s "$OUT" "${TMP_DIR}/all-sensors" \
+  || fail "invalid adopter lock must fail closed by selecting every sensor"
+
 printf 'PASS: affected-sensors resolver honors strict scoped selection\n'

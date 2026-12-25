@@ -7,6 +7,7 @@
 #   scripts/validation/affected-sensors.sh --list   (canonical full-suite discovery, no execution)
 #   scripts/validation/affected-sensors.sh --gate pre-pr --diff <base-ref>
 #   scripts/validation/affected-sensors.sh --gate release|maintenance
+#   scripts/validation/affected-sensors.sh --adopter-lock <lock> --diff <base-ref>
 #
 # Given the set of changed repo-relative paths (explicit args, or derived from
 # git when --diff <base-ref> is passed: committed vs base, staged, and unstaged
@@ -40,6 +41,7 @@ DIFF_BASE=""
 LIST=0
 GATE=""
 CHANGED=()
+ADOPTER_LOCK=""
 
 usage() {
   sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -60,6 +62,10 @@ while [ $# -gt 0 ]; do
       esac ;;
     --repo-root) REPO_ROOT="$(cd "${2:?}" && pwd)"; shift 2 ;;
     --tests-root) TESTS_ROOT="$(cd "${2:?}" && pwd)"; shift 2 ;;
+    --adopter-lock)
+      [ "$#" -ge 2 ] && [ -n "$2" ] \
+        || { printf 'affected-sensors.sh: --adopter-lock requires a lock path\n' >&2; exit 2; }
+      ADOPTER_LOCK="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     --) shift; while [ $# -gt 0 ]; do CHANGED+=("$1"); shift; done ;;
     -*) printf 'affected-sensors.sh: unknown option %s\n' "$1" >&2; exit 2 ;;
@@ -100,9 +106,16 @@ DELETED=(${CHANGED[@]+"${CHANGED[@]}"})
 if [ -n "$DIFF_BASE" ]; then
   if ! BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --verify "${DIFF_BASE}^{commit}" 2>/dev/null)" \
     || ! git -C "$REPO_ROOT" merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
-    printf 'affected-sensors.sh: git discovery failed — diff base %s must name an ancestor of HEAD\n' "$DIFF_BASE" >&2
-    exit 2
+    if [ -n "$ADOPTER_LOCK" ]; then
+      ADOPTER_UNCERTAIN=1
+      DIFF_BASE=""
+    else
+      printf 'affected-sensors.sh: git discovery failed — diff base %s must name an ancestor of HEAD\n' "$DIFF_BASE" >&2
+      exit 2
+    fi
   fi
+fi
+if [ -n "$DIFF_BASE" ]; then
   discover_changed_paths() {
     local output="" filter="${1:-}"
     local args=()
@@ -133,7 +146,7 @@ if [ "$GATE" = pre-pr ] && [ ${#CHANGED[@]} -eq 0 ] && [ -z "$DIFF_BASE" ]; then
   printf 'affected-sensors.sh: pre-pr requires --diff or explicit changed paths\n' >&2
   exit 2
 fi
-if [ -z "$GATE" ] && [ ${#CHANGED[@]} -eq 0 ] && [ -z "$DECLARED" ]; then
+if [ -z "$GATE" ] && [ ${#CHANGED[@]} -eq 0 ] && [ -z "$DECLARED" ] && [ -z "$ADOPTER_LOCK" ]; then
   printf 'affected-sensors.sh: no changed paths and no --declared sensors given\n' >&2
   usage >&2
   exit 2
@@ -196,6 +209,122 @@ SENSOR_FILES=()
 BOUNDARY_LIST=""
 RESULT="$(mktemp)"
 trap 'rm -f "${RESULT}"' EXIT
+
+emit() {
+  printf '%s\n' "$1" >> "$RESULT"
+}
+
+lock_index() {
+  local wanted="$1" i
+  for ((i = 0; i < ${#LOCK_PATHS[@]}; i++)); do
+    if [ "${LOCK_PATHS[$i]}" = "$wanted" ]; then
+      printf '%s\n' "$i"
+      return 0
+    fi
+  done
+  return 1
+}
+
+file_digest() {
+  local output
+  if command -v shasum >/dev/null 2>&1; then
+    output="$(shasum -a 256 "$1")" || return 1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    output="$(sha256sum "$1")" || return 1
+  else
+    return 1
+  fi
+  printf '%s\n' "${output%% *}"
+}
+
+if [ -n "$ADOPTER_LOCK" ]; then
+  ADOPTER_LOCK="$(cd "$(dirname "$ADOPTER_LOCK")" && pwd)/$(basename "$ADOPTER_LOCK")"
+  ADOPTER_VALID=1
+  LOCK_PATHS=()
+  LOCK_DIGESTS=()
+
+  if [ ! -f "$ADOPTER_LOCK" ] || [ -L "$ADOPTER_LOCK" ] || [ ! -r "$ADOPTER_LOCK" ]; then
+    ADOPTER_VALID=0
+  else
+    first_line="$(sed -n '1p' "$ADOPTER_LOCK" 2>/dev/null)" || ADOPTER_VALID=0
+    [ "${first_line}" = "# harness-lock-v1"$'\t'"sha256"$'\t'"path" ] || ADOPTER_VALID=0
+    if [ "$ADOPTER_VALID" -eq 1 ]; then
+      while IFS=$'\t' read -r digest rel extra; do
+        case "$digest" in
+          ""|\#*) continue ;;
+        esac
+        if [ -n "$extra" ] || [ -z "$rel" ] \
+          || { [ "$digest" != deleted ] && [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; }; then
+          ADOPTER_VALID=0
+          break
+        fi
+        case "$rel" in
+          /*|.|..|../*|*/../*|*/..) ADOPTER_VALID=0; break ;;
+        esac
+        if lock_index "$rel" >/dev/null; then
+          ADOPTER_VALID=0
+          break
+        fi
+        LOCK_PATHS+=("$rel")
+        LOCK_DIGESTS+=("$digest")
+      done <"$ADOPTER_LOCK" || ADOPTER_VALID=0
+    fi
+  fi
+
+  if [ "${ADOPTER_VALID:-0}" -eq 0 ] || [ "${ADOPTER_UNCERTAIN:-0}" -eq 1 ] \
+    || [ "${#CHANGED[@]}" -eq 0 ]; then
+    for sensor in "${SENSORS[@]}"; do
+      emit "$sensor"
+    done
+    LC_ALL=C sort -u "$RESULT"
+    exit 0
+  fi
+
+  ADOPTER_HARNESS_CHANGE=0
+  for p in ${CHANGED[@]+"${CHANGED[@]}"}; do
+    if [ "$p" = ".harness-lock" ]; then
+      ADOPTER_HARNESS_CHANGE=1
+    elif lock_index "$p" >/dev/null; then
+      ADOPTER_HARNESS_CHANGE=1
+    fi
+  done
+
+  if [ "$ADOPTER_HARNESS_CHANGE" -eq 1 ]; then
+    for sensor in "${SENSORS[@]}"; do
+      emit "$sensor"
+    done
+  else
+    for sensor in "${SENSORS[@]}"; do
+      index="$(lock_index "$sensor")" || index=""
+      if [ -z "$index" ]; then
+        emit "$sensor"
+      else
+        digest="${LOCK_DIGESTS[$index]}"
+        if [ "$digest" = deleted ]; then
+          emit "$sensor"
+        elif [ -f "${REPO_ROOT}/${sensor}" ] && [ ! -L "${REPO_ROOT}/${sensor}" ]; then
+          actual="$(file_digest "${REPO_ROOT}/${sensor}")" || {
+            ADOPTER_VALID=0
+            break
+          }
+          [ "$actual" != "$digest" ] && emit "$sensor"
+        else
+          ADOPTER_VALID=0
+          break
+        fi
+      fi
+    done
+  fi
+
+  if [ "$ADOPTER_VALID" -eq 0 ]; then
+    for sensor in "${SENSORS[@]}"; do
+      emit "$sensor"
+    done
+  fi
+
+  LC_ALL=C sort -u "$RESULT"
+  exit 0
+fi
 
 emit() { # emit <repo-relative-sensor-path>
   printf '%s\n' "$1" >> "$RESULT"
