@@ -64,6 +64,7 @@ cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${FIX}/tests
 cp "${ROOT}/.github/workflows/harness-smoke.yml" "${FIX}/.github/workflows/"
 mkdir -p "${FIX}/scripts/install"
 cp "${ROOT}/scripts/install/install-ci-tool.sh" "${FIX}/scripts/install/"
+paths+=(scripts/install/install-ci-tool.sh tests/evals/bin/validate-customization-frontmatter.sh)
 mkdir -p "${FIX}/tests/scripts/fixtures"
 printf 'deliberately not shell\n' >"${FIX}/tests/scripts/fixtures/invalid.sh"
 mkdir -p "${FIX}/optional/runtime-adapters"
@@ -77,7 +78,7 @@ cat >"${TMP_DIR}/bin/bash" <<'SH'
 #!/bin/sh
 if [ "${1:-}" = -n ]; then
 	shift
-	printf '%s\n' "$@" >>"$SHELL_INPUT_LOG"
+	printf '%s\n' "$@" >>"$SHELL_INPUT_LOG.syntax"
 	exec "$REAL_BASH" -n "$@"
 fi
 exec "$REAL_BASH" "$@"
@@ -89,7 +90,7 @@ if [ "${1:-}" = --version ]; then
 	exit 0
 fi
 for arg in "$@"; do
-	case "$arg" in -*) ;; *) printf '%s\n' "$arg" >>"$SHELL_INPUT_LOG";; esac
+	case "$arg" in -*) ;; *) printf '%s\n' "$arg" >>"$SHELL_INPUT_LOG.lint";; esac
 done
 exec "$REAL_SHELLCHECK" "$@"
 SH
@@ -98,6 +99,25 @@ run_shell_step() {
 	(cd "$FIX" && PATH="${TMP_DIR}/bin:${PATH}" bash "${TMP_DIR}/step.sh") \
 		>"${TMP_DIR}/step.log" 2>&1
 }
+for workflow in "$SMOKE" "${ROOT}/profiles/adopter-smoke.yml"; do
+	extract_shell_step "$workflow" 'Run (installed )?static shell and frontmatter checks' "${TMP_DIR}/step.sh"
+	printf '#!/usr/bin/env bash\nif then\n' >"${FIX}/scripts/lifecycle/nested.sh"
+	if run_shell_step; then fail "$workflow missed nested syntax error"; fi
+	grep -Fq 'scripts/lifecycle/nested.sh' "${TMP_DIR}/step.log" || fail "syntax diagnostic missing"
+	printf '#!/usr/bin/env bash\n:\n' >"${FIX}/scripts/lifecycle/nested.sh"
+	# shellcheck disable=SC2016 # Intentional lint finding.
+	printf '#!/usr/bin/env bash\nprintf "%%s" $HOME\n' >"${FIX}/scripts/lib/shared.sh"
+	if run_shell_step; then fail "$workflow missed nested lint error"; fi
+	grep -Fq SC2086 "${TMP_DIR}/step.log" || fail "lint diagnostic missing"
+	printf '#!/usr/bin/env bash\n:\n' >"${FIX}/scripts/lib/shared.sh"
+	: >"$SHELL_INPUT_LOG.syntax"
+	: >"$SHELL_INPUT_LOG.lint"
+	run_shell_step || { cat "${TMP_DIR}/step.log"; fail "$workflow rejected valid files"; }
+	for mode in syntax lint; do
+		LC_ALL=C sort "$SHELL_INPUT_LOG.$mode" >"${TMP_DIR}/actual"
+		cmp "${TMP_DIR}/expected" "${TMP_DIR}/actual" || fail "$workflow $mode incorrect file set or duplicates"
+	done
+done
 assert_owner "Python static gates" './scripts/validation/python-gates.sh static' "$SMOKE"
 assert_owner "Python tests" './scripts/validation/python-gates.sh test' "$SMOKE"
 assert_owner "Python dependency sync" 'uv sync --all-groups' "$SMOKE"
