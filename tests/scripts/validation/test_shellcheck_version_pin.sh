@@ -45,18 +45,24 @@ GUARD_REPO="${TMP_DIR}/guard-repo"
 mkdir -p "${GUARD_REPO}/scripts/validation" "${GUARD_REPO}/scripts/install"
 cp "${ROOT}/scripts/validation/check-shell.sh" "${GUARD_REPO}/scripts/validation/check-shell.sh"
 cp "${INSTALLER}" "${GUARD_REPO}/scripts/install/install-ci-tool.sh"
-printf '#!/usr/bin/env bash\nprintf "ok\\n" \\\n  | grep -q ok\n' > "${GUARD_REPO}/scripts/injected.sh"
+mkdir -p "${GUARD_REPO}/tests/scripts/fleet"
+printf '#!/usr/bin/env bash\nset -o pipefail\nprintf "ok\\n" \\\n  | grep -q ok\n' > "${GUARD_REPO}/tests/scripts/fleet/injected.sh"
+if (cd "$GUARD_REPO" && ./scripts/validation/check-shell.sh lint) >"$TMP_DIR/lint" 2>&1 ||
+  ! grep -Fq SC2337 "$TMP_DIR/lint"; then
+  fail "pinned ShellCheck did not report SC2337 in Fleet tests"
+fi
+mv "${GUARD_REPO}/tests/scripts/fleet/injected.sh" "${GUARD_REPO}/scripts/injected.sh"
 chmod +x "${GUARD_REPO}/scripts/injected.sh"
-if (cd "$GUARD_REPO" && PATH="$HOME/.cache/harness-ci-tools/bin:$PATH" ./scripts/validation/check-shell.sh lint) \
+if (cd "$GUARD_REPO" && ./scripts/validation/check-shell.sh lint) \
   >/dev/null 2>&1; then
   fail "SC2337 guard did not reject a producer | grep -q pipeline"
 fi
 printf '#!/usr/bin/env bash\nprintf "ok\\n" | grep ok\n' > "${GUARD_REPO}/scripts/injected.sh"
-(cd "$GUARD_REPO" && PATH="$HOME/.cache/harness-ci-tools/bin:$PATH" ./scripts/validation/check-shell.sh lint) \
+(cd "$GUARD_REPO" && ./scripts/validation/check-shell.sh lint) \
   >/dev/null 2>&1 || fail "SC2337 guard rejected a safe grep pipeline"
 
 printf '#!/usr/bin/env bash\nset -euo pipefail\nprintf "ok\\n" |\n  grep -q ok\n' > "${GUARD_REPO}/scripts/injected.sh"
-if (cd "$GUARD_REPO" && PATH="$HOME/.cache/harness-ci-tools/bin:$PATH" ./scripts/validation/check-shell.sh lint) \
+if (cd "$GUARD_REPO" && ./scripts/validation/check-shell.sh lint) \
   >/dev/null 2>&1; then
   fail "SC2337 guard accepted a multiline producer | grep -q pipeline"
 fi

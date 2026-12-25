@@ -49,20 +49,6 @@ run_lint() {
       "$shellcheck_pin" "${local_version:-not installed}" >&2
     exit 1
   fi
-  for file in "${files[@]}"; do
-    case "$file" in
-      scripts/fleet/*|tests/scripts/fleet/*|scripts/validation/check-shell.sh|tests/scripts/validation/test_shellcheck_version_pin.sh) continue ;;
-    esac
-    if ! perl -0777 -ne '
-      if (/(?<!\|)\|[ \t]*(?:\\\n[ \t]*)?(?:\n[ \t]*)*grep[ \t]+(?:-[A-Za-z]*q[A-Za-z]*|-[A-Za-z]+\s+-q)/) {
-        print "$ARGV\n";
-        exit 1;
-      }
-    ' "$file"; then
-      printf 'check-shell.sh: forbidden pipefail-unsafe producer | grep -q in %s\n' "$file" >&2
-      exit 1
-    fi
-  done
   shellcheck -x "${files[@]}"
 }
 

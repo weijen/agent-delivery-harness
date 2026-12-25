@@ -80,7 +80,7 @@ chmod +x "${TMP_DIR}/bin/gh"
 cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = --version ]; then
-  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.12.0\n'
   exit 0
 fi
 exit 0

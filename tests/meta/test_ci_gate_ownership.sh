@@ -85,7 +85,7 @@ SH
 cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
 #!/bin/sh
 if [ "${1:-}" = --version ]; then
-	printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+	printf 'ShellCheck - shell script analysis tool\nversion: 0.12.0\n'
 	exit 0
 fi
 for arg in "$@"; do

@@ -60,9 +60,9 @@ unset GH_TOKEN GITHUB_TOKEN XDG_CACHE_HOME SHELLCHECK_VERSION SHELLCHECK_SHA256 
 for tool in shellcheck uv; do
   case "$tool" in
     shellcheck)
-      version=0.11.0; directory=shellcheck-v0.11.0
-      export EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056942
-      original=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 ;;
+      version=0.12.0; directory=shellcheck-v0.12.0
+      export EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569156
+      original=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 ;;
     uv)
       version=0.12.3; directory=uv-x86_64-unknown-linux-gnu
       export EXPECTED_URL=https://api.github.com/repos/astral-sh/uv/releases/assets/505387817
@@ -71,7 +71,7 @@ for tool in shellcheck uv; do
   fixture="$TMP_DIR/$tool"
   mkdir -p "$fixture/payload/$directory" "$fixture/scripts/install"
   if [ "$tool" = shellcheck ]; then
-    printf '#!/usr/bin/env bash\nprintf "version: 0.11.0\\n"\n' >"$fixture/payload/$directory/shellcheck"
+    printf '#!/usr/bin/env bash\nprintf "version: 0.12.0\\n"\n' >"$fixture/payload/$directory/shellcheck"
   else
     printf '#!/usr/bin/env bash\nprintf "uv 0.12.3\\n"\n' >"$fixture/payload/$directory/uv"
     cp "$fixture/payload/$directory/uv" "$fixture/payload/$directory/uvx"
@@ -82,9 +82,9 @@ for tool in shellcheck uv; do
   digest="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
   if [ "$tool" = shellcheck ]; then
     sed -e "s/$original/$digest/g" \
-      -e 's/339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f/'"$digest"'/g' \
-      -e 's/c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51/'"$digest"'/g' \
-      -e 's/68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc/'"$digest"'/g' \
+      -e 's/4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a/'"$digest"'/g' \
+      -e 's/31b90f7479ff233e612e5a30b8120bd16194bc7453e9dfdbec40328ad791850a/'"$digest"'/g' \
+      -e 's/ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491/'"$digest"'/g' \
       "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
   else
     sed "s/$original/$digest/" "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
@@ -159,22 +159,22 @@ SH
   if SCENARIO=success "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1; then fail "$tool bad download accepted"; fi
   [ -z "$(find "$HOME/.cache/harness-ci-tools" -type f)" ] || fail "$tool bad download cached"
   if [ "$tool" = shellcheck ]; then
-    printf '#!/usr/bin/env bash\nprintf "version: 0.11.0\\n"\n' \
+    printf '#!/usr/bin/env bash\nprintf "version: 0.12.0\\n"\n' \
       >"$fixture/payload/$directory/$tool"
     tar -cf "$ARCHIVE" -C "$fixture/payload" "$directory"
     platform_digest="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
     sed -e "s/[0-9a-f]\\{64\\}/$platform_digest/g" \
       "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
     chmod +x "$fixture/scripts/install/install-ci-tool.sh"
-    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391375 \
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569011 \
       TEST_OS=Darwin TEST_ARCH=x86_64 SCENARIO=success \
       "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
       || fail "macOS ShellCheck platform rejected"
-    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391401 \
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569078 \
       TEST_OS=Linux TEST_ARCH=aarch64 SCENARIO=success \
       "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
       || fail "ARM64 Linux ShellCheck platform rejected"
-    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391359 \
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569010 \
       TEST_OS=Darwin TEST_ARCH=arm64 SCENARIO=success \
       "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
       || fail "macOS ARM64 ShellCheck platform rejected"

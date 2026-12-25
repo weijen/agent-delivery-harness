@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-SHELLCHECK_VERSION_PIN=0.11.0
-SHELLCHECK_SHA256_PIN=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
-SHELLCHECK_DARWIN_ARM64_SHA256_PIN=339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
-SHELLCHECK_DARWIN_X86_64_SHA256_PIN=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
-SHELLCHECK_LINUX_ARM64_SHA256_PIN=68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
+SHELLCHECK_VERSION_PIN=0.12.0
+SHELLCHECK_SHA256_PIN=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+SHELLCHECK_DARWIN_ARM64_SHA256_PIN=4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a
+SHELLCHECK_DARWIN_X86_64_SHA256_PIN=31b90f7479ff233e612e5a30b8120bd16194bc7453e9dfdbec40328ad791850a
+SHELLCHECK_LINUX_ARM64_SHA256_PIN=ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491
 UV_VERSION_PIN=0.12.3
 UV_SHA256_PIN=600cf9a742aca00d292673b16b5acffaa7b8c269a364ad0c2e79498dcb1fe101
 fail() { printf 'install-ci-tool: %s\n' "$*" >&2; exit 1; }
@@ -17,13 +17,13 @@ case "$tool" in
     [ "${SHELLCHECK_VERSION:-$version}" = "$version" ] || fail "ShellCheck workflow pin differs from installer"
     case "$os/$arch" in
       Linux/x86_64)
-        digest="$SHELLCHECK_SHA256_PIN"; asset=279056942 ;;
+        digest="$SHELLCHECK_SHA256_PIN"; asset=825569156 ;;
       Linux/aarch64|Linux/arm64)
-        digest="$SHELLCHECK_LINUX_ARM64_SHA256_PIN"; asset=336391401 ;;
+        digest="$SHELLCHECK_LINUX_ARM64_SHA256_PIN"; asset=825569078 ;;
       Darwin/x86_64)
-        digest="$SHELLCHECK_DARWIN_X86_64_SHA256_PIN"; asset=336391375 ;;
+        digest="$SHELLCHECK_DARWIN_X86_64_SHA256_PIN"; asset=825569011 ;;
       Darwin/arm64|Darwin/aarch64)
-        digest="$SHELLCHECK_DARWIN_ARM64_SHA256_PIN"; asset=336391359 ;;
+        digest="$SHELLCHECK_DARWIN_ARM64_SHA256_PIN"; asset=825569010 ;;
       *) fail "unsupported platform: $os/$arch" ;;
     esac
     [ "${SHELLCHECK_SHA256:-$SHELLCHECK_SHA256_PIN}" = "$SHELLCHECK_SHA256_PIN" ] || fail "ShellCheck workflow checksum differs from installer"
