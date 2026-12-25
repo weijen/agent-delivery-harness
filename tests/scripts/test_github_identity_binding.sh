@@ -262,7 +262,10 @@ case "${1:-} ${2:-}" in
       printf 'HTTP 404: repository access denied for designated account\n' >&2
       exit 1
     fi
-    printf '%s\n' 'Identity-bound issue'
+    case "$*" in
+      *"--json parent"*) printf '\n' ;;
+      *) printf '%s\n' 'Identity-bound issue' ;;
+    esac
     ;;
   *)
     exit 2

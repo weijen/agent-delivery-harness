@@ -85,7 +85,13 @@ write_fake_gh() {
 case "$1 ${2:-}" in
   "pr view")    exit 1 ;;
   "pr create")  printf '%s\n' "$*" >> "${GH_LOG:?}"; exit 0 ;;
-  "issue view") printf 'Lifecycle order fixture\n'; exit 0 ;;
+  "issue view")
+    case "$*" in
+      *"--json parent"*) printf '\n' ;;
+      *) printf 'Lifecycle order fixture\n' ;;
+    esac
+    exit 0
+    ;;
 esac
 exit 1
 SH

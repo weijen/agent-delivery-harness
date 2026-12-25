@@ -13,6 +13,7 @@ mkdir -p "${TMP_DIR}/bin"
 cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
+  *"--json parent"*) echo '' ;;
   'issue view '*' --json title -q .title') echo 'Fixture issue' ;;
   'issue view 123 --comments') echo 'Additional requirement' ;;
   'issue view 123 --json title,body,comments')
@@ -240,7 +241,14 @@ cp "${ROOT}/scripts/lib/issue-lib.sh" \
   "${ROOT}/scripts/lib/lifecycle-runtime-lib.sh" "${REPO}/scripts/lib/"
 cat >"${BIN}/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' 'Repo-local worktree fixture'
+if [ "${1:-} ${2:-}" = 'issue view' ]; then
+  case "$*" in
+    *"--json parent"*) printf '\n' ;;
+    *) printf '%s\n' 'Repo-local worktree fixture' ;;
+  esac
+  exit 0
+fi
+exit 1
 EOF
 chmod +x "${BIN}/gh"
 
@@ -375,6 +383,9 @@ link_tools "$BIN" bash sh env git basename dirname mkdir rm cat sed tr cut grep 
 cat > "${BIN}/gh" <<SH
 #!/usr/bin/env bash
 if [ "\$1" = "issue" ] && [ "\$2" = "view" ]; then
+  case "\$*" in
+    *"--json parent"*) printf '\n'; exit 0 ;;
+  esac
   cat <<'TITLE'
 ${NASTY_TITLE}
 TITLE

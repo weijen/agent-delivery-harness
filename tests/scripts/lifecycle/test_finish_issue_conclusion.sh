@@ -27,7 +27,10 @@ if [ "${1:-}" = repo ] && [ "${2:-}" = view ]; then
   exit 0
 fi
 if [ "${1:-}" = "issue" ] && [ "${2:-}" = "view" ]; then
-  printf 'fixture issue\n'
+  case "$*" in
+    *"--json parent"*) printf '\n' ;;
+    *) printf 'fixture issue\n' ;;
+  esac
   exit 0
 fi
 if [ "${1:-}" = "pr" ] && [ "${2:-}" = "list" ]; then

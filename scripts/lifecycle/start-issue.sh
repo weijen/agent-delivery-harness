@@ -49,6 +49,59 @@ json_string() {
   printf '"%s"' "$s"
 }
 
+require_explicit_base_for_open_parent() {
+  local issue_num="$1" parent_info="" parent_number="" parent_state=""
+  local parent_issue_pad="" remote_parent_refs="" parent_branch=""
+  local remote_entry=""
+
+  [ -n "${HARNESS_BASE_BRANCH:-}" ] && return 0
+
+  if ! parent_info="$(gh issue view "$issue_num" --json parent -q '
+    if .parent == null then ""
+    elif ((.parent.number | type) == "number") and
+      (.parent.state == "OPEN" or .parent.state == "CLOSED") then
+      "\(.parent.number)\t\(.parent.state)"
+    else error("unexpected parent issue response")
+    end
+  ')"; then
+    red "✗ Cannot determine whether issue ${issue_num} has an open parent; GitHub could not answer. No branch or worktree was created. Set HARNESS_BASE_BRANCH explicitly to the intended base, or use HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh ${issue_num} to choose main."
+    return 1
+  fi
+  [ -n "$parent_info" ] || return 0
+
+  IFS=$'\t' read -r parent_number parent_state <<<"$parent_info"
+  if ! [[ "$parent_number" =~ ^[0-9]+$ ]] \
+    || { [ "$parent_state" != "OPEN" ] && [ "$parent_state" != "CLOSED" ]; }; then
+    red "✗ GitHub returned an invalid parent for issue ${issue_num}; refusing to guess its base."
+    return 1
+  fi
+  [ "$parent_state" = "OPEN" ] || return 0
+
+  printf -v parent_issue_pad '%02d' "$parent_number"
+  if ! remote_parent_refs="$(git ls-remote --heads origin "refs/heads/feature/issue-${parent_issue_pad}-*")"; then
+    red "✗ Cannot determine whether open parent issue #${parent_number} has a branch on origin; refusing to start issue ${issue_num}."
+    return 1
+  fi
+  [ -n "$remote_parent_refs" ] || return 0
+
+  if [[ "$remote_parent_refs" == *$'\n'* ]]; then
+    red "✗ Multiple origin branches match open parent issue #${parent_number}; choose the intended base explicitly:"
+    while IFS= read -r remote_entry; do
+      [ -n "$remote_entry" ] || continue
+      parent_branch="${remote_entry#*$'\t'}"
+      parent_branch="${parent_branch#refs/heads/}"
+      printf '  HARNESS_BASE_BRANCH=%s ./scripts/start-issue.sh %s\n' "$parent_branch" "$issue_num" >&2
+    done <<<"$remote_parent_refs"
+    printf '  HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh %s\n' "$issue_num" >&2
+    return 1
+  fi
+
+  parent_branch="${remote_parent_refs#*$'\t'}"
+  parent_branch="${parent_branch#refs/heads/}"
+  red "✗ Issue ${issue_num} has open parent #${parent_number}, and its branch ${parent_branch} exists on origin. Use HARNESS_BASE_BRANCH=${parent_branch} ./scripts/start-issue.sh ${issue_num} to use the parent, or HARNESS_BASE_BRANCH=main ./scripts/start-issue.sh ${issue_num} to choose main explicitly."
+  return 1
+}
+
 # Terminal worktree_create lifecycle span via the shared EXIT-trap helper
 # (issue #213 P-1, trace_lifecycle_init): once armed at the worktree stage
 # below, every exit path — success, reuse, or a failed `git worktree add` —
@@ -127,6 +180,7 @@ fi
 
 # --- 2. Resolve naming ------------------------------------------------------
 ISSUE_TITLE_RAW="$(issue_read_title "$ISSUE_NUM")"
+require_explicit_base_for_open_parent "$ISSUE_NUM" || exit 1
 if [ -z "$SLUG_ARG" ]; then
   SLUG_ARG="$(issue_derive_slug "$ISSUE_NUM" "$ISSUE_TITLE_RAW")"
 fi

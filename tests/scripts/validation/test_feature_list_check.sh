@@ -15,7 +15,13 @@ mkdir -p "${TMP_DIR}"
 mkdir -p "${TMP_DIR}/bin"
 cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
-if [ "$1 ${2:-}" = 'issue view' ]; then printf 'Feature list fixture\n'; exit 0; fi
+if [ "$1 ${2:-}" = 'issue view' ]; then
+  case "$*" in
+    *"--json parent"*) printf '\n' ;;
+    *) printf 'Feature list fixture\n' ;;
+  esac
+  exit 0
+fi
 exit 1
 SH
 chmod +x "${TMP_DIR}/bin/gh"
