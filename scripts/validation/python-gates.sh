@@ -123,6 +123,14 @@ else
 	exit 2
 fi
 
+if [ "${PROFILE_LOCAL_TOOLS:-0}" = 1 ]; then
+	export UV_PROJECT_ENVIRONMENT=.venv
+	if [ "${UV_FROZEN:-}" != 1 ] || [ "${UV_OFFLINE:-}" != 1 ]; then
+		profile_install_tools || { echo "Python tool environment sync failed" >&2; exit 1; }
+		export UV_FROZEN=1 UV_OFFLINE=1
+	fi
+fi
+
 if [ "$gate" = all ] || [ "$gate" = static ]; then
 	gates=(format_check lint typecheck)
 	[ "$gate" != all ] || gates+=(test)

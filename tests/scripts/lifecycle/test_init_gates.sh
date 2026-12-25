@@ -148,6 +148,24 @@ SH
 cat > "${TMP_DIR}/fakebin/uv" <<'SH'
 #!/usr/bin/env bash
 printf 'uv %s\n' "$*" >> "${GATE_LOG}"
+if [ "${CHECK_FEED:-0}" = 1 ]; then
+	case " $* " in
+	*" export "*)
+		[ -z "${UV_DEFAULT_INDEX:-}" ] && [[ "$*" = *--offline*--locked*--all-groups* ]] || exit 1
+		[ "${STALE_LOCK:-0}" != 1 ] || exit 1
+		echo 'fixture==1 --hash=sha256:fixture'
+		exit 0 ;;
+	*" pip sync "*)
+		for requirements in "$@"; do :; done
+		[ "${UV_DEFAULT_INDEX:-}" = https://example.invalid/simple ] &&
+			[[ "$*" = *--require-hashes*--only-binary=:all:* ]] &&
+			grep -q 'fixture==1' "$requirements" && [ "${FAIL_FEED:-0}" != 1 ] || exit 1
+		exit 0 ;;
+	*" run "*) [ "${UV_OFFLINE:-}" = 1 ] && [ "${UV_FROZEN:-}" = 1 ] || exit 1 ;;
+	*" venv "*) exit 0 ;;
+	*) exit 1 ;;
+	esac
+fi
 if [ "${STALE_LOCK:-0}" = 1 ] && [[ "$*" = 'lock --check' || "$*" = *--locked* ]]; then
 	echo 'stale uv.lock' >&2
 	exit 1
@@ -213,6 +231,29 @@ if STALE_LOCK=1 REQUIRE_AZ=0 GATE_LOG="${TMP_DIR}/gate.log" PATH="${TMP_DIR}/fak
 else
 	grep -Fq 'lock' "$OUT" || { cat "$OUT"; exit 1; }
 fi
+(
+	unset CI UV_FROZEN UV_OFFLINE
+	export CHECK_FEED=1 UV_DEFAULT_INDEX=https://example.invalid/simple
+	export GATE_LOG="${TMP_DIR}/feed.log"
+	feed_entry() { PATH="${TMP_DIR}/fakebin:${PATH}" "$entry"; }
+	mv pyproject.toml fixture.toml
+	cp "$ROOT/pyproject.toml" pyproject.toml
+	touch tests/harness-dev-sensors.txt
+	for entry in ./scripts/init.sh ./scripts/validation/python-gates.sh; do
+		: > "$GATE_LOG"
+		feed_entry >"$OUT" 2>&1 || { cat "$OUT" "$GATE_LOG"; exit 1; }
+		grep -q 'pip sync' "$GATE_LOG" && grep -q 'run pytest' "$GATE_LOG" || exit 1
+		: > "$GATE_LOG"
+		if STALE_LOCK=1 feed_entry >"$OUT" 2>&1 || grep -q 'pip sync' "$GATE_LOG"; then
+			echo "stale portable lock reached install: $entry"; exit 1
+		fi
+		if FAIL_FEED=1 feed_entry >"$OUT" 2>&1 || grep -Eq 'uv (run|sync)' "$GATE_LOG"; then
+			echo "feed failure did not stop validation: $entry"; exit 1
+		fi
+	done
+	rm tests/harness-dev-sensors.txt
+	mv fixture.toml pyproject.toml
+)
 rm uv.lock .github/workflows/python-ci.yml
 git config user.name "Harness Test"
 git config user.email "harness-test@example.invalid"
