@@ -21,7 +21,10 @@ if ! discovered="$(find "${roots[@]}" -type d -name fixtures -prune -o \
   exit 1
 fi
 [ -n "$discovered" ] || { printf 'check-shell.sh: no shell files found\n' >&2; exit 1; }
-mapfile -t files <<< "$discovered"
+files=()
+while IFS= read -r file; do
+  [ -n "$file" ] && files+=("$file")
+done <<<"$discovered"
 run_syntax() {
   for file in "${files[@]}"; do
     bash -n "$file"
@@ -41,7 +44,8 @@ run_lint() {
     local_version=""
   fi
   if [ "$local_version" != "$shellcheck_pin" ]; then
-    printf 'check-shell.sh: ShellCheck %s required (local: %s); run: ./scripts/install-ci-tool.sh shellcheck\n' \
+    # shellcheck disable=SC2016 # The dollar expansion is part of the literal corrective command.
+    printf 'check-shell.sh: ShellCheck %s required (local: %s); run: ./scripts/install-ci-tool.sh shellcheck && export PATH="$HOME/.cache/harness-ci-tools/bin:$PATH"\n' \
       "$shellcheck_pin" "${local_version:-not installed}" >&2
     exit 1
   fi

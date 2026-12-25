@@ -102,3 +102,6 @@ if [ -n "${GITHUB_PATH:-}" ]; then
   printf '%s\n' "$bin" >>"$GITHUB_PATH"
 fi
 printf 'Installed %s %s from verified archive\n' "$tool" "$version"
+if [ -z "${GITHUB_PATH:-}" ] && [ "$tool" = shellcheck ]; then
+  printf 'For local use: export PATH="%s:$PATH"\n' "$bin"
+fi

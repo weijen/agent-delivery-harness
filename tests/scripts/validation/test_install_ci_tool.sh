@@ -174,6 +174,10 @@ SH
       TEST_OS=Linux TEST_ARCH=aarch64 SCENARIO=success \
       "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
       || fail "ARM64 Linux ShellCheck platform rejected"
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391359 \
+      TEST_OS=Darwin TEST_ARCH=arm64 SCENARIO=success \
+      "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
+      || fail "macOS ARM64 ShellCheck platform rejected"
   else
     if TEST_OS=Darwin TEST_ARCH=x86_64 \
       "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1; then
