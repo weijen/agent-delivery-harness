@@ -340,7 +340,13 @@ scripts:
     role: Stable public fleet entrypoint.
   - id: fleet-implementation
     path: scripts/fleet/fleet.sh
-    role: Run the children of a parent issue in containers.
+    role: Run the children of a parent issue in parallel sessions.
+  - id: fleet-processes
+    path: scripts/fleet/processes.sh
+    role: Run each session as a process on this computer.
+  - id: fleet-containers
+    path: scripts/fleet/containers.sh
+    role: Run each session in its own container.
   - id: fleet-container-setup
     path: scripts/fleet/setup.sh
     role: Prepare a new container for one session.

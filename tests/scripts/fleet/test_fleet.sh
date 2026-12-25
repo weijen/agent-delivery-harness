@@ -2,7 +2,8 @@
 # fleet.sh starts ready children once, wakes the orchestrator, survives restarts
 # and failures, and updates the board (issue #645). Docker, GitHub, the keychain
 # and the clock are replaced; commands "in a container" run in a local folder.
-# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh
+# Workers without containers (issue #656) are real processes of a fake copilot.
+# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
@@ -10,6 +11,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
 REAL_DATE="$(command -v date)"
+export FLEET_RUNTIME=container
 unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
 
 fail() {
@@ -307,5 +309,104 @@ expect_started 2 0
 
 fleet status 1 || fail "status failed"
 tail -4 "$W/out" | grep -Fq '#3 ' || fail "status does not show the workers"
+
+# --- Without containers: every session is a process on this computer ------------------
+# Docker, the keychain and flock must not be needed.
+for tool in docker security secret-tool flock; do
+  # shellcheck disable=SC2016 # written to the fake command
+  printf '#!/usr/bin/env bash\necho "%s $*" >>"$W/forbidden"; exit 1\n' "$tool" >"${TMP_DIR}/bin/$tool"
+  chmod +x "${TMP_DIR}/bin/$tool"
+done
+unset FLEET_RUNTIME
+# A session is a process that lives until its file in "alive" is gone.
+cat >"${TMP_DIR}/bin/copilot" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = --session-id ]
+number="$(sed -E 's/.*(issue|parent issue) #([0-9]+).*/\2/' <<<"$(tr '\n' ' ' <<<"$4")")"
+line="$(printf '%s %s token=%s %s' "$number" "$2" "${GH_TOKEN:-none}" "$4" | tr '\n' ' ')"
+echo "$line" >>"$W/sessions"
+echo '{"type":"assistant.message","data":{"content":"I need a decision"}}'
+touch "$W/alive/$number"
+while [ -e "$W/alive/$number" ]; do /bin/sleep 0.05; done
+SH
+chmod +x "${TMP_DIR}/bin/copilot"
+D="${TMP_DIR}/repo/.copilot-tracking/fleet/1"; export D
+process_world() {
+  new_world
+  mkdir "$W/alive"
+  steps <<'SH'
+gone() { for _ in {1..200}; do pgrep -f -- "--session-id $(cat "$D/$1/id")" >/dev/null || return 0; /bin/sleep 0.05; done; return 1; }
+up() { for _ in {1..200}; do [ ! -e "$W/alive/$1" ] || return 0; /bin/sleep 0.05; done; return 1; }
+ends() { up "$1"; rm "$W/alive/$1"; gone "$1"; }
+SH
+  # shellcheck source=/dev/null
+  source "$W/world.sh"
+}
+trap 'rm -rf "${W}/alive"; /bin/sleep 0.2; rm -rf "${TMP_DIR}"' EXIT
+sessions_of() { awk -v n="$1" '$1 == n { print $2 }' "$W/sessions"; }
+
+process_world
+issue 2 open 0 ready; issue 3 open 0 ready; issue 4 open 1 ready
+steps <<'SH'
+step_1() { up 1; up 2; up 3; cp "$W/sessions" "$W/first-sessions"; ends 1; ends 3; }
+step_2() { issue 3 open 0 ready; ends 1; }
+step_3() { up 3; ends 2; ends 3; issue 2 closed 0; issue 3 closed 0; issue 4 open 0 ready; }
+step_4() { up 4; ends 4; issue 4 closed 0; ends 1; }
+step_5() { echo closed >"$W/parent"; ends 1; }
+SH
+GH_TOKEN=token-of-the-launcher fleet run 1 || fail "the launcher did not finish with the parent"
+[ "$(cut -d' ' -f1 "$W/first-sessions" | sort | paste -sd' ' -)" = '1 2 3' ] || fail "the first round did not start the orchestrator and the two free children"
+[ "$(sessions_of 3 | wc -l | tr -d ' ')" = 2 ] && [ "$(sessions_of 3 | sort -u | wc -l | tr -d ' ')" = 1 ] \
+  || fail "the stopped worker did not continue its own session"
+[ "$(awk '{ print $2 }' "$W/sessions" | sort -u | wc -l | tr -d ' ')" = 4 ] || fail "two workers share a session"
+[ "$(sessions_of 2 | wc -l | tr -d ' ')" = 1 ] || fail "a running worker was started again"
+grep -Fq 'The worker for #3 stopped before the issue was closed. Its last message: I need a decision' "$W/sessions" \
+  || fail "the orchestrator was not told about the stopped worker"
+grep -Fq 'Child #2 is closed' "$W/sessions" || fail "the orchestrator was not told about the closed child"
+if grep -q 'token-of-the-launcher' "$W/sessions"; then fail "a worker inherited the launcher's token"; fi
+[ ! -e "$W/forbidden" ] || fail "processes still need: $(cat "$W/forbidden")"
+for i in 1 2 3 4; do grep -q 'I need a decision' "$D/$i/log.jsonl" || fail "the log of #$i is not kept"; done
+git -C "${TMP_DIR}/repo" check-ignore -q ".copilot-tracking/fleet/1/2/log.jsonl" || fail "a session log can be committed by accident"
+
+# The worker outlives the launcher. The next launcher finds it and starts nothing twice.
+process_world
+issue 2 open 0 ready
+steps <<'SH'
+step_1() { up 2; up 1; kill "$PPID"; }
+step_2() { pgrep -f -- "--session-id $(cat "$D/2/id")" >"$W/survivor"; ends 2; issue 2 closed 0; ends 1; }
+step_4() { echo closed >"$W/parent"; ends 1; }
+SH
+if fleet run 1; then fail "the launcher was not interrupted"; fi
+issue 2 open 0 ready # the label can remain after a start
+fleet run 1 || fail "the restarted launcher failed"
+[ -s "$W/survivor" ] || fail "the worker stopped with its launcher"
+[ "$(sessions_of 2 | wc -l | tr -d ' ')" = 1 ] || fail "the restarted launcher started a worker twice"
+grep -Fq 'Child #2 is closed' "$W/sessions" || fail "an end after the restart was lost"
+
+# If this computer cannot say what runs, nothing is started on a guess.
+process_world
+issue 2 open 0 ready
+mkdir -p "$D/2"; echo 00000000-0000-4000-8000-000000000002 >"$D/2/id"; touch "$D/2/log.jsonl"; echo process >"$D/runtime"
+# shellcheck disable=SC2016 # written to the fake command
+printf '#!/usr/bin/env bash\n[ ! -e "$W/blind" ] || exit 3\nexec /usr/bin/pgrep "$@"\n' >"${TMP_DIR}/bin/pgrep"; chmod +x "${TMP_DIR}/bin/pgrep"
+touch "$W/blind"
+steps <<'SH'
+step_1() { cp "$W/sessions" "$W/while-blind"; rm "$W/blind"; }
+step_2() { up 2; ends 2; issue 2 closed 0; ends 1; }
+step_4() { echo closed >"$W/parent"; ends 1; }
+SH
+fleet run 1 || fail "the launcher failed after an unanswered question"
+[ ! -s "$W/while-blind" ] || fail "a worker was started although its state was unknown"
+[ "$(sessions_of 2)" = 00000000-0000-4000-8000-000000000002 ] || fail "the worker lost its session"
+fleet status 1 || fail "status failed"
+tail -4 "$W/out" | grep -Fq '#2 ' || fail "status does not show the workers"
+
+# A parent keeps its runtime: a second one could deliver a child twice.
+if FLEET_RUNTIME=container fleet run 1; then fail "the runtime of a parent changed"; fi
+rm "$D/runtime" # a parent from before issue #656
+if FLEET_RUNTIME=process fleet run 1; then fail "a parent with containers started processes"; fi
+if FLEET_RUNTIME=other fleet run 9; then fail "an unknown runtime was accepted"; fi
+if FLEET_IMAGE=project-image fleet run 9; then fail "container settings were ignored without a message"; fi
 
 echo "fleet checks passed"
