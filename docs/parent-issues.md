@@ -40,6 +40,40 @@ The owner approves once. This approval covers creating and delivering every chil
 in the plan, and finishing the parent. Later, decide from the parent issue and record
 the decision. Ask the owner only when the requirements or the approved plan must change.
 
+## Deliver a batch
+
+Use a batch for an authorized list of separate issues. The batch issue coordinates
+the work; it has no branch or pull request. Add the `batch` label so the launcher
+tells its orchestrator and workers to start from `main`, without a parent branch.
+
+1. Check the full input list before starting work. Accept issue numbers or links.
+   Confirm that every issue exists in this repository and is open. Report any
+   closed, missing or other-repository issue, and start nothing until the list is
+   valid.
+2. Read each issue and its comments. Keep its text unchanged. Find duplicates,
+   dependencies and overlapping files. Use GitHub's **blocked by** links for
+   dependencies and report cycles before starting work. Leave an issue under its
+   existing parent unless the owner agrees to move it; link to it instead.
+3. Put issues that change the same files in one delivery issue or make them run
+   one after another. Record evidence for each original issue. Start only
+   independent issues or groups in parallel. For one or two simple issues, use
+   the normal lifecycle without a batch issue.
+4. Use the owner's list as authorization. If an issue needs an owner decision,
+   ask about that issue and keep it from starting; independent authorized work
+   can continue.
+5. Create the batch issue with the checked list, groups and dependencies, then
+   add the `batch` label. Link each original issue to the batch. Mark only
+   unblocked work `ready`. Each issue or group follows the normal lifecycle and
+   merges directly into `main`; a blocked issue delays only its dependents.
+6. Close each original issue only after its own acceptance criteria pass and its
+   evidence is recorded. When all work is complete, comment once on the batch
+   issue with every result and expert decision, then close the batch issue.
+
+If no remaining issue can start, the launcher exits with a nonzero status and
+lists each open issue and what it waits for: an owner answer for
+`status:blocked`, an open blocked-by issue, or the `ready` label. It also prints
+the logs path. Resolve blockers or ask the owner; do not start dependent work early.
+
 ### What a child issue contains
 
 A worker sees only its own issue, so the text must be complete:
