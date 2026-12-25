@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.61.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#665**: Reject container batch before recovery
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.60.0
+  ([`9d7f765`](https://github.com/weijen/agent-delivery-harness/commit/9d7f7653c018b807313bc9f14b123f9a0b3feaa4))
+
+### Features
+
+- **#665**: Deliver big issues inside a list
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+- **#665**: Support large issues in batch
+  ([#680](https://github.com/weijen/agent-delivery-harness/pull/680),
+  [`f9f7902`](https://github.com/weijen/agent-delivery-harness/commit/f9f79022e72a2aac20da60a00d18e9cecf01250b))
+
+
 ## v0.60.0 (2026-12-25)
 
 ### Chores
