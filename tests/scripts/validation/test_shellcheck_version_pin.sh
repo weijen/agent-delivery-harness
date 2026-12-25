@@ -30,8 +30,9 @@ for workflow in "$WORKFLOW" "${ROOT}/profiles/adopter-smoke.yml"; do
     selected && running { exit }
   ' "$workflow" >"$step"
   [ -s "$step" ] || fail "workflow does not resolve its ShellCheck version from the installer"
-  env GITHUB_ENV="${TMP_DIR}/github-env" bash "$step" || fail "workflow version resolution failed"
-  resolved="$(awk -F= '$1 == "SHELLCHECK_VERSION" {print $2; exit}' "${TMP_DIR}/github-env")"
+  github_env="${TMP_DIR}/github-env-$(basename "$workflow")"
+  env GITHUB_ENV="$github_env" bash "$step" || fail "workflow version resolution failed"
+  resolved="$(awk -F= '$1 == "SHELLCHECK_VERSION" {print $2; exit}' "$github_env")"
   [ "$resolved" = "$version" ] || fail "workflow resolved a different ShellCheck version"
   grep -Fq 'run: ./scripts/install-ci-tool.sh shellcheck' "$workflow" \
     || fail "workflow does not use verified shared installation"
