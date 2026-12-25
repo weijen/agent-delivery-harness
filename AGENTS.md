@@ -5,6 +5,8 @@ preflight, isolated worktrees, local progress, quality gates, independent review
 PR closeout. Product requirements and provider conventions belong to the adopting
 project, not the harness.
 
+Primary users: harness maintainers and engineering teams that adopt issue-driven delivery.
+
 ## Post-compaction re-anchor
 
 After any context compaction, re-read this block before any other action.
