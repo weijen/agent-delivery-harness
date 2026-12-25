@@ -10,7 +10,7 @@ fail() { printf 'ci-tools: %s\n' "$*" >&2; exit 1; }
 mkdir -p "$TMP_DIR/bin"
 cat >"$TMP_DIR/bin/uname" <<'SH'
 #!/usr/bin/env bash
-case "$1" in -s) printf '%s\n' "${TEST_OS:-Linux}" ;; -m) echo x86_64 ;; esac
+case "$1" in -s) printf '%s\n' "${TEST_OS:-Linux}" ;; -m) echo "${TEST_ARCH:-x86_64}" ;; esac
 SH
 cat >"$TMP_DIR/bin/sleep" <<'SH'
 #!/usr/bin/env bash
@@ -80,7 +80,15 @@ for tool in shellcheck uv; do
   export ARCHIVE="$fixture/archive.tar"
   tar -cf "$ARCHIVE" -C "$fixture/payload" "$directory"
   digest="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
-  sed "s/$original/$digest/" "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
+  if [ "$tool" = shellcheck ]; then
+    sed -e "s/$original/$digest/g" \
+      -e 's/339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f/'"$digest"'/g' \
+      -e 's/c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51/'"$digest"'/g' \
+      -e 's/68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc/'"$digest"'/g' \
+      "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
+  else
+    sed "s/$original/$digest/" "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
+  fi
   chmod +x "$fixture/scripts/install/install-ci-tool.sh"
   export CALLS="$fixture/calls" SCENARIO=transient HOME="$fixture/home" RUNNER_TEMP="$fixture/run" GITHUB_PATH="$fixture/path"
   mkdir -p "$HOME" "$RUNNER_TEMP"
@@ -150,7 +158,32 @@ SH
   printf corrupt >"$ARCHIVE"; printf '0\n' >"$CALLS"
   if SCENARIO=success "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1; then fail "$tool bad download accepted"; fi
   [ -z "$(find "$HOME/.cache/harness-ci-tools" -type f)" ] || fail "$tool bad download cached"
-  if TEST_OS=Darwin "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1; then fail "unsupported platform accepted"; fi
+  if [ "$tool" = shellcheck ]; then
+    printf '#!/usr/bin/env bash\nprintf "version: 0.11.0\\n"\n' \
+      >"$fixture/payload/$directory/$tool"
+    tar -cf "$ARCHIVE" -C "$fixture/payload" "$directory"
+    platform_digest="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+    sed -e "s/[0-9a-f]\\{64\\}/$platform_digest/g" \
+      "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
+    chmod +x "$fixture/scripts/install/install-ci-tool.sh"
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391375 \
+      TEST_OS=Darwin TEST_ARCH=x86_64 SCENARIO=success \
+      "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
+      || fail "macOS ShellCheck platform rejected"
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391401 \
+      TEST_OS=Linux TEST_ARCH=aarch64 SCENARIO=success \
+      "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
+      || fail "ARM64 Linux ShellCheck platform rejected"
+    EXPECTED_URL=https://api.github.com/repos/koalaman/shellcheck/releases/assets/336391359 \
+      TEST_OS=Darwin TEST_ARCH=arm64 SCENARIO=success \
+      "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1 \
+      || fail "macOS ARM64 ShellCheck platform rejected"
+  else
+    if TEST_OS=Darwin TEST_ARCH=x86_64 \
+      "$fixture/scripts/install/install-ci-tool.sh" "$tool" >"$fixture/out" 2>&1; then
+      fail "unsupported macOS uv platform accepted"
+    fi
+  fi
 done
 for workflow in .github/workflows/harness-smoke.yml profiles/adopter-smoke.yml \
   .github/workflows/python-ci.yml .github/workflows/release.yml; do

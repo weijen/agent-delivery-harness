@@ -148,10 +148,10 @@ for tool in uv az; do
   fi
 done
 
-shellcheck_pin_file="${SCRIPT_DIR}/../.github/workflows/harness-smoke.yml"
+shellcheck_pin_file="${SCRIPT_DIR}/install/install-ci-tool.sh"
 shellcheck_ci_version=""
 if [ -f "$shellcheck_pin_file" ]; then
-  shellcheck_ci_version="$(awk '$1 == "SHELLCHECK_VERSION:" { print $2; exit }' "$shellcheck_pin_file")"
+  shellcheck_ci_version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' "$shellcheck_pin_file")"
 fi
 if [ -n "$shellcheck_ci_version" ]; then
   if command -v shellcheck >/dev/null 2>&1; then

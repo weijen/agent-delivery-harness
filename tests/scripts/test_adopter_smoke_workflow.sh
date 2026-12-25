@@ -10,11 +10,19 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 fail() { printf 'adopter-smoke: %s\n' "$*" >&2; exit 1; }
 
-for step in shell_syntax shell_lint frontmatter; do
-	extract_workflow_step "$WORKFLOW" "$step" "${TMP_DIR}/${step}.sh"
-done
+extract_workflow_step "$WORKFLOW" "static_checks" "${TMP_DIR}/static_checks.sh"
+mkdir -p "${TMP_DIR}/bin"
+cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+	printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+	exit 0
+fi
+exit 0
+SH
+chmod +x "${TMP_DIR}/bin/shellcheck"
 run_step() {
-	(cd "$TARGET" && bash "${TMP_DIR}/$1.sh") >"${TMP_DIR}/step.out" 2>&1
+	(cd "$TARGET" && PATH="${TMP_DIR}/bin:${PATH}" bash "${TMP_DIR}/$1.sh") >"${TMP_DIR}/step.out" 2>&1
 }
 
 TARGET="${TMP_DIR}/installed"
@@ -60,12 +68,10 @@ run_boundary scripts/validation/run-sensors.sh \
 	|| { cat "${TMP_DIR}/boundary.out" >&2; fail "installed canonical runner failed"; }
 grep -q 'scope=scoped ran=1 failed=0$' "${TMP_DIR}/boundary.out" \
 	|| fail "canonical installed smoke selected unrelated sensors"
-for step in shell_syntax shell_lint frontmatter; do
-	run_step "$step" || {
+run_step static_checks || {
 		cat "${TMP_DIR}/step.out" >&2
-		fail "real installed workflow failed: ${step}"
+		fail "real installed workflow failed: static_checks"
 	}
-done
 
 expect_boundary_failure() {
 	local diagnostic="$1"

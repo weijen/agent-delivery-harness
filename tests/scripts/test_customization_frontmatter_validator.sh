@@ -263,12 +263,12 @@ note() {
   printf 'PASS: %s\n' "$1"
 }
 
-shared_invocation='bash tests/evals/bin/validate-customization-frontmatter.sh'
+shared_invocation='./scripts/validation/check-shell.sh all'
 consumers=(
   .github/workflows/harness-smoke.yml
 )
 invocation_patterns=(
-  '^[[:space:]]+run:[[:space:]]+bash tests/evals/bin/validate-customization-frontmatter\.sh$'
+  '^[[:space:]]+run:[[:space:]]+\./scripts/validation/check-shell\.sh all$'
 )
 
 for index in "${!consumers[@]}"; do

@@ -7,7 +7,6 @@ permissions:
   contents: read
 
 env:
-  SHELLCHECK_VERSION: 0.11.0
   SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
 
 jobs:
@@ -19,6 +18,13 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
+
+      - name: Resolve ShellCheck version from installer
+        shell: bash
+        run: |
+          version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' scripts/install/install-ci-tool.sh)"
+          [ -n "$version" ] || { printf 'ShellCheck version pin missing from installer\n' >&2; exit 1; }
+          printf 'SHELLCHECK_VERSION=%s\n' "$version" >>"$GITHUB_ENV"
 
       - name: Cache verified ShellCheck archive
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -75,15 +81,10 @@ jobs:
         run: |
           ./scripts/validation/python-gates.sh static
 
-      - name: Check shell syntax
-        run: ./scripts/validation/check-shell.sh syntax
-
-      - name: Run shellcheck
-        run: ./scripts/validation/check-shell.sh lint
-
-      - name: Validate customization frontmatter
+      - id: static_checks
+        name: Run static shell and frontmatter checks
         shell: bash
-        run: bash tests/evals/bin/validate-customization-frontmatter.sh
+        run: ./scripts/validation/check-shell.sh all
       - name: Run harness sensor suite
         id: core_sensors
         shell: bash
