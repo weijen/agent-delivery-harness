@@ -127,14 +127,24 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
     owner = repository.split("/", maxsplit=1)[0]
 
     issue = json.loads(_gh("api", f"repos/{repository}/issues/{issue_number}"))
-    blockers = json.loads(
-        _gh("api", f"repos/{repository}/issues/{issue_number}/dependencies/blocked_by")
-    )
+    path = f"repos/{repository}/issues/{issue_number}"
+    blockers = [
+        b
+        for page in json.loads(
+            _gh("api", f"{path}/dependencies/blocked_by", "--paginate", "--slurp")
+        )
+        for b in page
+        if b["state"] == "open"
+    ]
     assert any(item["number"] == blocker_number for item in blockers)
     parent = json.loads(_gh("api", f"repos/{repository}/issues/{issue_number}/parent"))
-    timeline = json.loads(
-        _gh("api", f"repos/{repository}/issues/{issue_number}/timeline?per_page=100")
-    )
+    timeline = [
+        event
+        for page in json.loads(
+            _gh("api", f"{path}/timeline?per_page=100", "--paginate", "--slurp")
+        )
+        for event in page
+    ]
     pull_requests = [
         event["source"]["issue"]["pull_request"]["html_url"]
         for event in timeline

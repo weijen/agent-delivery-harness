@@ -509,6 +509,41 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
     assert json.loads(state_path.read_text()) == before
 
 
+def test_later_pages_supply_open_blockers_and_latest_pr(tmp_path: Path) -> None:
+    url = "https://github.com/example/project"
+    issue = {
+        "number": 41,
+        "title": "Example",
+        "state": "open",
+        "html_url": f"{url}/issues/41",
+        "labels": [{"name": "status:todo"}],
+        "pull_request": {"html_url": f"{url}/pull/42"},
+    }
+    blockers: list[dict[str, object]] = [
+        {
+            "number": i,
+            "html_url": f"{url}/issues/{i}",
+            "state": "open" if i == 31 else "closed",
+        }
+        for i in range(1, 32)
+    ]
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, blockers))
+    path = Path(env["TIMELINE_FILE"])
+    older = json.loads(path.read_text())[0]
+    latest = json.loads(path.read_text())[0]
+    latest["source"]["issue"]["pull_request"]["html_url"] = f"{url}/pull/43"
+    path.write_text(json.dumps([older, *([{}] * 99), latest]))
+    result = subprocess.run(
+        [*_github_command(tmp_path), "--format", "json"],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    item = json.loads(result.stdout)["items"][0]
+    assert item["waits_for"] == [31]
+    assert item["pull_request"] == f"{url}/pull/43"
+
+
 def test_sync_resumes_after_partial_writes(tmp_path: Path) -> None:
     issue = {
         "number": 41,

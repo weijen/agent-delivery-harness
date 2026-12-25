@@ -97,7 +97,7 @@ case "$1 $2" in
   "repo view") echo example/project ;;
   "api repos/example/project") echo '{"private":false}' ;;
   api\ repos/example/project/issues/*/parent) echo '{"html_url":"https://github.com/example/project/issues/1"}' ;;
-  api\ repos/example/project/issues/*/timeline*) echo '[]' ;;
+  api\ repos/example/project/issues/*/timeline*) echo '[[]]' ;;
   "api repos/example/project/issues/1")
     labels='[]'
     [ ! -e "$W/batch" ] || labels='[{"name":"batch"}]'
@@ -125,7 +125,8 @@ case "$1 $2" in
   api\ repos/example/project/issues/*/dependencies/blocked_by)
     path="${2#repos/example/project/issues/}"
     number="${path%/dependencies/blocked_by}"
-    if [ -f "$W/dependencies/$number" ]; then cat "$W/dependencies/$number"; else echo '[]'; fi ;;
+    if [ "${3:-}" = --paginate ]; then echo '[[]]'
+    elif [ -f "$W/dependencies/$number" ]; then cat "$W/dependencies/$number"; else echo '[]'; fi ;;
   api\ repos/example/project/issues/*)
     path="${2#repos/example/project/issues/}"
     if [ "$path" = 1 ]; then

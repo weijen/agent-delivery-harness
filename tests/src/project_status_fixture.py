@@ -41,7 +41,7 @@ def _fake_gh(
     pull_request = issue_data.pop("pull_request", None)
     issue_file.write_text(json.dumps(issue_data))
     blockers_file = tmp_path / "blockers.json"
-    blockers_file.write_text(json.dumps(blockers))
+    blockers_file.write_text(json.dumps([{"state": "open", **b} for b in blockers]))
     (tmp_path / "parent.json").write_text(json.dumps(parent))
     timeline = (
         []
@@ -76,8 +76,12 @@ def _fake_gh(
         "    raise SystemExit(1)\n"
         "if os.environ.get('GH_SLOW') == '1':\n"
         "    time.sleep(40)\n"
-        "if arguments[0] == 'api' and arguments[-1].endswith('/blocked_by'):\n"
-        "    print(Path(os.environ['BLOCKERS_FILE']).read_text())\n"
+        "def pages(key, size):\n"
+        "    rows = json.loads(Path(os.environ[key]).read_text())\n"
+        "    values = [rows[i:i+size] for i in range(0,len(rows),size)] or [[]]\n"
+        "    emit(values if '--paginate' in arguments and '--slurp' in arguments else values[0])\n"
+        "if arguments[0] == 'api' and arguments[1].endswith('/blocked_by'):\n"
+        "    pages('BLOCKERS_FILE',30)\n"
         "elif arguments[0] == 'api' and arguments[-1].startswith('repos/') and arguments[-1].count('/') == 2:\n"
         "    emit({'private': os.environ.get('REPO_PRIVATE') == '1'})\n"
         "elif arguments[0] == 'api' and arguments[-1].endswith('/parent'):\n"
@@ -86,8 +90,8 @@ def _fake_gh(
         "        print('gh: Not Found (HTTP 404)', file=sys.stderr)\n"
         "        raise SystemExit(1)\n"
         "    print(parent)\n"
-        "elif arguments[0] == 'api' and '/timeline?' in arguments[-1]:\n"
-        "    print(Path(os.environ['TIMELINE_FILE']).read_text())\n"
+        "elif arguments[0] == 'api' and '/timeline?' in arguments[1]:\n"
+        "    pages('TIMELINE_FILE',100)\n"
         "elif arguments[0] == 'api':\n"
         "    print(Path(os.environ['ISSUE_FILE']).read_text())\n"
         "elif arguments[:2] == ['project', 'view']:\n"

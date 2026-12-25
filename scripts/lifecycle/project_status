@@ -185,19 +185,25 @@ def _pull_request_url(events: object) -> str:
     return ""
 
 
+def _pages(path: str) -> list[dict[str, object]]:
+    pages = json.loads(run_gh("api", path, "--paginate", "--slurp"))
+    if not isinstance(pages, list) or not pages:
+        raise ProjectStatusError("Missing GitHub relationship pages.")
+    return [row for page in pages for row in _records({"page": page}, "page")]
+
+
 def read_github_issue(repository: str, number: int) -> Issue:
-    issue_data = _run_json(f"issue #{number}", "api", f"repos/{repository}/issues/{number}")
-    blocker_data = json.loads(
-        run_gh("api", f"repos/{repository}/issues/{number}/dependencies/blocked_by")
-    )
-    parent = run_gh("api", f"repos/{repository}/issues/{number}/parent", allow_not_found=True)
+    path = f"repos/{repository}/issues/{number}"
+    issue_data = _run_json(f"issue #{number}", "api", path)
+    blockers = _pages(f"{path}/dependencies/blocked_by")
+    if any(b.get("state") not in ("open", "closed") for b in blockers):
+        raise ProjectStatusError(f"Issue #{number} has an unknown blocker state.")
+    parent = run_gh("api", f"{path}/parent", allow_not_found=True)
     if parent:
         issue_data["parent"] = _json_object(parent, f"parent of issue #{number}")
-    timeline = json.loads(
-        run_gh("api", f"repos/{repository}/issues/{number}/timeline?per_page=100")
-    )
+    timeline = _pages(f"{path}/timeline?per_page=100")
     issue_data["pull_request"] = {"html_url": _pull_request_url(timeline)}
-    return parse_issue(issue_data, blocker_data)
+    return parse_issue(issue_data, [b for b in blockers if b["state"] == "open"])
 
 
 def _validate_project_number(project: str) -> None:
