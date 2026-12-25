@@ -157,14 +157,14 @@ def process_group_alive(pid: int) -> bool:
 def stop_process_group(process: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(process.pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         pass
     deadline = time.monotonic() + 0.5
     while process_group_alive(process.pid) and time.monotonic() < deadline:
         time.sleep(0.01)
     try:
         os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         pass
     try:
         process.wait(timeout=1)
