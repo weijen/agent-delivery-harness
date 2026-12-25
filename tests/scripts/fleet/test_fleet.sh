@@ -263,6 +263,11 @@ step_5() { ends 3; ends 4; ends 1; issue 3 closed 0 status:done; issue 4 closed 
 step_7() { echo closed >"$W/parent"; ends 1; }
 SH
 FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
+if grep -Fv -- ' --model gpt-6.3-astra ' "$W/sessions"; then
+  fail "a new or continued session did not use the default model"
+fi
+grep -Fq 'FLEET_MODEL=gpt-6.3-astra' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/events.log" \
+  || fail "the startup log omitted the default model"
 [ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = 'fleet-project-1 fleet-project-2 fleet-project-3' ] \
   || fail "the first round did not start the orchestrator and exactly the two free children"
 if grep -Fq 'This is a batch issue' "$W/first-sessions"; then
@@ -468,6 +473,27 @@ grep -Fq 'The board was not updated; work continues' "$W/out" || fail "the missi
 [ "$(grep -c 'gh project view' "$W/calls")" -le 8 ] || fail "the board is retried too often"
 grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" || fail "the end was not explained"
 
+# The orchestrator does not take one of the five default worker slots.
+new_world
+for i in 2 3 4 5 6 7; do issue "$i" open 0 ready; done
+steps <<'SH'
+step_1() { cp "$W/sessions" "$W/first-sessions"; }
+step_2() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/full"; ends 2; issue 2 closed 0; }
+step_3() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/started"; echo closed >"$W/parent"; ends 1; }
+SH
+fleet run 1 || fail "the launcher failed at the default limit"
+[ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = \
+  'fleet-project-1 fleet-project-2 fleet-project-3 fleet-project-4 fleet-project-5 fleet-project-6' ] \
+  || fail "the sixth ready worker must wait for a free slot"
+expect_started 7 1
+events="${TMP_DIR}/repo/.copilot-tracking/fleet/1/events.log"
+grep -q 'launcher started .*FLEET_MAX_WORKERS=5' "$events" \
+  || fail "the startup log omitted the default worker limit"
+wait_message='#7 is ready and waits for a free place (5 of 5 workers)'
+[ "$(grep -Fc "$wait_message" "$events")" = 1 ] || fail "the wait must be logged once across both rounds"
+grep -Fxq "$wait_message" "$W/full" || fail "status omitted the waiting child"
+if grep -Fq "$wait_message" "$W/started"; then fail "status still shows a running child as waiting"; fi
+
 # The limit counts a running child that comes later in the list.
 new_world
 issue 2 open 0 ready; issue 3 open 0
@@ -475,7 +501,8 @@ mkdir -p "$W/box/fleet-project-3/fleet"; touch "$W/box/fleet-project-3/fleet/run
 steps <<'SH'
 step_2() { echo closed >"$W/parent"; ends 1; }
 SH
-FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+FLEET_MODEL='' FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
+if grep -Fq -- ' --model' "$W/sessions"; then fail "an empty model did not leave the choice to Copilot"; fi
 expect_started 2 0
 
 fleet status 1 || fail "status failed"
@@ -496,7 +523,7 @@ cat >"${TMP_DIR}/bin/copilot" <<'SH'
 set -euo pipefail
 [ "$1" = --session-id ]
 number="$(sed -E 's/.*(issue|parent issue) #([0-9]+).*/\2/' <<<"$(tr '\n' ' ' <<<"$4")")"
-line="$(printf '%s %s token=%s %s' "$number" "$2" "${GH_TOKEN:-none}" "$4" | tr '\n' ' ')"
+line="$(printf '%s %s token=%s %s' "$number" "$2" "${GH_TOKEN:-none}" "${*:4}" | tr '\n' ' ')"
 echo "$line" >>"$W/sessions"
 echo '{"type":"assistant.message","data":{"content":"I need a decision"}}'
 touch "$W/alive/$number"
@@ -639,6 +666,8 @@ step_1() {
   done
   cp "$W/sessions" "$W/blocked-first-sessions"
   ends 3; issue 3 closed 0 status:done
+  # Both orchestrators must write their session before the next case reuses $W.
+  up 1 && up 2 || return 1
   touch "$W/continued"
   kill "$PPID"
 }
@@ -669,7 +698,10 @@ step_3() { up 3; ends 2; ends 3; issue 2 closed 0; issue 3 closed 0; issue 4 ope
 step_4() { up 4; ends 4; issue 4 closed 0; ends 1; }
 step_5() { echo closed >"$W/parent"; ends 1; }
 SH
-GH_TOKEN=token-of-the-launcher fleet run 1 || fail "the launcher did not finish with the parent"
+FLEET_MODEL=custom-model GH_TOKEN=token-of-the-launcher fleet run 1 || fail "the launcher did not finish with the parent"
+if grep -Fv -- ' --model custom-model' "$W/sessions"; then
+  fail "a new or continued process did not use the configured model"
+fi
 [ "$(cut -d' ' -f1 "$W/first-sessions" | sort | paste -sd' ' -)" = '1 2 3' ] || fail "the first round did not start the orchestrator and the two free children"
 [ "$(sessions_of 3 | wc -l | tr -d ' ')" = 2 ] && [ "$(sessions_of 3 | sort -u | wc -l | tr -d ' ')" = 1 ] \
   || fail "the stopped worker did not continue its own session"
