@@ -76,8 +76,8 @@ and recover the actual candidate, evidence and next step. Compaction alone is no
 step. Put routine recovery notes, approvals and progress in `progress.md`.
 Use [Agent-span conventions](#agent-span-conventions) for verdict fields and
 [Same-Class Escalation](#same-class-escalation) for failed/blocked deviations.
-Before authenticated GitHub operations call `harness_identity_activate`;
-never run `gh auth switch`.
+Before each authenticated `gh` or `git` command, use the identity-activation
+command in `AGENTS.md`; never run `gh auth switch`.
 
 1. Start from the main checkout with `./scripts/start-issue.sh <N>`. It runs preflight,
    creates `feature/issue-NN-<slug>` and `.worktrees/issue-NN`, and prints where to work.
