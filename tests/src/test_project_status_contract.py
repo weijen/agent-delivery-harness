@@ -47,6 +47,7 @@ def _fake_gh(
         "import time\n"
         "from pathlib import Path\n"
         "arguments = sys.argv[1:]\n"
+        "limit = int(arguments[arguments.index('--limit') + 1]) if '--limit' in arguments else 30\n"
         "state_path = Path(os.environ['BOARD_STATE'])\n"
         "state = json.loads(state_path.read_text()) if state_path.exists() else {'fields': [], 'items': []}\n"
         "def save():\n"
@@ -75,7 +76,7 @@ def _fake_gh(
         "elif arguments[:2] == ['project', 'view']:\n"
         "    emit({'id': 'project-id'})\n"
         "elif arguments[:2] == ['project', 'field-list']:\n"
-        "    emit({'fields': state['fields']})\n"
+        "    emit({'fields': state['fields'][:limit], 'totalCount': len(state['fields'])})\n"
         "elif arguments[:2] == ['project', 'field-create']:\n"
         "    name = arguments[arguments.index('--name') + 1]\n"
         "    field = {'id': name.casefold().replace(' ', '-'), 'name': name}\n"
@@ -84,7 +85,7 @@ def _fake_gh(
         "    state['fields'].append(field)\n"
         "    save()\n"
         "elif arguments[:2] == ['project', 'item-list']:\n"
-        "    emit({'items': state['items']})\n"
+        "    emit({'items': state['items'][:limit], 'totalCount': len(state['items'])})\n"
         "elif arguments[:2] == ['project', 'item-add']:\n"
         "    url = arguments[arguments.index('--url') + 1]\n"
         "    issue = json.loads(Path(os.environ['ISSUE_FILE']).read_text())\n"
@@ -541,7 +542,8 @@ def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
         "labels": [],
     }
     human_field = {"id": "person-status", "name": "Harness status", "options": []}
-    before = {"fields": [human_field], "items": []}
+    fields = [{"id": str(i), "name": f"Note {i}"} for i in range(30)]
+    before = {"fields": [*fields, human_field], "items": []}
     fake_bin = _fake_gh(tmp_path, issue, [])
     env = _fake_environment(tmp_path, fake_bin)
     Path(env["BOARD_STATE"]).write_text(json.dumps(before))
@@ -578,7 +580,7 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
         "url": "https://github.com/example/project/issues/99",
         "fields": {"personal note": "Keep unchanged."},
     }
-    state["items"] = [other_item]
+    state["items"] = [other_item, *({"id": str(i)} for i in range(30))]
     state_path.write_text(json.dumps(state))
 
     repaired = subprocess.run(
@@ -592,6 +594,8 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
     assert any(item.get("url") == issue["html_url"] for item in items)
 
     replacement = next(item for item in items if item.get("url") == issue["html_url"])
+    repeat = subprocess.run(command, capture_output=True, text=True, env=env)
+    assert json.loads(repeat.stdout)["changed"] == 0
     replacement["id"] = "human-copy"
     replacement["fields"]["harness status"] = "Blocked"
     before = json.loads(state_path.read_text())

@@ -147,10 +147,6 @@ def _records(data: dict[str, object], key: str) -> list[dict[str, object]]:
     return records
 
 
-def _run_records(key: str, *args: str) -> list[dict[str, object]]:
-    return _records(_run_json(f"project {key}", *args), key)
-
-
 def _item_url(item: dict[str, object]) -> str:
     url = item.get("url")
     if not isinstance(url, str):
@@ -230,9 +226,12 @@ class GitHubProjectsTranslator:
         temporary.replace(self.manifest_path)
 
     def _project_records(self, command: str, key: str) -> list[dict[str, object]]:
-        return _run_records(
-            key, "project", command, self.project, "--owner", self.owner, "--format", "json"
-        )
+        args = ("project", command, self.project, "--owner", self.owner, "--format", "json")
+        data = _run_json(key, *args, "--limit", "10000")
+        rows = _records(data, key)
+        if data.get("totalCount") != len(rows):
+            raise ProjectStatusError(f"Incomplete project {key}; refusing to write.")
+        return rows
 
     def _connect(self) -> dict[str, str]:
         fields = self._project_records("field-list", "fields")
