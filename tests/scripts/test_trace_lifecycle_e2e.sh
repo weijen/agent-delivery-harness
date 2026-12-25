@@ -141,7 +141,7 @@ SH
 
 BIN="${TMP_DIR}/bin"
 link_tools "$BIN" bash sh env git basename dirname mkdir rmdir rm cat sed tr cut \
-  grep printf jq date od wc awk sort comm uniq mktemp head tail ls cp mv ln touch \
+  grep printf jq date od wc awk sort comm uniq mktemp mkfifo head tail ls cp mv ln touch \
   uname true false find shasum sha256sum perl
 write_fake_gh "${BIN}/gh"
 export GH_STATE="${TMP_DIR}/gh.state"
