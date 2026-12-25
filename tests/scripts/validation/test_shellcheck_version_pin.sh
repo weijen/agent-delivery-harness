@@ -41,4 +41,18 @@ if grep -Eq 'apt-get install([[:space:]]+-y)?[[:space:]]+shellcheck' "$WORKFLOW"
   fail "workflow installs an unpinned distro ShellCheck package"
 fi
 
+GUARD_REPO="${TMP_DIR}/guard-repo"
+mkdir -p "${GUARD_REPO}/scripts/validation" "${GUARD_REPO}/scripts/install"
+cp "${ROOT}/scripts/validation/check-shell.sh" "${GUARD_REPO}/scripts/validation/check-shell.sh"
+cp "${INSTALLER}" "${GUARD_REPO}/scripts/install/install-ci-tool.sh"
+printf '#!/usr/bin/env bash\nprintf "ok\\n" | grep -q ok\n' > "${GUARD_REPO}/scripts/injected.sh"
+chmod +x "${GUARD_REPO}/scripts/injected.sh"
+if (cd "$GUARD_REPO" && PATH="$HOME/.cache/harness-ci-tools/bin:$PATH" ./scripts/validation/check-shell.sh lint) \
+  >/dev/null 2>&1; then
+  fail "SC2337 guard did not reject a producer | grep -q pipeline"
+fi
+printf '#!/usr/bin/env bash\nprintf "ok\\n" | grep ok\n' > "${GUARD_REPO}/scripts/injected.sh"
+(cd "$GUARD_REPO" && PATH="$HOME/.cache/harness-ci-tools/bin:$PATH" ./scripts/validation/check-shell.sh lint) \
+  >/dev/null 2>&1 || fail "SC2337 guard rejected a safe grep pipeline"
+
 printf 'ShellCheck CI version pin honored\n'

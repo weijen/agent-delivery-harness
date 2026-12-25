@@ -7,8 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 	exit 1
 }
 inventory="$("${ROOT}/scripts/validation/affected-sensors.sh" --list)"
-if [ "$(printf '%s\n' "$inventory" | grep -Fxc tests/scripts/lifecycle/test_init_gates.sh)" -ne 1 ] \
-	|| printf '%s\n' "$inventory" | grep -Fxq tests/scripts/test_init_gates.sh; then
+if [ "$(grep -Fxc tests/scripts/lifecycle/test_init_gates.sh <<<"$inventory")" -ne 1 ] \
+	|| grep -Fxq tests/scripts/test_init_gates.sh <<<"$inventory"; then
 	echo "preflight sensor identity must exist exactly once at its canonical path" >&2
 	exit 1
 fi

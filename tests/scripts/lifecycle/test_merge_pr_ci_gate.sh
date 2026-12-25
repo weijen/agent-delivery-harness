@@ -142,7 +142,7 @@ res="$(FAKE_CHECKS_RC=1 FAKE_CHECKS_OUT='harness-smoke  fail' run_merge "$SENTIN
 rc="${res%%$'\n'*}"; out="${res#*$'\n'}"
 [ "$rc" != "0" ] || fail "merge-pr.sh must refuse when CI checks are failing"
 [ -f "$SENTINEL" ] && fail "merge-pr.sh must NOT call 'gh pr merge' when CI checks are failing"
-printf '%s' "$out" | grep -Eiq 'checks are not green' \
+grep -Eiq 'checks are not green' <<< "$(printf '%s' "$out")" \
   || fail "failing-checks refusal must report that CI checks are not green (got: ${out})"
 
 # --- Case 2: checks pending -> refuse, do not merge --------------------------
@@ -151,7 +151,7 @@ res="$(FAKE_CHECKS_RC=8 FAKE_CHECKS_OUT='harness-smoke  pending' run_merge "$SEN
 rc="${res%%$'\n'*}"; out="${res#*$'\n'}"
 [ "$rc" != "0" ] || fail "merge-pr.sh must refuse when CI checks are still pending"
 [ -f "$SENTINEL" ] && fail "merge-pr.sh must NOT merge while checks are pending"
-printf '%s' "$out" | grep -Eiq 'checks are not green' \
+grep -Eiq 'checks are not green' <<< "$(printf '%s' "$out")" \
   || fail "pending-checks refusal must report that CI checks are not green (got: ${out})"
 
 # --- Case 3: zero checks reported (rc 0, empty) -> refuse --------------------
@@ -160,7 +160,7 @@ res="$(FAKE_CHECKS_RC=0 FAKE_CHECKS_OUT='' run_merge "$SENTINEL")"
 rc="${res%%$'\n'*}"; out="${res#*$'\n'}"
 [ "$rc" != "0" ] || fail "merge-pr.sh must refuse when no CI checks are reported (rc 0, empty)"
 [ -f "$SENTINEL" ] && fail "merge-pr.sh must NOT merge when no checks were reported"
-printf '%s' "$out" | grep -Eiq 'checks are not green' \
+grep -Eiq 'checks are not green' <<< "$(printf '%s' "$out")" \
   || fail "no-checks refusal must report that CI checks are not green (got: ${out})"
 
 # --- Case 4: checks green -> merge -------------------------------------------
@@ -209,7 +209,7 @@ SENTINEL="${TMP_DIR}/unconfirmed.log"
 res="$(FAKE_MERGE_STATE=OPEN FAKE_CHECKS_RC=0 FAKE_CHECKS_OUT='harness-smoke  pass  1m' run_merge "$SENTINEL" --squash --delete-branch)"
 rc="${res%%$'\n'*}"; out="${res#*$'\n'}"
 [ "$rc" != "0" ] || fail "canonical merge accepted an unconfirmed merge"
-printf '%s' "$out" | grep -q 'not confirmed MERGED' || fail "unconfirmed merge was not explained"
+grep -q 'not confirmed MERGED' <<<"$out" || fail "unconfirmed merge was not explained"
 git -C "$FIXREPO" show-ref --verify --quiet refs/heads/feature/issue-99-ci-gate-fixture \
   || fail "unconfirmed merge deleted the branch"
 
@@ -222,7 +222,7 @@ res="$(FAKE_CHECKS_RC=0 FAKE_CHECKS_OUT='harness-smoke  pass  1m' run_merge "$SE
 rc="${res%%$'\n'*}"; out="${res#*$'\n'}"
 [ "$rc" != "0" ] || fail "merge-pr.sh must refuse a stray positional arg (e.g. a bare PR number)"
 [ -f "$SENTINEL" ] && fail "merge-pr.sh must NOT call 'gh pr merge' when given a stray positional arg"
-printf '%s' "$out" | grep -Eiq 'positional|worktree|flag' \
+grep -Eiq 'positional|worktree|flag' <<< "$(printf '%s' "$out")" \
   || fail "stray-positional refusal must guide the user (worktree/flags) (got: ${out})"
 
 # --- Case 6: pass-through flags still merge when checks are green -------------
@@ -473,7 +473,7 @@ err="$(cat "$ERR1")"
   || fail "closeout from a worktree must exit 0 (rc=${rc}); out=${out}; err=${err}"
 
 # (c) The `main`-owned-by-another-worktree error must never surface.
-printf '%s\n%s' "$out" "$err" | grep -Fq 'already used by worktree' \
+grep -Fq 'already used by worktree' <<< "$(printf '%s\n%s' "$out" "$err")" \
   && fail "must not attempt to check out 'main' in a worktree another worktree owns"
 
 # (b) Local feature branch is gone from the fixture repo.
@@ -529,7 +529,7 @@ if git -C "$PRIMARY2" show-ref --verify --quiet "refs/heads/${FEATURE_BRANCH}"; 
 fi
 
 # The user is warned (never silent) about the cleanup step that could not run.
-printf '%s' "$both2" | grep -Eiq 'warn|could not|manually' \
+grep -Eiq 'warn|could not|manually' <<< "$(printf '%s' "$both2")" \
   || fail "a cleanup step that could not run must WARN the user (got: ${both2})"
 
 printf 'merge-pr worktree cleanup passed\n'

@@ -104,7 +104,7 @@ else
     if [ "${orphan_counted}" != "false" ]; then
       fail "A: the orphaned tool call (call_6_orphan) was counted as a duration — it must be skipped"
     fi
-    if [ -z "${min}" ] || [ "${min}" = "null" ] || jq -n --argjson m "${min}" '$m < 0' | grep -q true; then
+    if [ -z "${min}" ] || [ "${min}" = "null" ] || grep -q true <<< "$(jq -n --argjson m "${min}" '$m < 0')"; then
       fail "A: a computed tool duration is negative (min='${min}') — pairing must be by toolCallId, not sort_by(.type)"
     fi
     if [ "${total}" != "30" ]; then
@@ -271,23 +271,23 @@ if ! grep -qE '^## Locate[[:space:]]*$' "${SKILL}"; then
 fi
 loc="$(flatten "$(section '^## Locate[[:space:]]*$' "${SKILL}")")"
 
-printf '%s\n' "${loc}" | grep -qiF 'workspace.json' \
+grep -qiF 'workspace.json' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must resolve the workspace hash via workspaceStorage/*/workspace.json"
-printf '%s\n' "${loc}" | grep -qF 'workspaceStorage' \
+grep -qF 'workspaceStorage' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must name the workspaceStorage directory"
-printf '%s\n' "${loc}" | grep -qF 'trace.jsonl' \
+grep -qF 'trace.jsonl' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: lifecycle-span window must come from .copilot-tracking/issues/issue-NN/trace.jsonl"
 
 # Verified macOS transcript path fragments.
-printf '%s\n' "${loc}" | grep -qF 'Library/Application Support/Code/User/workspaceStorage' \
+grep -qF 'Library/Application Support/Code/User/workspaceStorage' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must give the verified macOS workspaceStorage path"
-printf '%s\n' "${loc}" | grep -qF 'GitHub.copilot-chat/transcripts' \
+grep -qF 'GitHub.copilot-chat/transcripts' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must give the verified macOS transcript path (GitHub.copilot-chat/transcripts)"
 
 # Per-OS path variants.
-printf '%s\n' "${loc}" | grep -qF '%APPDATA%' \
+grep -qF '%APPDATA%' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must give the Windows (%APPDATA%) workspaceStorage variant"
-printf '%s\n' "${loc}" | grep -qF '.config/Code/User/workspaceStorage' \
+grep -qF '.config/Code/User/workspaceStorage' <<< "$(printf '%s\n' "${loc}")" \
   || fail "Locate: must give the Linux (~/.config) workspaceStorage variant"
 
 # --- Qualify stage ----------------------------------------------------------
@@ -296,7 +296,7 @@ if ! grep -qE '^## Qualify[[:space:]]*$' "${SKILL}"; then
 fi
 qual="$(flatten "$(section '^## Qualify[[:space:]]*$' "${SKILL}")")"
 
-printf '%s\n' "${qual}" | grep -qF 'reasoningText' \
+grep -qF 'reasoningText' <<< "$(printf '%s\n' "${qual}")" \
   || fail "Qualify: must sample reasoningText around key decisions"
 
 # --- Report stage -----------------------------------------------------------
@@ -305,11 +305,11 @@ if ! grep -qE '^## Report[[:space:]]*$' "${SKILL}"; then
 fi
 rep="$(flatten "$(section '^## Report[[:space:]]*$' "${SKILL}")")"
 
-printf '%s\n' "${rep}" | grep -qF '_audit-conventions.md' \
+grep -qF '_audit-conventions.md' <<< "$(printf '%s\n' "${rep}")" \
   || fail "Report: must follow the shared _audit-conventions.md report shape"
-printf '%s\n' "${rep}" | grep -qF 'logs/audit/' \
+grep -qF 'logs/audit/' <<< "$(printf '%s\n' "${rep}")" \
   || fail "Report: must name the logs/audit/<UTC-timestamp>/ output directory"
-printf '%s\n' "${rep}" | grep -qF 'copilot-log-review.md' \
+grep -qF 'copilot-log-review.md' <<< "$(printf '%s\n' "${rep}")" \
   || fail "Report: must write to logs/audit/<UTC-timestamp>/copilot-log-review.md"
 
 # --- Report-only + privacy --------------------------------------------------
@@ -557,7 +557,7 @@ if [ -n "$RECIPE" ]; then
   U_EXIT=0
   U_STDERR=$(printf '%s\n' "$RECIPE" | jq -s -f /dev/stdin <(printf '%s\n' "$INVALID_INPUT") 2>&1 >/dev/null) || U_EXIT=$?
   if [ "$U_EXIT" -ne 0 ]; then
-    if printf '%s' "$U_STDERR" | grep -q 'no valid candidates'; then
+    if grep -q 'no valid candidates' <<< "$(printf '%s' "$U_STDERR")"; then
       note "U" "ERROR PATH: all-invalid input → exit ${U_EXIT} with 'no valid candidates'"
     else
       fail "U" "ERROR PATH: expected 'no valid candidates' in stderr, got: ${U_STDERR}"

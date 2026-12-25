@@ -20,7 +20,8 @@ assert_capture_absent() {
     || fail "Copilot hook template must be deleted"
   if find "${ROOT}/tests/scripts" -maxdepth 1 -type f \
       \( -name 'test_copilot_hook_*.sh' -o -name 'test_trace_report_hook_absence_warning.sh' \) \
-      | grep -q .; then
+      [ -n "$(find "${ROOT}/tests/scripts" -maxdepth 1 -type f \
+        \( -name 'test_copilot_hook_*.sh' -o -name 'test_trace_report_hook_absence_warning.sh' \) -print -quit)" ]; then
     fail "capture-only Copilot hook sensors must be deleted"
   fi
   ! grep -Eq 'copilot-trace-hook|interval-attribution' "${ROOT}/docs/harness-contract.yml" \

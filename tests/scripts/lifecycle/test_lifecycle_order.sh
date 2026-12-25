@@ -200,7 +200,7 @@ if PATH="$R2BIN" ./scripts/create-pr.sh --title "t" --body "b" >"${TMP_DIR}/orde
   cat "${TMP_DIR}/order-pr.out"; fail "create-pr must refuse without a review approval"
 fi
 grep -qi "has not been approved" "${TMP_DIR}/order-pr.out" || { cat "${TMP_DIR}/order-pr.out"; fail "create-pr did not stop at the review gate"; }
-if git ls-remote --heads origin "feature/issue-301-order" 2>/dev/null | grep -q .; then
+if [ -n "$(git ls-remote --heads origin "feature/issue-301-order" 2>/dev/null)" ]; then
   fail "create-pr pushed the branch despite a failed review gate (push BEFORE gate)"
 fi
 [ ! -s "$GH_LOG" ] || fail "create-pr opened a PR despite a failed review gate"
