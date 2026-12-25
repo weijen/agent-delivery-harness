@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.63.0 (2026-12-25)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.62.0
+  ([`a7a559b`](https://github.com/weijen/agent-delivery-harness/commit/a7a559b704443d19e0ba852b153f4a58e24310ca))
+
+### Features
+
+- **#686**: Review with a different model
+  ([#690](https://github.com/weijen/agent-delivery-harness/pull/690),
+  [`015a7c2`](https://github.com/weijen/agent-delivery-harness/commit/015a7c2637d24f6027773b0c18448df7037ec7df))
+
+
 ## v0.62.0 (2026-12-25)
 
 ### Chores
