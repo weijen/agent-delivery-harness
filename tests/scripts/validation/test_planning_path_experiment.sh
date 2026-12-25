@@ -21,6 +21,10 @@ print(json.dumps({"type": "assistant.message", "data": {"content": "Inspect capa
 print(json.dumps({"type": "tool.execution_start", "data": {"toolName": "apply_patch"}}), flush=True)
 if work.parent.name == "new-2":
     if os.environ.get("FAKE_INTERRUPT"):
+        subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            start_new_session=False,
+        )
         os.kill(os.getppid(), signal.SIGTERM)
         sys.exit(0)
     if os.environ.get("FAKE_FAILURE"):
@@ -104,6 +108,12 @@ jq -e 'length == 18 and any(.[]; .status == "interrupted" or .status == "not_sta
 while IFS= read -r pid; do
   if kill -0 "$pid" 2>/dev/null; then
     printf 'FAIL: interrupted experiment left a trial process running\n' >&2
+    exit 1
+  fi
+done < <(jq -r '.[] | select(.pid != null) | .pid' "$TMP_DIR/interrupted/results.json")
+while IFS= read -r pid; do
+  if kill -0 -- "-$pid" 2>/dev/null; then
+    printf 'FAIL: interrupted experiment left a trial process group running\n' >&2
     exit 1
   fi
 done < <(jq -r '.[] | select(.pid != null) | .pid' "$TMP_DIR/interrupted/results.json")
