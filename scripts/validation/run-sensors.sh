@@ -340,7 +340,11 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
     wait "$sensor_pid"
     status_code=$?
     set -e
-    kill -TERM -- "-$timer_pid" 2>/dev/null || true
+    # After a timeout the leader can exit before its descendants. Let the
+    # timer finish escalating against the owned group in that case.
+    if [ ! -f "$timeout_file" ]; then
+      kill -TERM -- "-$timer_pid" 2>/dev/null || true
+    fi
     wait "$timer_pid" 2>/dev/null || true
     timer_pid=""
     sensor_pid=""

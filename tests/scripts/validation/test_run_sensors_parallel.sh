@@ -63,6 +63,8 @@ printf '%s\n' "$TMPDIR" >"${PARALLEL_MARK:?}/hang.tmp"
 printf '%s\n' "$$" >"${PARALLEL_MARK:?}/hang.pid"
 ps -o pgid= -p "$$" | tr -d ' ' >"${PARALLEL_MARK:?}/hang.pgid"
 touch "${PARALLEL_MARK:?}/hang"
+(trap '' TERM; exec sleep 5) &
+printf '%s\n' "$!" >"${PARALLEL_MARK:?}/hang.resistant.pid"
 sleep 5 &
 printf '%s\n' "$!" >"${PARALLEL_MARK:?}/hang.sleep.pid"
 wait
@@ -129,6 +131,7 @@ hang_pgid="$(cat "$PARALLEL_MARK/hang.pgid")"
 hang_sleep_pid="$(cat "$PARALLEL_MARK/hang.sleep.pid")"
 assert_process_reaped "$hang_pid" "timed-out sensor"
 assert_process_reaped "$hang_sleep_pid" "timed-out sensor child"
+assert_process_reaped "$(cat "$PARALLEL_MARK/hang.resistant.pid")" "TERM-resistant timed-out sensor child"
 
 cat >"${FIX}/tests/scripts/test_overlap_a.sh" <<'SH'
 #!/usr/bin/env bash
