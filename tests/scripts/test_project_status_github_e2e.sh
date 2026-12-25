@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# harness-sensor-trigger: relevant
+# harness-sensor-depends: scripts/lifecycle/project_status tests/src/test_project_status_e2e.py tests/src/project_status_fixture.py tests/src/test_project_status.py
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"

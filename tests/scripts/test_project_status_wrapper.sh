@@ -56,4 +56,16 @@ grep -q 'PROJECT_STATUS_E2E=1' <<<"$output" || {
   exit 1
 }
 
+cd "$ROOT"
+live=tests/scripts/test_project_status_github_e2e.sh
+unrelated="$(scripts/validation/affected-sensors.sh --gate pre-pr README.md)"
+if grep -Fxq "$live" <<<"$unrelated"; then
+  echo "FAIL: unrelated changes require project credentials" >&2
+  exit 1
+fi
+related="$(scripts/validation/affected-sensors.sh --gate pre-pr scripts/lifecycle/project_status)"
+grep -Fxq "$live" <<<"$related" || {
+  echo "FAIL: project sync changes must select the live boundary" >&2
+  exit 1
+}
 echo "project-status E2E wrapper skips unconfigured CI safely"
