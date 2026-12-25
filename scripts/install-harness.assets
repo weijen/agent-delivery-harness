@@ -17,6 +17,7 @@ scripts/lifecycle/init.sh
 scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
+scripts/lifecycle/project_status
 scripts/fleet.sh
 scripts/fleet/fleet.sh
 scripts/fleet/processes.sh

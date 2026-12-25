@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+if [ "${PROJECT_STATUS_E2E:-}" != "1" ]; then
+  if [ -n "${CI:-}" ]; then
+    echo "SKIP: project-status E2E needs explicit GitHub project credentials" >&2
+    exit 0
+  fi
+  echo "set PROJECT_STATUS_E2E=1 and the issue variables to run the real-project test" >&2
+  exit 2
+fi
+
+cd "$ROOT"
+exec uv run pytest -q tests/src/test_project_status.py tests/src/test_project_status_e2e.py

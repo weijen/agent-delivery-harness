@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Synchronize harness issue status with a project board."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+STATUSES = {
+    "todo": "To do",
+    "in-progress": "In progress",
+    "in-review": "In review",
+    "blocked": "Blocked",
+    "done": "Done",
+}
+STATUS_FIELD = "Harness status"
+WAITS_FIELD = "Waits for"
+MANAGED_FIELD = "Harness managed"
+MANAGED_VALUE = "agent-delivery-harness"
+TEXT_FIELDS = (WAITS_FIELD, "Parent", "Pull request", MANAGED_FIELD)
+OPTIONS = tuple(STATUSES.values())
+TIMEOUT_SECONDS = 30
+
+
+class ProjectStatusError(RuntimeError):
+    """A project response or operation is not safe to continue."""
+
+
+@dataclass(frozen=True)
+class Blocker:
+    number: int
+    title: str
+    url: str
+
+
+@dataclass(frozen=True)
+class Issue:
+    number: int
+    title: str
+    url: str
+    status: str
+    blockers: tuple[Blocker, ...]
+    parent: str = ""
+    pull_request: str = ""
+
+
+class Translator(Protocol):
+    def sync(self, issue: Issue) -> int: ...
+
+
+def run_gh(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+        )
+    except FileNotFoundError as exc:
+        raise ProjectStatusError("GitHub CLI 'gh' is required.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ProjectStatusError("GitHub did not answer before the timeout.") from exc
+    if result.returncode:
+        detail = result.stderr.strip()
+        raise ProjectStatusError(detail or "GitHub project operation failed.")
+    return result.stdout
+
+
+def parse_issue(data: object, blockers: object) -> Issue:
+    if not isinstance(data, dict):
+        raise ProjectStatusError("GitHub returned an invalid issue.")
+    number = data.get("number")
+    title = data.get("title")
+    url = data.get("html_url")
+    state = data.get("state")
+    labels = data.get("labels")
+    if (
+        not isinstance(number, int)
+        or not isinstance(title, str)
+        or not isinstance(url, str)
+        or state not in ("open", "closed")
+        or not isinstance(labels, list)
+        or not isinstance(blockers, list)
+    ):
+        raise ProjectStatusError("GitHub returned an issue with an invalid shape.")
+
+    status_labels = [
+        label["name"][7:]
+        for label in labels
+        if isinstance(label, dict)
+        and isinstance(label.get("name"), str)
+        and label["name"].startswith("status:")
+    ]
+    if len(status_labels) > 1:
+        raise ProjectStatusError(f"Issue #{number} has more than one status label.")
+    raw_status = "done" if state == "closed" else status_labels[0] if status_labels else "todo"
+    if raw_status not in STATUSES:
+        raise ProjectStatusError(f"Issue #{number} has an unknown status: {raw_status}.")
+
+    parsed_blockers: list[Blocker] = []
+    for item in blockers:
+        if not isinstance(item, dict):
+            raise ProjectStatusError(f"Issue #{number} has an invalid blocker.")
+        blocker_number = item.get("number")
+        blocker_title = item.get("title")
+        blocker_url = item.get("html_url")
+        if (
+            not isinstance(blocker_number, int)
+            or not isinstance(blocker_title, str)
+            or not isinstance(blocker_url, str)
+        ):
+            raise ProjectStatusError(f"Issue #{number} has an invalid blocker.")
+        parsed_blockers.append(Blocker(blocker_number, blocker_title, blocker_url))
+
+    return Issue(number, title, url, STATUSES[raw_status], tuple(parsed_blockers))
+
+
+def _json_object(output: str, label: str) -> dict[str, object]:
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise ProjectStatusError(f"GitHub returned invalid JSON for {label}.") from exc
+    if not isinstance(data, dict):
+        raise ProjectStatusError(f"GitHub returned an invalid response for {label}.")
+    return data
+
+
+def _records(data: dict[str, object], key: str) -> list[dict[str, object]]:
+    records = data.get(key)
+    if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+        raise ProjectStatusError(f"GitHub returned invalid {key} data.")
+    return records
+
+
+def _item_url(item: dict[str, object]) -> str:
+    url = item.get("url")
+    if isinstance(url, str):
+        return url
+    content = item.get("content")
+    if isinstance(content, dict):
+        content_url = content.get("url")
+        if isinstance(content_url, str):
+            return content_url
+    return ""
+
+
+def _field_value(item: dict[str, object], name: str) -> str:
+    for source in (item, item.get("fields")):
+        if not isinstance(source, dict):
+            continue
+        for key, value in source.items():
+            if isinstance(key, str) and key.casefold() == name.casefold() and isinstance(value, str):
+                return value
+    values = item.get("fieldValues")
+    if isinstance(values, dict):
+        values = values.get("nodes")
+    if isinstance(values, list):
+        for value in values:
+            if not isinstance(value, dict):
+                continue
+            field = value.get("field")
+            field_name = field.get("name") if isinstance(field, dict) else value.get("name")
+            content = value.get("text", value.get("name", value.get("value")))
+            if field_name == name and isinstance(content, str):
+                return content
+    return ""
+
+
+class GitHubProjectsTranslator:
+    def __init__(self, owner: str, repository: str, project: str, state_dir: Path) -> None:
+        if not project.isascii() or not project.isdecimal() or not project.lstrip("0"):
+            raise ProjectStatusError("The project must be a positive number.")
+        self.owner = owner
+        self.repository = repository
+        self.project = project
+        self.state_dir = state_dir
+        self.project_data = _json_object(
+            run_gh("project", "view", project, "--owner", owner, "--format", "json"),
+            "project",
+        )
+        project_id = self.project_data.get("id")
+        if not isinstance(project_id, str):
+            raise ProjectStatusError("GitHub returned a project without an ID.")
+        self.project_id = project_id
+        safe_owner = "".join(char for char in owner.lower() if char.isalnum() or char in "-_.")
+        self.manifest_path = state_dir / f"{safe_owner}-{project}.json"
+        self.field_ids = self._connect()
+
+    def _field_list(self) -> list[dict[str, object]]:
+        data = _json_object(
+            run_gh(
+                "project",
+                "field-list",
+                self.project,
+                "--owner",
+                self.owner,
+                "--format",
+                "json",
+            ),
+            "project fields",
+        )
+        return _records(data, "fields")
+
+    def _connect(self) -> dict[str, str]:
+        fields = self._field_list()
+        required = (STATUS_FIELD, *TEXT_FIELDS)
+        if self.manifest_path.exists():
+            manifest = _json_object(self.manifest_path.read_text(), "project ownership file")
+            ids = manifest.get("fields")
+            if manifest.get("project_id") != self.project_id or not isinstance(ids, dict):
+                raise ProjectStatusError("The local project ownership file does not match this board.")
+            current = {field.get("id") for field in fields}
+            stored_field_ids = {
+                name: value for name, value in ids.items() if isinstance(name, str) and isinstance(value, str)
+            }
+            if set(stored_field_ids) != set(required) or not set(stored_field_ids.values()) <= current:
+                raise ProjectStatusError("A Harness project field is missing; refusing to adopt another field.")
+            return stored_field_ids
+
+        existing_names = {field.get("name") for field in fields}
+        conflicts = sorted(name for name in required if name in existing_names)
+        if conflicts:
+            raise ProjectStatusError(
+                "Project fields already exist without an ownership record; "
+                f"refusing to change them: {', '.join(conflicts)}."
+            )
+
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        for name in required:
+            args = [
+                "project",
+                "field-create",
+                self.project,
+                "--owner",
+                self.owner,
+                "--name",
+                name,
+            ]
+            if name == STATUS_FIELD:
+                args.extend(
+                    [
+                        "--data-type",
+                        "SINGLE_SELECT",
+                        "--single-select-options",
+                        ",".join(OPTIONS),
+                    ]
+                )
+            else:
+                args.extend(["--data-type", "TEXT"])
+            run_gh(*args)
+
+        fields = self._field_list()
+        field_ids: dict[str, str] = {}
+        for field in fields:
+            field_name = field.get("name")
+            field_id = field.get("id")
+            if field_name in required and isinstance(field_name, str) and isinstance(field_id, str):
+                field_ids[field_name] = field_id
+        if set(field_ids) != set(required):
+            raise ProjectStatusError("GitHub did not create all required Harness project fields.")
+        manifest = {"project_id": self.project_id, "fields": field_ids}
+        temporary = self.manifest_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(manifest, indent=2) + "\n")
+        temporary.replace(self.manifest_path)
+        return field_ids
+
+    def _issue(self, number: int) -> Issue:
+        issue_data = _json_object(
+            run_gh("api", f"repos/{self.repository}/issues/{number}"),
+            f"issue #{number}",
+        )
+        blocker_data = json.loads(
+            run_gh("api", f"repos/{self.repository}/issues/{number}/dependencies/blocked_by")
+        )
+        return parse_issue(issue_data, blocker_data)
+
+    def _items(self) -> list[dict[str, object]]:
+        data = _json_object(
+            run_gh(
+                "project",
+                "item-list",
+                self.project,
+                "--owner",
+                self.owner,
+                "--format",
+                "json",
+            ),
+            "project items",
+        )
+        return _records(data, "items")
+
+    def _set_field(
+        self, item_id: str, name: str, value: str, status_options: dict[str, str] | None = None
+    ) -> None:
+        args = [
+            "project",
+            "item-edit",
+            "--id",
+            item_id,
+            "--project-id",
+            self.project_id,
+            "--field-id",
+            self.field_ids[name],
+        ]
+        if status_options is not None:
+            option_id = status_options.get(value)
+            if option_id is None:
+                raise ProjectStatusError(f"Project status option is missing: {value}.")
+            args.extend(["--single-select-option-id", option_id])
+        else:
+            args.extend(["--text", value])
+        run_gh(*args)
+
+    def _status_options(self) -> dict[str, str]:
+        field = next(
+            (field for field in self._field_list() if field.get("id") == self.field_ids[STATUS_FIELD]),
+            None,
+        )
+        raw_options = field.get("options") if field is not None else None
+        if not isinstance(raw_options, list):
+            raise ProjectStatusError("The Harness status field has no selectable options.")
+        options: dict[str, str] = {}
+        for option in raw_options:
+            if isinstance(option, dict):
+                name = option.get("name")
+                option_id = option.get("id")
+                if isinstance(name, str) and isinstance(option_id, str):
+                    options[name] = option_id
+        if set(options) != set(OPTIONS):
+            raise ProjectStatusError("The Harness status field must contain all five status options.")
+        return options
+
+    def sync(self, issue: Issue) -> int:
+        items = self._items()
+        row = next((item for item in items if _item_url(item) == issue.url), None)
+        changed = 0
+        if row is None:
+            added = _json_object(
+                run_gh(
+                    "project",
+                    "item-add",
+                    self.project,
+                    "--owner",
+                    self.owner,
+                    "--url",
+                    issue.url,
+                    "--format",
+                    "json",
+                ),
+                "new project item",
+            )
+            item_id = added.get("id")
+            if not isinstance(item_id, str):
+                raise ProjectStatusError("GitHub did not return the new project item ID.")
+            row = {"id": item_id}
+            changed += 1
+        else:
+            item_id = row.get("id")
+            if not isinstance(item_id, str):
+                raise ProjectStatusError("GitHub returned a project item without an ID.")
+            if _field_value(row, MANAGED_FIELD) != MANAGED_VALUE:
+                raise ProjectStatusError(
+                    f"Issue #{issue.number} is already on the board but is not Harness-managed; "
+                    "leaving it unchanged."
+                )
+
+        blocker_text = ", ".join(f"#{blocker.number} {blocker.url}" for blocker in issue.blockers)
+        desired = {
+            STATUS_FIELD: issue.status,
+            WAITS_FIELD: blocker_text,
+            "Parent": issue.parent,
+            "Pull request": issue.pull_request,
+            MANAGED_FIELD: MANAGED_VALUE,
+        }
+        status_options = self._status_options()
+        for name, value in desired.items():
+            if _field_value(row, name) == value:
+                continue
+            self._set_field(
+                item_id,
+                name,
+                value,
+                status_options if name == STATUS_FIELD else None,
+            )
+            changed += 1
+        return changed
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Sync harness issues with a project board.")
+    parser.add_argument("command", choices=("sync",))
+    parser.add_argument("--tool", default=os.environ.get("HARNESS_BOARD", "github"))
+    parser.add_argument("--owner")
+    parser.add_argument("--repo")
+    parser.add_argument("--project", default=os.environ.get("FLEET_BOARD"))
+    parser.add_argument("--issue", type=int, action="append", default=[])
+    parser.add_argument("--state-dir", type=Path, default=Path(".copilot-tracking/project-status"))
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.tool != "github":
+        raise ProjectStatusError(f"Unsupported board tool: {args.tool}.")
+    if not args.project:
+        if args.format == "json":
+            print(json.dumps({"changed": 0, "items": []}))
+        else:
+            print("No project board is configured; no changes made.")
+        return 0
+    if not args.owner or not args.repo:
+        raise ProjectStatusError("GitHub sync requires --owner and --repo.")
+    if not args.issue:
+        raise ProjectStatusError("GitHub sync requires at least one --issue.")
+
+    translator = GitHubProjectsTranslator(args.owner, args.repo, args.project, args.state_dir)
+    changed = 0
+    synced: list[dict[str, object]] = []
+    for number in args.issue:
+        issue = translator._issue(number)
+        changed += translator.sync(issue)
+        synced.append(
+            {
+                "number": issue.number,
+                "title": issue.title,
+                "url": issue.url,
+                "status": issue.status,
+                "waits_for": [blocker.number for blocker in issue.blockers],
+            }
+        )
+    if args.format == "json":
+        print(json.dumps({"changed": changed, "items": synced}, sort_keys=True))
+    else:
+        print(f"Project {args.project}: {len(synced)} issue(s), {changed} change(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ProjectStatusError, ValueError, json.JSONDecodeError) as exc:
+        print(f"project-status: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
