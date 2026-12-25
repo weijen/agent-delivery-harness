@@ -34,6 +34,7 @@ if [ -f "${STATE}/runtime" ]; then read -r used <"${STATE}/runtime"
 elif [ -f "${STATE}/events.log" ]; then used=container; fi # started before there was a choice
 RUNTIME="${FLEET_RUNTIME:-${used:-process}}"
 FLEET_MAX_WORKERS="${FLEET_MAX_WORKERS:-5}"
+FLEET_MODEL="${FLEET_MODEL-gpt-6.3-astra}"
 if [ -n "$used" ] && [ "$RUNTIME" != "$used" ]; then
   echo "error: parent #${PARENT} started with FLEET_RUNTIME=${used}; finish it that way" >&2
   exit 1
@@ -181,7 +182,7 @@ run() {
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
-  log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}"
+  log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}; FLEET_MODEL=${FLEET_MODEL:-Copilot chooses}"
   if [ "$RUNTIME" = container ]; then
     if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
       || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then

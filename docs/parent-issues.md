@@ -140,7 +140,7 @@ container runtime before it starts a session. A large child's children cannot be
 large or have children of their own. Batch `status` also shows each large child's
 launcher status and its workers.
 
-**Know the limits.** Sessions use your personal Copilot setup: default model, hooks,
+**Know the limits.** Sessions use your personal Copilot setup: hooks,
 plugins and MCP servers. A worker runs without permission prompts. It can reach everything
 that you can reach: your files, your accounts and the network. Text from issues can
 influence it. Use this only where you trust who can write there. If that is not enough
@@ -150,7 +150,7 @@ protection, use containers.
 | --- | --- |
 | `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
 | `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
-| `FLEET_MODEL` | Copilot model. |
+| `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
 
 The logs are in `.copilot-tracking/fleet/<parent>/` of the main checkout, where Git ignores
