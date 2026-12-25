@@ -26,7 +26,7 @@ for term in \
   deviation review_verdict \
   TRACE_FAILURE_CLASS TRACE_FINDING_FINGERPRINT \
   harness_identity_activate 'gh auth switch'; do
-  printf '%s\n' "${anchor}" | grep -qF "${term}" \
+  grep -qF "${term}" <<< "$(printf '%s\n' "${anchor}")" \
     || fail "post-compaction re-anchor lacks required term: ${term}"
 done
 

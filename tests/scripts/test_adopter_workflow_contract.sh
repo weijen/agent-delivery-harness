@@ -18,16 +18,29 @@ if grep -Eq 'run-l0-suite\.sh|run-evals\.sh' "${ROOT}/.github/workflows/harness-
 	fail "source CI must not replay functional sensors for evaluation reports"
 fi
 
-for step in shell_syntax shell_lint frontmatter core_sensors; do
+for step in static_checks core_sensors; do
 	extract_workflow_step "$WORKFLOW" "$step" "${TMP_DIR}/${step}.sh"
 done
 
 TARGET="${TMP_DIR}/adopter"
 mkdir -p "${TARGET}/scripts/validation" "${TARGET}/tests/scripts/validation" \
-	"${TARGET}/tests/evals/bin" "${TARGET}/.github/skills/fixture" "${TARGET}/scripts/lib"
+	"${TARGET}/tests/evals/bin" "${TARGET}/.github/skills/fixture" "${TARGET}/scripts/lib" \
+	"${TARGET}/scripts/install" "${TMP_DIR}/bin"
+cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+	printf 'ShellCheck - shell script analysis tool\nversion: 0.12.0\n'
+	exit 0
+fi
+exec "${REAL_SHELLCHECK:?}" "$@"
+SH
+chmod +x "${TMP_DIR}/bin/shellcheck"
+REAL_SHELLCHECK="$(command -v shellcheck)"
+export REAL_SHELLCHECK
 for script in validation/affected-sensors.sh validation/check-shell.sh validation/validate.sh lib/test-budget-lib.sh; do
 	cp "${ROOT}/scripts/${script}" "${TARGET}/scripts/${script}"
 done
+cp "${ROOT}/scripts/install/install-ci-tool.sh" "${TARGET}/scripts/install/"
 printf '#!/usr/bin/env bash\nprintf "success\\n" >>recorded\n' \
 	>"${TARGET}/tests/scripts/validation/test_recording.sh"
 cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${TARGET}/tests/evals/bin/"
@@ -35,11 +48,9 @@ printf '%s\n' '---' 'name: fixture' 'description: Safe validation fixture.' '---
 	>"${TARGET}/.github/skills/fixture/SKILL.md"
 
 run_step() {
-	(cd "$TARGET" && bash "${TMP_DIR}/$1.sh") >"${TMP_DIR}/step.out" 2>&1
+	(cd "$TARGET" && PATH="${TMP_DIR}/bin:${PATH}" bash "${TMP_DIR}/$1.sh") >"${TMP_DIR}/step.out" 2>&1
 }
-run_step shell_syntax || { cat "${TMP_DIR}/step.out" >&2; fail "valid shell failed"; }
-run_step shell_lint || { cat "${TMP_DIR}/step.out" >&2; fail "valid shell lint failed"; }
-run_step frontmatter || { cat "${TMP_DIR}/step.out" >&2; fail "valid frontmatter failed"; }
+run_step static_checks || { cat "${TMP_DIR}/step.out" >&2; fail "valid static checks failed"; }
 run_step core_sensors || { cat "${TMP_DIR}/step.out" >&2; fail "core sensor failed"; }
 [ -f "${TARGET}/recorded" ] || fail "workflow must execute only its tiny recording workload"
 [ "$(cat "${TARGET}/recorded")" = success ] || fail "success workload did not execute once"
@@ -64,19 +75,29 @@ grep -Fq 'No harness sensor scripts found' "${TMP_DIR}/step.out" \
 	|| fail "empty sensor set did not produce an actionable error"
 
 printf '#!/usr/bin/env bash\nif then\n' >"${TARGET}/scripts/zz-invalid.sh"
-if run_step shell_syntax; then
+if run_step static_checks; then
 	fail "syntax error in a later script was not detected"
 fi
 grep -Fq 'zz-invalid.sh' "${TMP_DIR}/step.out" || fail "invalid script was not identified"
 rm "${TARGET}/scripts/zz-invalid.sh"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\nset -eu\nprintf "%%s" $HOME\n' >"${TARGET}/scripts/zz-lint.sh"
-if run_step shell_lint; then
+if run_step static_checks; then
 	fail "shellcheck finding did not block the workflow"
 fi
 grep -Fq 'SC2086' "${TMP_DIR}/step.out" || fail "expected shellcheck finding was not reported"
+rm "${TARGET}/scripts/zz-lint.sh"
+# shellcheck disable=SC2016 # Deliberately create a changed-script SC2016 fixture.
+printf '#!/usr/bin/env bash\necho '\''${HOME}'\''\n' >"${TARGET}/scripts/zz-sc2016.sh"
+# shellcheck disable=SC2016 # Deliberately create a changed-test SC2016 fixture.
+printf '#!/usr/bin/env bash\necho '\''${HOME}'\''\n' >"${TARGET}/tests/scripts/test_zz_sc2016.sh"
+if run_step static_checks; then
+	fail "SC2016 changed script/test findings did not block the workflow"
+fi
+grep -Fq 'SC2016' "${TMP_DIR}/step.out" || fail "changed script/test SC2016 finding was not reported"
+rm "${TARGET}/scripts/zz-sc2016.sh" "${TARGET}/tests/scripts/test_zz_sc2016.sh"
 printf '%s\n' '---' 'name: fixture' '---' >"${TARGET}/.github/skills/fixture/SKILL.md"
-if run_step frontmatter; then
+if run_step static_checks; then
 	fail "invalid customization metadata did not block the workflow"
 fi
 grep -Fq 'missing_description' "${TMP_DIR}/step.out" \

@@ -210,7 +210,7 @@ assert_absent "token=" "$TOKEN_SECRET"
 grep -qF '[REDACTED]' "$TRACE_FILE" \
   || fail "the [REDACTED] replacement marker is absent from trace.jsonl"
 for i in 1 2 3 4; do
-  printf '%s\n' "$(nth_line "$TRACE_FILE" "$i")" | grep -qF '[REDACTED]' \
+  grep -qF '[REDACTED]' <<< "$(printf '%s\n' "$(nth_line "$TRACE_FILE" "$i")")" \
     || fail "secret-carrying line ${i} carries no [REDACTED] marker: $(nth_line "$TRACE_FILE" "$i")"
 done
 # Key kept, value masked (plan D3) — spot-check the generic key=value shape.
@@ -252,7 +252,7 @@ printf '%s\n' "$innocent_line" | jq -e '
 grep -qF 'akiaish' "$TRACE_FILE" \
   || fail "the innocent lowercase substring 'akiaish' vanished from trace.jsonl"
 for i in 5 6; do
-  if printf '%s\n' "$(nth_line "$TRACE_FILE" "$i")" | grep -qF '[REDACTED]'; then
+  if grep -qF '[REDACTED]' <<< "$(printf '%s\n' "$(nth_line "$TRACE_FILE" "$i")")"; then
     fail "innocent line ${i} was wrongly redacted: $(nth_line "$TRACE_FILE" "$i")"
   fi
 done
@@ -279,7 +279,7 @@ printf '%s\n' "$token_total_line" | jq -e '
     and (.["gen_ai.usage.output_tokens"] == 1)
   ' >/dev/null \
   || fail "innocent numeric gen_ai.usage.* values (token_total=42, input/output=1) were mangled: ${token_total_line}"
-if printf '%s\n' "$token_total_line" | grep -qF '[REDACTED]'; then
+if grep -qF '[REDACTED]' <<< "$(printf '%s\n' "$token_total_line")"; then
   fail "innocent gen_ai.usage.token_total line was wrongly redacted: ${token_total_line}"
 fi
 
@@ -293,7 +293,7 @@ trace_span tool "gen_ai.tool.name=env" \
 assert_absent "AWS_SECRET_ACCESS_KEY env-style" "$AWS_SK_SECRET"
 assert_absent "X-Api-Key header-style" "$XAPI_SECRET"
 header_line="$(nth_line "$TRACE_FILE" 8)"
-printf '%s\n' "$header_line" | grep -qF '[REDACTED]' \
+grep -qF '[REDACTED]' <<< "$(printf '%s\n' "$header_line")" \
   || fail "env/header secret line carries no [REDACTED] marker: ${header_line}"
 printf '%s\n' "$header_line" | jq empty 2>/dev/null \
   || fail "env/header secret line is no longer valid JSON after redaction: ${header_line}"
@@ -337,7 +337,7 @@ assert_absent "PEM private-key body" "$PEM_BODY_SECRET"
 
 for i in 9 10 11 12; do
   line="$(nth_line "$TRACE_FILE" "$i")"
-  printf '%s\n' "$line" | grep -qF '[REDACTED]' \
+  grep -qF '[REDACTED]' <<< "$(printf '%s\n' "$line")" \
     || fail "issue #172 secret-carrying line ${i} carries no [REDACTED] marker: ${line}"
   printf '%s\n' "$line" | jq empty 2>/dev/null \
     || fail "issue #172 redacted line ${i} is no longer valid JSON: ${line}"

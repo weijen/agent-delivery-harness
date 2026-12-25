@@ -29,6 +29,8 @@ mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/tests/scripts"
 for s in lib/test-budget-lib.sh validation/rebind-evidence.sh run-sensors.sh validation/run-sensors.sh validation/affected-sensors.sh validation/verify-sensor-evidence.sh lib/trace-lib.sh; do
   cp "${ROOT}/scripts/${s}" "${FIX}/scripts/${s}"
 done
+printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$FIX/scripts/validation/check-shell.sh"
+chmod +x "$FIX/scripts/validation/check-shell.sh"
 # The sensor logs each execution so a carried rebind is provably run-free.
 cat > "${FIX}/tests/scripts/test_green.sh" <<'SH'
 #!/usr/bin/env bash

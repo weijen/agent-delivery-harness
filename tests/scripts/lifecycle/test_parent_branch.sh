@@ -39,6 +39,8 @@ export MERGE_FIXTURE="${ROOT}/tests/scripts/lib/merge-evidence-fixture.sh"
 printf '{"parent":null}\n' >"$GH_PARENT_JSON"
 
 mkdir -p "${TMP_DIR}/bin"
+mkdir -p "${R}/tests/evals/bin"
+cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${R}/tests/evals/bin/"
 cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 # shellcheck source=/dev/null
@@ -75,6 +77,15 @@ case "$1 ${2:-}" in
 esac
 SH
 chmod +x "${TMP_DIR}/bin/gh"
+cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.12.0\n'
+  exit 0
+fi
+exit 0
+SH
+chmod +x "${TMP_DIR}/bin/shellcheck"
 export PATH="${TMP_DIR}/bin:${PATH}"
 
 mkdir -p "${R}/tests/scripts"

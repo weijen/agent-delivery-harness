@@ -369,18 +369,26 @@ cmp "$PROGRESS" "${TMP_DIR}/retry-progress.before" || fail "completed retry rewr
   || fail "retry fabricated another merge"
 assert_absent "${TMP_DIR}/retry-second.out" 'worktree progress.md not found'
 
-issue=70
+# Snapshot only after real closeout has removed the linked worktree.
+issue=71
+new_squash_fixture "$issue"
+retry_seed="$NEW_MAIN"
+retry_pr="$SQUASH_PR"
+jq -nc --arg merge "$SQUASH_MERGE" --argjson issue "$issue" \
+  '{span:"lifecycle","harness.issue":$issue,"harness.lifecycle_step":"pr_merge",
+    "harness.outcome":"pass","harness.pr_number":$issue,
+    "harness.merge_state":"MERGED","harness.merge_sha":$merge}' \
+  >>"${retry_seed}/.copilot-tracking/issues/issue-${issue}/trace.jsonl"
+FAKE_GH_PR_JSON="$retry_pr" run_finish "$retry_seed" "$issue" "${TMP_DIR}/retry-setup.out" env \
+  || { cat "${TMP_DIR}/retry-setup.out"; fail "retry setup failed"; }
+
 for scenario in missing-progress missing-conclusion conflicting-conclusion missing-identity changed-merge moved-branch unsafe-progress; do
-  issue=$((issue + 1))
-  new_squash_fixture "$issue"
-  MAIN="$NEW_MAIN"
+  MAIN="${TMP_DIR}/retry-${scenario}"
+  cp -R "$retry_seed" "$MAIN"
+  cp -R "${retry_seed}.origin.git" "${MAIN}.origin.git"
+  git -C "$MAIN" remote set-url origin "${MAIN}.origin.git"
+  SQUASH_PR="$retry_pr"
   TRACE="${MAIN}/.copilot-tracking/issues/issue-${issue}/trace.jsonl"
-  jq -nc --arg merge "$SQUASH_MERGE" --argjson issue "$issue" \
-    '{span:"lifecycle","harness.issue":$issue,"harness.lifecycle_step":"pr_merge",
-      "harness.outcome":"pass","harness.pr_number":$issue,
-      "harness.merge_state":"MERGED","harness.merge_sha":$merge}' >>"$TRACE"
-  FAKE_GH_PR_JSON="$SQUASH_PR" run_finish "$MAIN" "$issue" "${TMP_DIR}/retry-setup.out" env \
-    || { cat "${TMP_DIR}/retry-setup.out"; fail "retry setup failed"; }
   PROGRESS="${MAIN}/.copilot-tracking/issues/issue-${issue}/progress.md"
   case "$scenario" in
     missing-progress) rm "$PROGRESS"; reason='saved progress.md is missing or unsafe' ;;

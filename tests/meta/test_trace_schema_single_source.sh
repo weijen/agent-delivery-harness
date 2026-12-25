@@ -61,7 +61,7 @@ AUTH_FAILURE_DISPOSITIONS="$(auth_set failure_dispositions)"
 [ -n "$AUTH_FAILURE_DISPOSITIONS" ] \
   || fail "authority .failure_dispositions is missing/empty in $CONTRACT — add the failure_dispositions enum (issue #317)"
 for role in generator-subagent implementation-subagent test-subagent; do
-  printf '%s\n' "$AUTH_ROLES" | grep -qxF "$role" \
+  grep -qxF "$role" <<< "$(printf '%s\n' "$AUTH_ROLES")" \
     || fail "authority .roles must retain active generator and historical implementation/test roles (missing ${role})"
 done
 for step in red_handback impl_handback green_handback; do
@@ -71,7 +71,7 @@ done
 # Retention guard for failure_classes cross-issue dependencies (issue #318):
 # validation-bypass (#298), knowledge-gap/complexity/known-flaky/polling (#317).
 for fc_slug in validation-bypass knowledge-gap complexity known-flaky polling spec-violation other; do
-  printf '%s\n' "$AUTH_FAILURE_CLASSES" | grep -qxF "$fc_slug" \
+  grep -qxF "$fc_slug" <<< "$(printf '%s\n' "$AUTH_FAILURE_CLASSES")" \
     || fail "authority .failure_classes must retain cross-issue slug '${fc_slug}' (issue #318 cross-issue key model)"
 done
 

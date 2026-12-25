@@ -141,7 +141,7 @@ SH
 
 BIN="${TMP_DIR}/bin"
 link_tools "$BIN" bash sh env git basename dirname mkdir rmdir rm cat sed tr cut \
-  grep printf jq date od wc awk sort comm uniq mktemp head tail ls cp mv ln touch \
+  grep printf jq date od wc awk sort comm uniq mktemp mkfifo head tail ls cp mv ln touch \
   uname true false find shasum sha256sum perl
 write_fake_gh "${BIN}/gh"
 export GH_STATE="${TMP_DIR}/gh.state"
@@ -160,6 +160,8 @@ export COPILOT_CLI_STATE_ROOT="${TMP_DIR}/native-empty"
 R="${TMP_DIR}/repo"
 mkdir -p "${R}/scripts/lib" "${R}/scripts/validation" "${R}/schemas" "${R}/docs" "${R}/tests/scripts" "${R}/tests/scripts/validation"
 printf '#!/usr/bin/env bash\nbash -n scripts/validation/review-gate.sh\n' >"${R}/tests/scripts/test_review_syntax.sh"
+printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$R/scripts/validation/check-shell.sh"
+chmod +x "$R/scripts/validation/check-shell.sh"
 for s in lib/test-budget-lib.sh lib/issue-lib.sh lib/lifecycle-runtime-lib.sh start-issue.sh lifecycle/start-issue.sh validation/check-feature-list.sh validation/review-gate.sh \
          create-pr.sh lifecycle/create-pr.sh run-sensors.sh validation/run-sensors.sh validation/affected-sensors.sh merge-pr.sh lifecycle/merge-pr.sh finish-issue.sh lifecycle/finish-issue.sh \
          lib/finish-lib.sh lib/economics-report-lib.sh lib/trace-lib.sh \

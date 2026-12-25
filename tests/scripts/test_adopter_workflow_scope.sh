@@ -21,10 +21,14 @@ WORKFLOW=.github/workflows/harness-smoke.yml
 installer_fixture_source "$SOURCE"
 mkdir -p "${SOURCE}/scripts/validation" "${SOURCE}/profiles" "${SOURCE}/tests/scripts" "$TARGET"
 cp "${ROOT}/profiles/adopter-smoke.yml" "${SOURCE}/profiles/"
-for asset in scripts/validation/affected-sensors.sh scripts/validation/validate.sh scripts/lib/test-budget-lib.sh; do
+for asset in scripts/validation/affected-sensors.sh scripts/validation/validate.sh scripts/lib/test-budget-lib.sh \
+	scripts/run-sensors.sh scripts/validation/run-sensors.sh; do
 	cp "${ROOT}/${asset}" "${SOURCE}/${asset}"
 	printf '%s\n' "$asset" >>"${SOURCE}/scripts/install-harness.assets"
 done
+printf '#!/usr/bin/env bash\nexit 0\n' >"${SOURCE}/scripts/validation/check-shell.sh"
+chmod +x "${SOURCE}/scripts/validation/check-shell.sh"
+printf '%s\n' scripts/validation/check-shell.sh >>"${SOURCE}/scripts/install-harness.assets"
 for name in one two; do
 	write_sensor "$SOURCE" "$name"
 	printf 'tests/scripts/test_%s.sh\n' "$name" >>"${SOURCE}/scripts/install-harness.assets"
@@ -55,6 +59,11 @@ UNKNOWN='Cannot determine the changed files'
 echo change >>"${TARGET}/app.txt"
 commit app
 expect 'project change without project tests' HEAD~1 '' "$SKIPPED"
+project_git update-ref refs/remotes/origin/main HEAD~1
+(cd "$TARGET" && ./scripts/run-sensors.sh --gate pre-pr) >"${TMP_DIR}/step.out" 2>&1 \
+	|| fail 'installed local gate failed without project sensors'
+[ ! -s "$RAN" ] || fail 'unchanged installed sensors ran without project sensors'
+grep -Fq 'ran=0 failed=0' "${TMP_DIR}/step.out" || fail 'empty local selection misreported'
 
 write_sensor "$TARGET" project
 echo '# customised' >>"${TARGET}/tests/scripts/test_two.sh"
@@ -62,6 +71,12 @@ commit 'project tests'
 echo change >>"${TARGET}/app.txt"
 commit app
 expect 'project change' HEAD~1 'project two ' "$SKIPPED"
+project_git update-ref refs/remotes/origin/main HEAD~1
+: >"$RAN"
+(cd "$TARGET" && ./scripts/run-sensors.sh --gate pre-pr) >"${TMP_DIR}/step.out" 2>&1 \
+	|| fail 'installed local final gate failed'
+[ "$(LC_ALL=C sort "$RAN" | tr '\n' ' ')" = 'project two ' ] \
+	|| fail "local product-only gate ran: $(tr '\n' ' ' <"$RAN")"
 expect 'missing base' '' 'one project two ' "$UNKNOWN"
 BASE="$(project_git rev-parse HEAD)"
 
@@ -69,16 +84,44 @@ for change in 'edit scripts/init.sh' "edit ${WORKFLOW}" 'edit .harness-lock' \
 	'rename scripts/init.sh' 'delete scripts/init.sh'; do
 	path="${TARGET}/${change#* }"
 	case "$change" in
+		'edit .harness-lock')
+			awk -F '\t' 'BEGIN { OFS = "\t" } NR == 2 { $1 = sprintf("%064d", 1) } { print }' \
+				"$path" >"${TMP_DIR}/lock-upgrade"
+			mv "${TMP_DIR}/lock-upgrade" "$path"
+			;;
 		edit*) echo '# edited' >>"$path" ;;
 		rename*) mv "$path" "${TARGET}/renamed.sh" ;;
 		delete*) rm "$path" ;;
 	esac
 	commit "$change"
-	expect "$change" "$BASE" 'one project two ' "$CHANGED"
+	if [ "$change" = 'edit .harness-lock' ]; then
+		expect 'harness upgrade ownership-lock change' "$BASE" 'one project two ' "$CHANGED"
+	else
+		expect "$change" "$BASE" 'one project two ' "$CHANGED"
+	fi
 	project_git reset -q --hard "$BASE"
 done
 
+cp "${TARGET}/.harness-lock" "${TMP_DIR}/lock.saved"
 rm "${TARGET}/.harness-lock"
 commit 'no install record'
 expect 'missing install record' HEAD 'one project two ' "$UNKNOWN"
+project_git update-ref refs/remotes/origin/main HEAD~1
+: >"$RAN"
+(cd "$TARGET" && ./scripts/run-sensors.sh --gate pre-pr) >"${TMP_DIR}/step.out" 2>&1 \
+	|| fail 'installed local gate failed without lock'
+[ "$(LC_ALL=C sort "$RAN" | tr '\n' ' ')" = 'one project two ' ] \
+	|| fail 'missing lock omitted installed sensors'
+
+cp "${TMP_DIR}/lock.saved" "${TARGET}/.harness-lock"
+rm "${TARGET}/.harness-lock"
+ln -s missing-lock "${TARGET}/.harness-lock"
+commit 'unreadable install record'
+expect 'unreadable install record' HEAD 'one project two ' "$UNKNOWN"
+rm "${TARGET}/.harness-lock"
+cp "${TMP_DIR}/lock.saved" "${TARGET}/.harness-lock"
+
+echo 'bad lock data' >>"${TARGET}/.harness-lock"
+commit 'invalid install record'
+expect 'invalid install record' HEAD 'one project two ' "$UNKNOWN"
 printf 'adopter workflow scope honored\n'

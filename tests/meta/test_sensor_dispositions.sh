@@ -178,6 +178,8 @@ cp "$ROOT/scripts/run-sensors.sh" "$HISTORY/scripts/"
 cp "$ROOT/scripts/lib/test-budget-lib.sh" "$HISTORY/scripts/lib/"
 cp "$ROOT/scripts/maintenance/check-install-harness-tombstones.sh" "$HISTORY/scripts/maintenance/"
 cp "$ROOT/scripts/validation/"{run-sensors,affected-sensors}.sh "$HISTORY/scripts/validation/"
+printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$HISTORY/scripts/validation/check-shell.sh"
+chmod +x "$HISTORY/scripts/validation/check-shell.sh"
 cp "$ROOT/scripts/lib/trace-lib.sh" "$HISTORY/scripts/lib/"
 {
 	printf '#!/usr/bin/env bash\n'

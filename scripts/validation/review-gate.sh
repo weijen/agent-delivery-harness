@@ -903,7 +903,7 @@ case "$command" in
       yellow "⚠ carry-rebase-approval: marker line 2 is blank — no stored patch identity, carry impossible (legacy or failed-identity marker)"
       exit 1
     fi
-    if ! printf '%s\n' "$stored_patch_id" | grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$'; then
+    if ! grep -qE '^[0-9a-f]{40}$|^[0-9a-f]{64}$' <<<"$stored_patch_id"; then
       yellow "⚠ carry-rebase-approval: marker line 2 '${stored_patch_id}' is not a valid 40- or 64-char hex identity — carry impossible (malformed marker)"
       exit 1
     fi

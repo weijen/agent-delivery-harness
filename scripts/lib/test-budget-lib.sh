@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 # Shared test execution budget. Setup/static phases run outside budget_run.
 
+budget_sleep_path() {
+	local sleep_command
+	if sleep_command="$(command -v sleep 2>/dev/null)"; then
+		printf '%s\n' "$sleep_command"
+	elif [ -x /bin/sleep ]; then
+		printf '%s\n' /bin/sleep
+	elif [ -x /usr/bin/sleep ]; then
+		printf '%s\n' /usr/bin/sleep
+	fi
+}
+
+BUDGET_SLEEP_PATH="$(budget_sleep_path)"
+
+budget_sleep() {
+	local duration="$1"
+	[ -n "$BUDGET_SLEEP_PATH" ] || {
+		printf 'test-budget: sleep utility unavailable\n' >&2
+		return 1
+	}
+	"$BUDGET_SLEEP_PATH" "$duration"
+}
+
 budget_now_ms() {
 	local seconds fraction
 	if [ -r /proc/uptime ]; then
@@ -32,7 +54,22 @@ budget_session() (
 	directory="$(mktemp -d "${TMPDIR:-/tmp}/harness-tests.XXXXXX")" || exit 1
 	trap 'rm -rf "$directory"' EXIT
 	printf '0 %s 0\n' "$(budget_now_ms)" >"$directory/state"
-	HARNESS_TEST_SESSION="$directory" "$@"
+	local child rc=0
+	# Invoked indirectly by the INT/TERM trap.
+	# shellcheck disable=SC2329
+	budget_session_cleanup() {
+		trap - INT TERM
+		kill -TERM "$child" 2>/dev/null || true
+		budget_sleep 1
+		kill -KILL "$child" 2>/dev/null || true
+		wait "$child" 2>/dev/null || true
+		exit 130
+	}
+	trap 'budget_session_cleanup' INT TERM
+	HARNESS_TEST_SESSION="$directory" "$@" <&0 &
+	child=$!
+	wait "$child" || rc=$?
+	exit "$rc"
 )
 
 # Account the union of active intervals under an atomic, bounded lock.
@@ -45,7 +82,7 @@ budget_update() {
 			printf 'test-budget: shared accounting lock unavailable\n' >&2
 			return 1
 		fi
-		sleep 0.01
+		budget_sleep 0.01
 	done
 	if ! read -r spent last active <"$HARNESS_TEST_SESSION/state" \
 		|| ! [[ "$spent $last $active" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] \
@@ -133,7 +170,11 @@ budget_run() (
 					(
 						sleeper="" cancelled=0
 						trap 'cancelled=1; [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true' TERM
-						sleep "$duration" &
+						[ -n "$BUDGET_SLEEP_PATH" ] || {
+							printf 'test-budget: sleep utility unavailable\n' >&2
+							exit 1
+						}
+						"$BUDGET_SLEEP_PATH" "$duration" &
 						sleeper=$!
 						[ "$cancelled" -eq 0 ] || kill "$sleeper" 2>/dev/null || true
 						if wait "$sleeper"; then printf 'deadline\n' >&9; fi
@@ -162,14 +203,14 @@ budget_run() (
 				phase="$(cat "$HARNESS_TEST_ACTIVE")"
 				printf 'TIMEOUT elapsed_ms=%s budget=900 phase=%s\n' "$elapsed" "$phase" >&2
 				kill -TERM -- "-$child" 2>/dev/null || true
-				sleep 1
+				budget_sleep 1
 				kill -KILL -- "-$child" 2>/dev/null || true
 				exit 0
 			fi
 		done
 	) &
 	watcher=$!
-	trap 'printf "cancel\n" >&9; kill -TERM -- "-$child" 2>/dev/null || true; sleep 1; kill -KILL -- "-$child" 2>/dev/null || true' INT TERM
+	trap 'printf "cancel\n" >&9; kill -TERM -- "-$child" 2>/dev/null || true; budget_sleep 1; kill -KILL -- "-$child" 2>/dev/null || true' INT TERM
 	wait "$child" || rc=$?
 	budget_update stop || update_rc=$?
 	printf 'done\n' >&9

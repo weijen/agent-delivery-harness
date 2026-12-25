@@ -223,6 +223,10 @@ fixture_repo() {
   fi
   if [ -f "${repo}/scripts/run-sensors.sh" ]; then
     "$_fixture_mkdir" -p "${repo}/tests/scripts"
+    if [ ! -e "$repo/scripts/validation/check-shell.sh" ]; then
+      printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$repo/scripts/validation/check-shell.sh"
+      chmod +x "$repo/scripts/validation/check-shell.sh"
+    fi
     printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' \
       >"${repo}/tests/scripts/test_fixture_syntax.sh"
   fi

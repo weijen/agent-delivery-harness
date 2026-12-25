@@ -795,9 +795,9 @@ write_placeholder_progress "$R2" 81
 rc=0
 out="$(cd "$R2" && PATH="$BIN" FORCE=1 ./scripts/finish-issue.sh 81 SLUG=fixture 2>&1)" || rc=$?
 [ "$rc" -ne 0 ] || { printf '%s\n' "$out"; fail "placeholder_default_blocks: finish must reject placeholders"; }
-printf '%s\n' "$out" | grep -q "log-completeness" \
+grep -q "log-completeness" <<< "$(printf '%s\n' "$out")" \
   || { printf '%s\n' "$out"; fail "placeholder_default_blocks: output must mention log-completeness"; }
-printf '%s\n' "$out" | grep -q "Recorded on completion below" \
+grep -q "Recorded on completion below" <<< "$(printf '%s\n' "$out")" \
   || { printf '%s\n' "$out"; fail "placeholder_default_blocks: output must include placeholder finding text"; }
 assert_intact "placeholder_default_blocks" "${R2}/.worktrees/issue-81"
 

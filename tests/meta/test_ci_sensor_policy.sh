@@ -29,13 +29,15 @@ step_block() {
 	' "$workflow"
 }
 for id in python_sync python_gates python_setup; do
-	step_block "$SMOKE" "$id" | grep -Fq "if: steps.python_surface.outputs.applicable == 'true'" \
+	grep -Fq "if: steps.python_surface.outputs.applicable == 'true'" <<< "$(step_block "$SMOKE" "$id")" \
 		|| fail "$id is not gated on actual product applicability"
 done
-step_block "$RELEASE" release_plan | grep -Fq 'no_operation_mode: true' \
+grep -Fq 'HARNESS_SENSOR_CONCURRENCY: "8"' <<< "$(step_block "$SMOKE" core_sensors)" \
+	|| fail "CI sensor suite is not configured at concurrency 8"
+grep -Fq 'no_operation_mode: true' <<< "$(step_block "$RELEASE" release_plan)" \
 	|| fail "release planning can write before acceptance"
 for id in upgrade_acceptance release; do
-	step_block "$RELEASE" "$id" | grep -Fq "if: steps.release_plan.outputs.released == 'true'" \
+	grep -Fq "if: steps.release_plan.outputs.released == 'true'" <<< "$(step_block "$RELEASE" "$id")" \
 		|| fail "$id is not conditional on a real planned release"
 done
 order="$(awk '/^        id: (release_plan|upgrade_acceptance|release)$/ { print $2 }' "$RELEASE")"

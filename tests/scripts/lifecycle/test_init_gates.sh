@@ -7,8 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 	exit 1
 }
 inventory="$("${ROOT}/scripts/validation/affected-sensors.sh" --list)"
-if [ "$(printf '%s\n' "$inventory" | grep -Fxc tests/scripts/lifecycle/test_init_gates.sh)" -ne 1 ] \
-	|| printf '%s\n' "$inventory" | grep -Fxq tests/scripts/test_init_gates.sh; then
+if [ "$(grep -Fxc tests/scripts/lifecycle/test_init_gates.sh <<<"$inventory")" -ne 1 ] \
+	|| grep -Fxq tests/scripts/test_init_gates.sh <<<"$inventory"; then
 	echo "preflight sensor identity must exist exactly once at its canonical path" >&2
 	exit 1
 fi
@@ -148,6 +148,10 @@ SH
 cat > "${TMP_DIR}/fakebin/uv" <<'SH'
 #!/usr/bin/env bash
 printf 'uv %s\n' "$*" >> "${GATE_LOG}"
+if [ "${STALE_LOCK:-0}" = 1 ] && [[ "$*" = 'lock --check' || "$*" = *--locked* ]]; then
+	echo 'stale uv.lock' >&2
+	exit 1
+fi
 if [ "$1 ${2:-}" = 'run python' ]; then shift 2; exec python3 "$@"; fi
 case "$1 $2" in
 	"sync --all-groups") exit 0 ;;
@@ -200,6 +204,16 @@ grep -qF "pnpm run test" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; e
 grep -qF "fmt -check" "${TMP_DIR}/gate.log" || { cat "${TMP_DIR}/gate.log"; exit 1; }
 
 # Both paths must inspect their own checkout, even from an unrelated cwd.
+cp "${ROOT}/uv.lock" uv.lock
+mkdir -p .github/workflows
+cp "${ROOT}/.github/workflows/python-ci.yml" .github/workflows/
+if STALE_LOCK=1 REQUIRE_AZ=0 GATE_LOG="${TMP_DIR}/gate.log" PATH="${TMP_DIR}/fakebin:${PATH}" \
+	./scripts/init.sh >"$OUT" 2>&1; then
+	grep -Fq 'uv lock --check' "$OUT" || { echo 'local sync silently accepted stale uv.lock'; exit 1; }
+else
+	grep -Fq 'lock' "$OUT" || { cat "$OUT"; exit 1; }
+fi
+rm uv.lock .github/workflows/python-ci.yml
 git config user.name "Harness Test"
 git config user.email "harness-test@example.invalid"
 git add scripts profiles pyproject.toml package.json pnpm-lock.yaml main.tf tests

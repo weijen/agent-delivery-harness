@@ -135,27 +135,42 @@ def stop_active(runs: list[Run]) -> None:
     active = [run for run in runs if run.record["status"] == "running"]
     for run in active:
         assert run.process is not None
-        try:
-            os.killpg(run.process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    deadline = time.monotonic() + 0.5
-    for run in active:
-        assert run.process is not None
-        try:
-            run.process.wait(timeout=max(0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            pass
-        try:
-            os.killpg(run.process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop_process_group(run.process)
         run.record.update(status="interrupted", exit_code=run.process.wait())
     for run in runs:
         if run.stdout is not None:
             run.stdout.close()
         if run.stderr is not None:
             run.stderr.close()
+
+
+def process_group_alive(pid: int) -> bool:
+    try:
+        os.killpg(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def stop_process_group(process: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError, PermissionError:
+        pass
+    deadline = time.monotonic() + 0.5
+    while process_group_alive(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError, PermissionError:
+        pass
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def main() -> None:
@@ -352,6 +367,7 @@ def main() -> None:
                     run.last_digest = current
                     if finished:
                         assert run.stdout is not None and run.stderr is not None
+                        stop_process_group(run.process)
                         run.stdout.close()
                         run.stderr.close()
                         decision = initial_decision(run.directory / "events.jsonl")

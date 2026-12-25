@@ -14,13 +14,13 @@ fail() {
 
 make_fixture() {
   local dir="$1" version="$2"
-  mkdir -p "${dir}/scripts/lib" "${dir}/scripts/validation" "${dir}/profiles" "${dir}/.github/workflows" "${dir}/bin"
+  mkdir -p "${dir}/scripts/lib" "${dir}/scripts/validation" "${dir}/scripts/install" "${dir}/profiles" "${dir}/bin"
   cp "${ROOT}/scripts/init.sh" "${dir}/scripts/init.sh"
   mkdir -p "${dir}/scripts/lifecycle"
   cp "${ROOT}/scripts/lifecycle/init.sh" "${dir}/scripts/lifecycle/init.sh"
   cp "${ROOT}/scripts/lib/test-budget-lib.sh" "${dir}/scripts/lib/"
   cp "${ROOT}/profiles/python.profile.sh" "${ROOT}/profiles/node.profile.sh" "${dir}/profiles/"
-  cp "${ROOT}/.github/workflows/harness-smoke.yml" "${dir}/.github/workflows/"
+  cp "${ROOT}/scripts/install/install-ci-tool.sh" "${dir}/scripts/install/"
 
   cat >"${dir}/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -51,8 +51,8 @@ SH
   git -C "$dir" config commit.gpgsign false
 }
 
-ci_version="$(awk '$1 == "SHELLCHECK_VERSION:" { print $2; exit }' \
-  "${ROOT}/.github/workflows/harness-smoke.yml")"
+ci_version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' \
+  "${ROOT}/scripts/install/install-ci-tool.sh")"
 [ -n "$ci_version" ] || fail "workflow ShellCheck pin could not be resolved"
 
 MATCH="${TMP_DIR}/match"

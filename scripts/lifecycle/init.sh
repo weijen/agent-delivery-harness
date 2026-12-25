@@ -148,10 +148,10 @@ for tool in uv az; do
   fi
 done
 
-shellcheck_pin_file="${SCRIPT_DIR}/../.github/workflows/harness-smoke.yml"
+shellcheck_pin_file="${SCRIPT_DIR}/install/install-ci-tool.sh"
 shellcheck_ci_version=""
 if [ -f "$shellcheck_pin_file" ]; then
-  shellcheck_ci_version="$(awk '$1 == "SHELLCHECK_VERSION:" { print $2; exit }' "$shellcheck_pin_file")"
+  shellcheck_ci_version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' "$shellcheck_pin_file")"
 fi
 if [ -n "$shellcheck_ci_version" ]; then
   if command -v shellcheck >/dev/null 2>&1; then
@@ -297,6 +297,25 @@ if declare -F ci_coverage_uncovered_surfaces >/dev/null 2>&1; then
   if [ -n "$uncovered_surfaces" ]; then
     note_warn "$(ci_coverage_message "$(printf '%s' "$uncovered_surfaces" | tr '\n' ' ')")" \
       "review project validation wiring and .github/project-checks.json; text matches do not prove execution"
+  fi
+fi
+
+if [ -f .github/workflows/python-ci.yml ] && grep -Fq 'uv lock --check' .github/workflows/python-ci.yml; then
+  if [ "$fail" -ne 0 ]; then
+    yellow "  ! skipping gates until earlier preflight failures are fixed"
+    exit 1
+  fi
+  if ! command -v uv >/dev/null 2>&1; then
+    note_fail "uv lock --check unavailable: uv is not installed" "$PROFILE_TOOL_MISSING_FIX"
+    exit 1
+  elif [ "${UV_FROZEN:-}" = 1 ] && [ "${UV_OFFLINE:-}" = 1 ] && [ -f tests/harness-dev-sensors.txt ]; then
+    # Managed devices use the portable lock without contacting its recorded index.
+    UV_FROZEN=0 uv --no-config --offline --no-python-downloads export --locked --all-groups \
+      --no-emit-project --format requirements-txt >/dev/null \
+      || { note_fail "Portable uv.lock verification failed" "check the lock against pyproject.toml"; exit 1; }
+  elif ! uv lock --check; then
+    note_fail "uv lock --check failed" "verify uv.lock before dependency sync"
+    exit 1
   fi
 fi
 

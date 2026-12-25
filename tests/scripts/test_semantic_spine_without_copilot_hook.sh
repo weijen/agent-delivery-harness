@@ -18,9 +18,9 @@ assert_capture_absent() {
     || fail "core Copilot runtime reconstruction hook must be deleted"
   [ ! -e "${ROOT}/docs/runtime-adapters/github-copilot.hooks.example.json" ] \
     || fail "Copilot hook template must be deleted"
-  if find "${ROOT}/tests/scripts" -maxdepth 1 -type f \
+  if [ -n "$(find "${ROOT}/tests/scripts" -maxdepth 1 -type f \
       \( -name 'test_copilot_hook_*.sh' -o -name 'test_trace_report_hook_absence_warning.sh' \) \
-      | grep -q .; then
+      -print -quit 2>/dev/null)" ]; then
     fail "capture-only Copilot hook sensors must be deleted"
   fi
   ! grep -Eq 'copilot-trace-hook|interval-attribution' "${ROOT}/docs/harness-contract.yml" \
@@ -36,6 +36,15 @@ case "$SELECTOR" in
     bash "$0" e2e
     ;;
   regression)
+    fault_dir="${SCRATCH}/forbidden-fixture"
+    mkdir -p "$fault_dir"
+    : > "$fault_dir/test_copilot_hook_fault.sh"
+    if [ -z "$(find "$fault_dir" -maxdepth 1 -type f \
+      \( -name 'test_copilot_hook_*.sh' -o -name 'test_trace_report_hook_absence_warning.sh' \) \
+      -print -quit 2>/dev/null)" ]; then
+      fail "capture-only hook assertion was not fault-injectable"
+    fi
+    rm -rf "$fault_dir"
     assert_capture_absent
     for record in \
       'id: log-handback' \

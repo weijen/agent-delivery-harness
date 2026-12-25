@@ -9,6 +9,7 @@ cat >"$TMP_DIR/bin/copilot" <<'PY'
 import json
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,10 +21,19 @@ print(json.dumps({"type": "assistant.message", "data": {"content": "Inspect capa
 print(json.dumps({"type": "tool.execution_start", "data": {"toolName": "apply_patch"}}), flush=True)
 if work.parent.name == "new-2":
     if os.environ.get("FAKE_INTERRUPT"):
+        subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            start_new_session=False,
+        )
         os.kill(os.getppid(), signal.SIGTERM)
         sys.exit(0)
     if os.environ.get("FAKE_FAILURE"):
         sys.exit(7)
+    if os.environ.get("EXPERIMENT_PLANNING") and not os.environ.get("FAKE_INTERRUPT") and not os.environ.get("FAKE_FAILURE"):
+        subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            start_new_session=False,
+        )
 if (work / "quantity.py").exists():
     (work / "quantity.py").write_text("MAX_QUANTITY = 100\n\ndef validate_quantity(quantity):\n    if quantity > MAX_QUANTITY:\n        raise ValueError('quantity exceeds limit')\n    return quantity\n")
     (work / "test_quantity.py").write_text("import unittest\nfrom quantity import validate_quantity\nclass Boundary(unittest.TestCase):\n    def test_limit(self):\n        self.assertEqual(validate_quantity(100), 100)\n        with self.assertRaises(ValueError):\n            validate_quantity(101)\n")
@@ -58,7 +68,12 @@ BASELINE="$(git -C "$ROOT" rev-parse HEAD)"
 python3 "$RUNNER" "$TMP_DIR/legacy" >"$TMP_DIR/legacy.log"
 jq -e 'length == 6 and all(.[]; .case == "legacy" and .acceptance_passed == true)' \
   "$TMP_DIR/legacy/results.json" >/dev/null
-python3 "$RUNNER" "$TMP_DIR/complete" --planning-baseline "$BASELINE" >"$TMP_DIR/complete.log"
+export EXPERIMENT_PLANNING=1
+if ! python3 "$RUNNER" "$TMP_DIR/complete" --planning-baseline "$BASELINE" >"$TMP_DIR/complete.log" 2>&1; then
+    cat "$TMP_DIR/complete.log" >&2
+    jq '.' "$TMP_DIR/complete/results.json" >&2 || true
+    exit 1
+fi
 jq -e 'length == 18 and all(.[]; .exit_code == 0 and .acceptance_passed == true)' \
   "$TMP_DIR/complete/results.json" >/dev/null || {
     printf 'FAIL: planning mode did not complete all 18 controlled trials\n' >&2
@@ -70,6 +85,12 @@ jq -e 'all(.[]; .initial_decision != null and .model_verified == true)' \
   "$TMP_DIR/complete/results.json" >/dev/null
 jq -e --arg baseline "$BASELINE" '.baseline == $baseline and (.trials | length) == 18' \
   "$TMP_DIR/complete/manifest.json" >/dev/null
+while IFS= read -r pid; do
+    if kill -0 -- "-$pid" 2>/dev/null; then
+        printf 'FAIL: completed experiment left a trial process group running\n' >&2
+        exit 1
+    fi
+done < <(jq -r '.[] | select(.pid != null) | .pid' "$TMP_DIR/complete/results.json")
 
 if FAKE_FAILURE=1 python3 "$RUNNER" "$TMP_DIR/failed" --planning-baseline "$BASELINE" >"$TMP_DIR/failed.log" 2>&1; then
   printf 'FAIL: experiment hid failed trials\n' >&2
@@ -87,6 +108,12 @@ jq -e 'length == 18 and any(.[]; .status == "interrupted" or .status == "not_sta
 while IFS= read -r pid; do
   if kill -0 "$pid" 2>/dev/null; then
     printf 'FAIL: interrupted experiment left a trial process running\n' >&2
+    exit 1
+  fi
+done < <(jq -r '.[] | select(.pid != null) | .pid' "$TMP_DIR/interrupted/results.json")
+while IFS= read -r pid; do
+  if kill -0 -- "-$pid" 2>/dev/null; then
+    printf 'FAIL: interrupted experiment left a trial process group running\n' >&2
     exit 1
   fi
 done < <(jq -r '.[] | select(.pid != null) | .pid' "$TMP_DIR/interrupted/results.json")

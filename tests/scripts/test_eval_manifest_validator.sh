@@ -351,7 +351,7 @@ while [ "$i" -lt "${#MANIFEST_PATHS[@]}" ]; do
 
 	# (3) grader.command references the matching L0 sensor filename.
 	cmd="$(jq -r '.grader.command // empty' "$abs" 2>/dev/null || true)"
-	if [ -n "$cmd" ] && printf '%s' "$cmd" | grep -Fq "$sensor"; then
+	if [ -n "$cmd" ] && grep -Fq "$sensor" <<<"$cmd"; then
 		tap_ok "${rel}: grader.command invokes ${sensor}"
 	else
 		tap_not_ok "${rel}: grader.command invokes ${sensor}"

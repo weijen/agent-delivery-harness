@@ -349,7 +349,7 @@ neutral_tokens="$(parse_nested_list language_neutral tokens)"
 # Trace-lib language-neutral backstop (issue #93): the tracing primitive must
 # stay inside the language-neutral boundary so it never grows language
 # branches; the owners loop below then applies the token guard to it.
-printf '%s\n' "$neutral_owners" | grep -qx 'scripts/lib/trace-lib.sh' \
+grep -qx 'scripts/lib/trace-lib.sh' <<< "$(printf '%s\n' "$neutral_owners")" \
   || fail "language_neutral.owners no longer includes scripts/lib/trace-lib.sh (issue #93 tracing primitive)"
 
 while IFS= read -r owner; do
@@ -397,10 +397,10 @@ if [ -f "$DOCTRINE" ]; then
     fail "harness.instructions.md: missing the 'Required per-feature handoff sequence' heading anchor (issue #291)"
   else
     for token in 'feature_start' 'passes:true' 'historical'; do
-      printf '%s' "$handback_section" | grep -qi -- "$token" \
+      grep -qi -- "$token" <<< "$(printf '%s' "$handback_section")" \
         || fail "harness.instructions.md handoff section must mention '${token}' for retirement tolerance"
     done
-    printf '%s' "$handback_section" | grep -Eqi '(not|required no longer|no longer required)' \
+    grep -Eqi '(not|required no longer|no longer required)' <<< "$(printf '%s' "$handback_section")" \
       || fail "harness.instructions.md must state feature_start is not required"
   fi
 else
