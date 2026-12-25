@@ -89,9 +89,43 @@ update_board() { # <changed children> — lines of: number, status, url
   done <<<"$1"
 }
 
+waiting_children() { # <children JSON>
+  local number state ready issue_status blockers url blocker_issues blocker_names open_count=0
+  while IFS=$'\t' read -r number state ready issue_status blockers url; do
+    [ "$state" = open ] || continue
+    open_count=$((open_count + 1))
+    if [ "$issue_status" = blocked ]; then
+      printf '#%s waits for your answer: %s\n' "$number" "$url"
+    fi
+    if [ "$blockers" -gt 0 ]; then
+      if ! blocker_issues="$(gh api "repos/${REPO}/issues/${number}/dependencies/blocked_by")"; then
+        printf '#%s waits for %s open blocked-by issue(s), but their details could not be fetched: %s\n' \
+          "$number" "$blockers" "$url"
+        continue
+      fi
+      if ! blocker_names="$(jq -r '[.[] | select(.state == "open") | ("#" + (.number | tostring))] | join(", ")' \
+        <<<"$blocker_issues")"; then
+        printf '#%s waits for %s open blocked-by issue(s), but their details could not be parsed: %s\n' \
+          "$number" "$blockers" "$url"
+      elif [ -n "$blocker_names" ]; then
+        printf '#%s waits for %s: %s\n' "$number" "$blocker_names" "$url"
+      else
+        printf '#%s reports %s open blocked-by issue(s), but none could be resolved: %s\n' \
+          "$number" "$blockers" "$url"
+      fi
+    fi
+    if [ "$issue_status" != blocked ] && [ "$blockers" -eq 0 ] && [ "$ready" != true ]; then
+      printf '#%s is open but not marked ready: %s\n' "$number" "$url"
+    fi
+  done < <(jq -r '.[] | [.number, .state, any(.labels[]?; .name == "ready"),
+    ([.labels[]?.name | select(startswith("status:")) | ltrimstr("status:")] | first // "todo"),
+    (.issue_dependencies_summary.blocked_by // 0), .html_url] | @tsv' <<<"$1")
+  if [ "$open_count" -eq 0 ]; then printf 'No open child issues remain.\n'; fi
+}
+
 run() {
   local parent_issue parent batch children statuses shown="" changed nudged=0 nudge
-  local sessions number state ready blockers session running waiting finishing events ended
+  local sessions number state ready issue_status blockers session running waiting finishing events ended
   local worker_prompt orchestrator_prompt
   # Only one launcher can create the file. The command line shows if its owner still
   # runs, because a process number can be reused.
@@ -135,10 +169,10 @@ run() {
 
     waiting=0 finishing=0 events="" ended=""
     running="$(awk -v parent="$PARENT" '$1 != parent && $2 == "running" { n++ } END { print n + 0 }' <<<"$sessions")"
-    while IFS=$'\t' read -r number state ready blockers; do
+    while IFS=$'\t' read -r number state ready issue_status blockers; do
       [ -n "$number" ] || continue
       session="$(awk -v n="$number" '$1 == n { print $2 }' <<<"$sessions")"
-      if [ "$state" = open ] && [ "$ready" = true ] && [ "$parent" = open ]; then
+      if [ "$state" = open ] && [ "$ready" = true ] && [ "$issue_status" != blocked ] && [ "$parent" = open ]; then
         if [ "$session" != running ]; then
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
@@ -165,7 +199,8 @@ run() {
       elif [ "$session" = reported ] && [ "$state" = closed ] && [ "$parent" = open ]; then
         if due "cleanup-$number"; then remove "$number"; fi
       fi
-    done < <(jq -r '.[] | [.number, .state, any(.labels[]; .name == "ready"),
+    done < <(jq -r '.[] | [.number, .state, any(.labels[]?; .name == "ready"),
+      ([.labels[]?.name | select(startswith("status:")) | ltrimstr("status:")] | first // "todo"),
       (.issue_dependencies_summary.blocked_by // 0)] | @tsv' <<<"$children")
 
     session="$(awk -v n="$PARENT" '$1 == n { print $2 }' <<<"$sessions")"
@@ -181,7 +216,9 @@ run() {
       if [ -n "$events" ] || [ "$running" -gt 0 ]; then nudged=0
       elif [ "$waiting" -eq 0 ]; then
         if [ "$nudged" -eq 1 ]; then
-          log "STUCK: nothing is running and nothing can start. Last message: $(last_message "$PARENT") Logs: ${STATE}"
+          log "STUCK: nothing is running and nothing can start. These issues wait:"
+          while IFS= read -r reason; do log "  ${reason}"; done < <(waiting_children "$children")
+          log "Last message: $(last_message "$PARENT") Logs: ${STATE}"
           return 1
         fi
         nudge=1

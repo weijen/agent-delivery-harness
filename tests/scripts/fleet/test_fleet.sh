@@ -104,6 +104,10 @@ case "$1 $2" in
     if [ "$(type -t "before_$round")" = function ]; then "before_$round"; fi
     jq -s . "$W"/issues/*
     if [ "$(type -t "after_$round")" = function ]; then "after_$round"; fi ;;
+  api\ repos/example/project/issues/*/dependencies/blocked_by)
+    path="${2#repos/example/project/issues/}"
+    number="${path%/dependencies/blocked_by}"
+    if [ -f "$W/dependencies/$number" ]; then cat "$W/dependencies/$number"; else echo '[]'; fi ;;
   "issue edit")
     [ "$4 $5" = "--remove-label ready" ]
     jq -c '.labels |= map(select(.name != "ready"))' "$W/issues/$3" >"$W/new"; mv "$W/new" "$W/issues/$3" ;;
@@ -243,6 +247,27 @@ fleet run 1 || fail "the batch launcher did not resume"
 [ -z "$(grep '^session fleet-project-4 ' "$W/batch-restart-sessions" || true)" ] \
   || fail "the dependent issue started before its blocker closed"
 expect_started 2 1; expect_started 3 1; expect_started 4 1
+
+# --- Stop reason: do not start blocked issues; report the answer and dependency ----
+new_world
+issue 2 open 0 ready status:blocked; issue 4 open 1 ready status:todo
+touch "$W/batch"
+mkdir -p "$W/dependencies"
+jq -nc --arg url "https://github.com/example/project/issues/2" \
+  '[{number:2,state:"open",html_url:$url}]' >"$W/dependencies/4"
+steps <<'SH'
+step_1() { ends 1; [ ! -e "$W/box/fleet-project-2/fleet/running" ] || ends 2; }
+step_2() { ends 1; }
+step_3() { ends 1; }
+SH
+if fleet run 1; then fail "the blocked batch did not stop"; fi
+expect_started 2 0
+expect_started 4 0
+grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" \
+  || fail "the stopped batch was not reported"
+grep -Fq '#2 waits for your answer' "$W/out" || fail "the owner-answer blocker was not reported"
+grep -Fq '#4 waits for #2' "$W/out" || fail "the open dependency was not reported"
+grep -Fq 'Logs:' "$W/out" || fail "the logs path was not reported"
 
 # --- Restart: nothing starts twice, and nothing that happened is lost ---------------
 new_world

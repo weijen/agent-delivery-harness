@@ -69,8 +69,10 @@ tells its orchestrator and workers to start from `main`, without a parent branch
    evidence is recorded. When all work is complete, comment once on the batch
    issue with every result and expert decision, then close the batch issue.
 
-If no remaining issue can start because all are blocked, the launcher exits with
-the reason. Resolve the blocker or ask the owner; do not start dependent work early.
+If no remaining issue can start, the launcher exits with a nonzero status and
+lists each open issue and what it waits for: an owner answer for
+`status:blocked`, an open blocked-by issue, or the `ready` label. It also prints
+the logs path. Resolve blockers or ask the owner; do not start dependent work early.
 
 ### What a child issue contains
 
