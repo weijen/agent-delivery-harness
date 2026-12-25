@@ -103,5 +103,6 @@ if [ -n "${GITHUB_PATH:-}" ]; then
 fi
 printf 'Installed %s %s from verified archive\n' "$tool" "$version"
 if [ -z "${GITHUB_PATH:-}" ] && [ "$tool" = shellcheck ]; then
+  # shellcheck disable=SC2016 # The dollar expansion is part of the literal local PATH command.
   printf 'For local use: export PATH="%s:$PATH"\n' "$bin"
 fi

@@ -87,7 +87,9 @@ if run_step static_checks; then
 fi
 grep -Fq 'SC2086' "${TMP_DIR}/step.out" || fail "expected shellcheck finding was not reported"
 rm "${TARGET}/scripts/zz-lint.sh"
+# shellcheck disable=SC2016 # Deliberately create a changed-script SC2016 fixture.
 printf '#!/usr/bin/env bash\necho '\''${HOME}'\''\n' >"${TARGET}/scripts/zz-sc2016.sh"
+# shellcheck disable=SC2016 # Deliberately create a changed-test SC2016 fixture.
 printf '#!/usr/bin/env bash\necho '\''${HOME}'\''\n' >"${TARGET}/tests/scripts/test_zz_sc2016.sh"
 if run_step static_checks; then
 	fail "SC2016 changed script/test findings did not block the workflow"
