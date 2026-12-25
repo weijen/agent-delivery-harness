@@ -60,6 +60,11 @@ def fake_browser(args):
     Path(screenshot).write_bytes(image)
 
 
+def fake_video(path):
+    with path.open("rb") as video:
+        return json.loads(video.readline()), video.read()
+
+
 def fake_ffmpeg(args):
     if args[-1] == "pipe:1":
         input_path = Path(args[args.index("-i") + 1])
@@ -75,11 +80,10 @@ def fake_ffmpeg(args):
         elif input_path.suffix == ".aiff":
             sys.stdout.buffer.write(struct.pack("<h", 1000) * 4800)
         elif input_path.suffix == ".mp4":
-            pcm_path = Path(f"{input_path}.pcm")
-            if pcm_path.is_file():
-                sys.stdout.buffer.write(pcm_path.read_bytes())
-            else:
+            metadata, pcm = fake_video(input_path)
+            if not metadata["audio"] or not pcm:
                 fail("finished video did not contain fake audio")
+            sys.stdout.buffer.write(pcm)
         else:
             fail(f"unexpected ffmpeg input: {input_path.suffix}")
         return
@@ -92,26 +96,28 @@ def fake_ffmpeg(args):
     if not raw_video or len(raw_video) % frame_bytes:
         fail("raw video input had an invalid size")
     rate = float(args[args.index("-r") + 1])
-    metadata = {"frames": len(raw_video) // frame_bytes, "rate": rate}
-    output.write_bytes(b"fake mp4")
-    Path(f"{output}.meta").write_text(json.dumps(metadata), encoding="utf-8")
-
     input_indexes = [index for index, value in enumerate(args) if value == "-i"]
+    pcm = b""
     if len(input_indexes) > 1:
         audio_path = Path(args[input_indexes[1] + 1])
         pcm = audio_path.read_bytes()
         if not pcm or not any(pcm):
             fail("fake speech mix was empty or silent")
-        Path(f"{output}.pcm").write_bytes(pcm)
+    metadata = {
+        "frames": len(raw_video) // frame_bytes,
+        "rate": rate,
+        "audio": bool(pcm),
+    }
+    output.write_bytes(json.dumps(metadata).encode("utf-8") + b"\n" + pcm)
 
 
 def fake_ffprobe(args):
     video = Path(args[-1])
-    metadata = json.loads(Path(f"{video}.meta").read_text(encoding="utf-8"))
+    metadata, _ = fake_video(video)
     streams = [
         {"codec_type": "video", "nb_read_frames": str(metadata["frames"])}
     ]
-    if Path(f"{video}.pcm").is_file():
+    if metadata["audio"]:
         streams.append({"codec_type": "audio"})
     json.dump(
         {
@@ -189,6 +195,26 @@ fi
 [ -s "${TMP_DIR}/fake-voice.srt" ] || fail "fake-audio captions were not created."
 grep -Fq "Fake audio stays local." "${TMP_DIR}/fake-voice.srt" \
   || fail "fake-audio captions did not match the narration."
+if ! PROBE_OUTPUT="$(
+  OWNER_VIDEO_TEST_HELPER="${TMP_DIR}/fake-tools.py" \
+    OWNER_VIDEO_TEST_PYTHON="$PYTHON" \
+    "${TMP_DIR}/fake-bin/ffprobe" "${TMP_DIR}/fake-voice.mp4" 2>&1
+)"; then
+  printf '%s\n' "$PROBE_OUTPUT" >&2
+  fail "fake-audio artifact could not be inspected after builder teardown."
+fi
+if ! printf '%s\n' "$PROBE_OUTPUT" | "$PYTHON" -c '
+import json
+import sys
+
+probe = json.load(sys.stdin)
+duration = float(probe["format"]["duration"])
+has_audio = any(stream.get("codec_type") == "audio" for stream in probe["streams"])
+if not 0 < duration < 15 or not has_audio:
+    raise SystemExit(1)
+'; then
+  fail "fake-audio artifact did not retain short duration and audio after teardown."
+fi
 grep -Fq "pictures, speech)." "${TMP_DIR}/fake-build.log" \
   || fail "fake-audio build did not report speech output."
 
