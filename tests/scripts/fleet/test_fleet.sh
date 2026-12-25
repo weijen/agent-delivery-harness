@@ -101,6 +101,10 @@ case "$1 $2" in
   "api repos/example/project/issues/1/sub_issues?per_page=100")
     # Things can change just before and just after GitHub answers.
     source "$W/world.sh"
+    if [ "${3:-}" = --jq ]; then
+      jq -s . "$W"/issues/* | jq -r "$4"
+      exit 0
+    fi
     round="$(cat "$W/round")"
     if [ "$(type -t "before_$round")" = function ]; then "before_$round"; fi
     jq -s . "$W"/issues/*
@@ -327,11 +331,19 @@ expect_started 2 1; expect_started 3 1; expect_started 4 1
 new_world
 touch "$W/batch"
 issue 2 open 0 ready large status:todo
+# A previous container session may be stopped after a reboot. The runtime's
+# all_sessions probe must not restart it before the large-child check rejects
+# this unsupported combination.
+mkdir -p "$W/box/fleet-project-99/fleet"
+touch "$W/box/fleet-project-99/fleet/running"
 if FLEET_RUNTIME=container fleet run 1; then fail "a container batch accepted a large issue"; fi
 grep -Fq 'large issues in a batch require FLEET_RUNTIME=process' "$W/out" \
   || fail "container rejection did not explain the required runtime"
 [ ! -s "$W/sessions" ] || fail "the container batch started a session before rejection"
 if grep -q '^docker run ' "$W/calls"; then fail "the container batch started a container before rejection"; fi
+if grep -q '^docker start fleet-project-99$' "$W/calls"; then
+  fail "the container batch restarted a stopped session before rejection"
+fi
 
 # --- Stop reason: do not start blocked issues; report the answer and dependency ----
 new_world

@@ -167,7 +167,7 @@ waiting_children() { # <children JSON>
 run() {
   local parent_issue parent batch children statuses shown="" changed nudged=0 nudge
   local sessions number state ready issue_status blockers session running waiting finishing events ended top_large
-  local worker_prompt orchestrator_prompt
+  local worker_prompt orchestrator_prompt has_large
   # Only one launcher can create the file. The command line shows if its owner still
   # runs, because a process number can be reused.
   until (set -o noclobber; echo "$$" >"${STATE}/launcher") 2>/dev/null; do
@@ -181,6 +181,24 @@ run() {
   echo "$RUNTIME" >"${STATE}/runtime"
   gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
   log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}"
+  if [ "$RUNTIME" = container ]; then
+    if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
+      || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then
+      log "error: cannot verify container compatibility before session recovery"
+      return 1
+    fi
+    if [ "$batch" = true ]; then
+      if ! has_large="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100" \
+        --jq 'any(.[]; any(.labels[]?; .name == "large"))')"; then
+        log "error: cannot verify container compatibility before session recovery"
+        return 1
+      fi
+      if [ "$has_large" = true ]; then
+        log "error: large issues in a batch require FLEET_RUNTIME=process"
+        return 1
+      fi
+    fi
+  fi
   while :; do
     # Sessions first: what a session did before it ended is then in GitHub's answer.
     if ! sessions="$(all_sessions)"; then
