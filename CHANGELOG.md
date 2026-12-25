@@ -2,6 +2,50 @@
 
 <!-- version list -->
 
+## v0.58.0 (2026-12-25)
+
+### Bug Fixes
+
+- **#656**: Let waiting sessions end
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+- **#656**: Share the launcher state between checkouts
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.57.0
+  ([`14f7cdc`](https://github.com/weijen/agent-delivery-harness/commit/14f7cdc97b2d537b17bd3e0b26c75dd81622ff45))
+
+### Documentation
+
+- **#656**: Say that sessions use the personal Copilot setup
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+### Features
+
+- **#656**: Allow one launcher for each parent
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+- **#656**: Run parallel workers without containers
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+- **#656**: Run parallel workers without containers by default
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+### Testing
+
+- **#656**: Make the launcher test pass the CI linter
+  ([#658](https://github.com/weijen/agent-delivery-harness/pull/658),
+  [`6bfe5e3`](https://github.com/weijen/agent-delivery-harness/commit/6bfe5e330b135e19288c4520566a7e86e6a5dcf3))
+
+
 ## v0.57.0 (2026-12-24)
 
 ### Chores
