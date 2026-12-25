@@ -267,6 +267,10 @@ grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" \
   || fail "the stopped batch was not reported"
 grep -Fq '#2 waits for your answer' "$W/out" || fail "the owner-answer blocker was not reported"
 grep -Fq '#4 waits for #2' "$W/out" || fail "the open dependency was not reported"
+grep -Fq '#2 waits for your answer: https://github.com/example/project/issues/2' "$W/out" \
+  || fail "the owner-answer issue link was not reported"
+grep -Fq '#4 waits for #2: https://github.com/example/project/issues/4' "$W/out" \
+  || fail "the dependent issue link was not reported"
 grep -Fq 'Logs:' "$W/out" || fail "the logs path was not reported"
 
 # --- Restart: nothing starts twice, and nothing that happened is lost ---------------
