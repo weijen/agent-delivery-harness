@@ -19,6 +19,8 @@ scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
 scripts/fleet.sh
 scripts/fleet/fleet.sh
+scripts/fleet/processes.sh
+scripts/fleet/containers.sh
 scripts/fleet/setup.sh
 scripts/fleet/Dockerfile
 scripts/install-harness.sh

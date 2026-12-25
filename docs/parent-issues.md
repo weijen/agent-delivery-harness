@@ -7,7 +7,7 @@ The rule of one delivering agent and one reviewer still applies inside each issu
 
 - Orchestrator: [plan](#plan), [run](#run-the-children), then [finish](#finish-the-parent).
 - Worker: go to [deliver a child](#deliver-a-child).
-- Owner: to run all of it unattended, see [containers](#run-the-children-in-containers).
+- Owner: to run all of it unattended, see [the launcher](#run-the-children-with-the-launcher).
 
 There is one level of children: a child is never split again. Deliver one parent
 at a time.
@@ -69,11 +69,60 @@ Write down exact text, limits and order when they matter. A worker cannot guess 
    issue if needed, then start a new session that continues the work, or finish the
    child yourself as its worker. Keep finished work. Other children can continue.
 
-## Run the children in containers
+## Run the children with the launcher
 
-This is optional. `./scripts/fleet.sh` runs the orchestrator and every worker in its
-own Docker container, so nobody has to start sessions. It needs a macOS or Linux
-computer with Docker, `jq` and a `gh` login.
+This is optional. `./scripts/fleet.sh` starts the orchestrator and every worker, so nobody
+has to start sessions. Each session is a separate Copilot process on this computer, and
+each child has its own worktree. It needs macOS or Linux, `jq`, `pgrep`, the Copilot CLI
+and a `gh` login. It needs no Docker and no extra token.
+
+**Run.** After the owner approves the plan, start this in the main checkout:
+
+```sh
+./scripts/fleet.sh run <parent>      # continues until the parent is closed
+./scripts/fleet.sh status <parent>   # in another terminal
+```
+
+You can stop `run` with Ctrl+C and start it again. The sessions continue without it.
+It ends with an error if nothing is running and nothing can start. Sessions stop while
+the computer sleeps, for example when you close the lid.
+
+**Orchestrator.** The launcher already runs. Do not start it or any session yourself. Add
+the label `ready` to each child that can start, or to a stopped child that must continue,
+then end your turn. The launcher wakes you when a child closes or its worker stops.
+
+**Workers share this computer.** Use your own ports, test databases and temporary folders.
+Stop only processes that you started. Activate the GitHub account of the project before
+you use `gh`, as in every issue.
+
+**Know the limits.** Sessions use your personal Copilot setup: default model, hooks,
+plugins and MCP servers. A worker runs without permission prompts. It can reach everything
+that you can reach: your files, your accounts and the network. Text from issues can
+influence it. Use this only where you trust who can write there. If that is not enough
+protection, use containers.
+
+| Setting | Meaning |
+| --- | --- |
+| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
+| `FLEET_MAX_WORKERS` | Maximum number of concurrent child workers. The default is `1000`. |
+| `FLEET_MODEL` | Copilot model. |
+| `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
+
+The logs are in `.copilot-tracking/fleet/<parent>/` of the main checkout, where Git ignores
+them. The file `id` in the folder of an issue names its Copilot session. To see the
+session, wait until it ends, then use `copilot --session-id <id>`. To stop one worker:
+
+```sh
+id="$(cat .copilot-tracking/fleet/<parent>/<issue>/id)" && [ -n "$id" ] && pkill -f "[-]-session-id $id"
+```
+
+### Use containers
+
+Set `FLEET_RUNTIME=container` to run each session in its own Docker container. Choose this
+when workers must not reach your files and accounts, for example when they run unattended
+for a long time. It costs more preparation. Check first that the image has the tools and
+package settings of the project, and that the final gate fits its time budget there: an
+image for another processor type is much slower.
 
 **Prepare once.**
 
@@ -87,39 +136,18 @@ computer with Docker, `jq` and a `gh` login.
    the account permission **Copilot Requests**.
 3. Save them in the keychain as `fleet-<repository name>` and `fleet-copilot`. On macOS:
    `security add-generic-password -a "$USER" -s fleet-copilot -w`. On Linux:
-   `secret-tool store --label=fleet service fleet-copilot`.
+   `secret-tool store --label=fleet service fleet-copilot`. `FLEET_REPO_KEY` and
+   `FLEET_COPILOT_KEY` select other names.
 
-**Run.** After the owner approves the plan, start this in the main checkout:
+Containers have no host folders, Docker access or host signing key, but they can use the
+internet. Everything in the repository, including text from issues, can influence a session
+that holds the repository token. Commits are signed with a key made in the container, so
+GitHub shows them as unverified.
 
-```sh
-./scripts/fleet.sh run <parent>      # continues until the parent is closed
-./scripts/fleet.sh status <parent>   # in another terminal
-```
-
-You can stop `run` with Ctrl+C and start it again. The sessions continue without it.
-It ends with an error if nothing is running and nothing can start.
-
-**Orchestrator.** Do not start sessions yourself. Add the label `ready` to each child that
-can start, or to a stopped child that must continue, then end your turn. The launcher
-wakes you when a child closes or its worker stops.
-
-| Setting | Meaning |
-| --- | --- |
-| `FLEET_BOARD` | Number of a GitHub project of the repository owner. Its `Status` field needs the options To do, In progress, In review, Done and Blocked. Your `gh` login needs the `project` scope. Only the launcher updates the board. |
-| `FLEET_MAX_WORKERS` | Most workers at the same time. The default is no limit. |
-| `FLEET_MODEL` | Copilot model. |
-| `FLEET_IMAGE`, `FLEET_REPO_KEY`, `FLEET_COPILOT_KEY` | Other image or keychain item names. |
-
-**Know the limits.** Containers have no host folders, Docker access or host signing key,
-but they can use the internet. Everything in the repository, including text from issues,
-can influence a session that holds the repository token. Use this only where you trust
-who can write there. Commits are signed with a key made in the container, so GitHub
-shows them as unverified.
-
-**Cleanup.** The launcher removes the container of each finished child, and at the end the
-orchestrator's container and its own image if nothing uses it. It saves the session logs in
-`.copilot-tracking/fleet/<parent>/` first, where Git ignores them. The container of an open issue stays, so that its
-worker can continue. Your own image also stays.
+The launcher removes the container of each finished child, and at the end the
+orchestrator's container and its own image if nothing uses it. It saves the session logs
+first. The container of an open issue stays, so that its worker can continue. Your own
+image also stays.
 
 ## Deliver a child
 
