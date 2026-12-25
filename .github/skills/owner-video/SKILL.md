@@ -27,11 +27,16 @@ next. Name who owns each next step; do not imply an owner action unless the
 source contains a real action. Use a before-and-after picture when it explains
 a measurable change better than a list.
 
+Keep the same marked example active across the video; do not isolate it to one
+picture. Never imply that speed justifies lost coverage; report only changes
+approved in the written plan.
+
 For a summary, say what changed, what owner-relevant work is not done, and any
 real action the owner must take. Leave out setup attempts and tool or model
 details unless they changed the result. Label test-only questions as examples;
 do not turn them into owner requests. Ask for approval only when it is still
-open. If no real action remains, say, "You do not need to do anything." Keep
+open. State completed results and recorded decision details, not only trial
+counts. If no real action remains, say, "You do not need to do anything." Keep
 the video under two minutes.
 
 Use the ready-made layouts. Fill the picture area, use text at least 30 pixels
