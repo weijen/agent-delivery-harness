@@ -53,7 +53,7 @@ case "$1 ${2:-}" in
     case "$*" in
       *"--json parent"*)
         [ ! -f "$GH_PARENT_ERROR" ] || exit 1
-        jq -r 'if .parent == null then "" else "\(.parent.number)\t\(.parent.state)" end' "$GH_PARENT_JSON"
+        jq -r "$7" "$GH_PARENT_JSON"
         ;;
       *) echo 'Child fixture' ;;
     esac
