@@ -90,8 +90,9 @@ update_board() { # <changed children> — lines of: number, status, url
 }
 
 run() {
-  local parent children statuses shown="" changed nudged=0 nudge
+  local parent_issue parent batch children statuses shown="" changed nudged=0 nudge
   local sessions number state ready blockers session running waiting finishing events ended
+  local worker_prompt orchestrator_prompt
   # Only one launcher can create the file. The command line shows if its owner still
   # runs, because a process number can be reused.
   until (set -o noclobber; echo "$$" >"${STATE}/launcher") 2>/dev/null; do
@@ -113,7 +114,9 @@ run() {
       continue
     fi
     # Two requests per round. GitHub's limit is shared by everything the account does.
-    if ! parent="$(gh api "repos/${REPO}/issues/${PARENT}" --jq .state)" \
+    if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
+      || ! parent="$(jq -er '.state | select(. == "open" or . == "closed")' <<<"$parent_issue")" \
+      || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")" \
       || ! children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")"; then
       log "GitHub did not answer; waiting 2 minutes"
       sleep 120
@@ -140,7 +143,11 @@ run() {
           if [ "$blockers" -gt 0 ]; then continue; fi
           waiting=1
           if [ "$running" -ge "${FLEET_MAX_WORKERS:-1000}" ]; then continue; fi
-          start "$number" "Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}" || continue
+          worker_prompt="Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}"
+          if [ "$batch" = true ]; then
+            worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."
+          fi
+          start "$number" "$worker_prompt" || continue
           running=$((running + 1))
         elif [ "$(session "$number")" != running ]; then
           # It ended a moment ago, so the label can be a new request.
@@ -180,7 +187,11 @@ run() {
         nudge=1
         events="Nothing is running and the parent is still open. Check every child and continue. "
       fi
-      if [ -n "$events" ] && start "$PARENT" "You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. The launcher already runs: do not start it. ${events}When you only wait for workers, call task_complete at once: without it, this session continues and the launcher cannot wake you. Nobody can answer questions."; then
+      orchestrator_prompt="You are the orchestrator for parent issue #${PARENT}. Follow docs/parent-issues.md, including 'Run the children with the launcher'. The launcher already runs: do not start it. ${events}When you only wait for workers, call task_complete at once: without it, this session continues and the launcher cannot wake you. Nobody can answer questions."
+      if [ "$batch" = true ]; then
+        orchestrator_prompt="${orchestrator_prompt} This is a batch issue with no parent branch; start from main."
+      fi
+      if [ -n "$events" ] && start "$PARENT" "$orchestrator_prompt"; then
         nudged="$nudge"
         for number in $ended; do
           log "#${number} reported to the orchestrator"

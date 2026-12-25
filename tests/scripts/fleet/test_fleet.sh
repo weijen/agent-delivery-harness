@@ -92,7 +92,11 @@ case "$1 $2" in
   "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
   "auth setup-git") ;;
   "repo view") echo example/project ;;
-  "api repos/example/project/issues/1") cat "$W/parent" ;;
+  "api repos/example/project/issues/1")
+    labels='[]'
+    [ ! -e "$W/batch" ] || labels='[{"name":"batch"}]'
+    jq -nc --arg state "$(cat "$W/parent")" --argjson labels "$labels" \
+      '{state:$state,labels:$labels}' ;;
   "api repos/example/project/issues/1/sub_issues?per_page=100")
     # Things can change just before and just after GitHub answers.
     source "$W/world.sh"
@@ -178,6 +182,9 @@ SH
 FLEET_BOARD=7 fleet run 1 || fail "the launcher did not finish with the parent"
 [ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = 'fleet-project-1 fleet-project-2 fleet-project-3' ] \
   || fail "the first round did not start the orchestrator and exactly the two free children"
+if grep -Fq 'This is a batch issue' "$W/first-sessions"; then
+  fail "an ordinary parent received batch instructions"
+fi
 expect_started 2 1; expect_started 3 2; expect_started 4 1
 [ "$(cat "$W/identity")" = HARNESS_GH_ACCOUNT=fixture ] \
   || fail "the container did not get the identity file"
@@ -192,12 +199,50 @@ if grep -Fq 'secret-of' "$W/calls" "$W/out" "$W/sessions" || grep -RFq 'secret-o
   fail "a secret appears in arguments or logs"
 fi
 # Nothing is left of a finished parent except the logs.
-sed '/Parent #1 is closed/q' "$W/out" | grep -Fq '#2 container removed' || fail "a finished child stays until the end"
+before_close="$(sed '/Parent #1 is closed/q' "$W/out")"
+grep -Fq '#2 container removed' <<<"$before_close" || fail "a finished child stays until the end"
 [ -z "$(ls "$W/box")" ] && [ ! -e "$W/image" ] || fail "containers or the image are left"
 for i in 1 2 3 4; do grep -q 'I need a decision' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/$i.log.jsonl" || fail "the log of #$i is not saved"; done
 git -C "${TMP_DIR}/repo" check-ignore -q .copilot-tracking/fleet/1/2.log.jsonl || fail "a session log can be committed by accident"
-if grep '^docker run' "$W/calls" | grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock'; then fail "a container can reach the host"; fi
+docker_run_calls="$(grep '^docker run' "$W/calls" || true)"
+if grep -Eq -- '-v|--volume|--mount|--privileged|docker.sock' <<<"$docker_run_calls"; then fail "a container can reach the host"; fi
 if grep '^sleep' "$W/calls" | awk '$2 < 30 { bad=1 } END { exit !bad }'; then fail "GitHub is asked too often"; fi
+
+# --- Batch: prompt both roles, respect dependencies, and resume without duplicates -----
+new_world
+issue 2 open 0 ready status:todo; issue 3 open 0 ready status:todo; issue 4 open 1 ready status:todo
+touch "$W/batch"
+steps <<'SH'
+step_1() { cp "$W/sessions" "$W/batch-first-sessions"; kill "$PPID"; }
+step_2() {
+  cp "$W/sessions" "$W/batch-restart-sessions"
+  ends 2; ends 3
+  issue 2 closed 0 status:done; issue 3 closed 0 status:done
+  issue 4 open 0 ready status:todo
+}
+step_3() {
+  ends 4
+  issue 4 closed 0 status:done
+  echo closed >"$W/parent"
+  ends 1
+}
+SH
+if fleet run 1; then fail "the batch launcher was not interrupted"; fi
+expect_started 2 1; expect_started 3 1; expect_started 4 0
+parent_prompt="$(grep '^session fleet-project-1 ' "$W/batch-first-sessions" || true)"
+worker_prompt="$(grep '^session fleet-project-2 ' "$W/batch-first-sessions" || true)"
+[ -n "$parent_prompt" ] || fail "the batch orchestrator did not start"
+[ -n "$worker_prompt" ] || fail "an independent batch worker did not start"
+grep -Fq 'batch issue' <<<"$parent_prompt" || fail "the orchestrator was not told this is a batch"
+grep -Fq 'no parent branch' <<<"$parent_prompt" || fail "the orchestrator was not told there is no parent branch"
+grep -Fq 'from main' <<<"$parent_prompt" || fail "the orchestrator was not told to use main"
+grep -Fq 'batch issue' <<<"$worker_prompt" || fail "the worker was not told this is a batch"
+grep -Fq 'no parent branch' <<<"$worker_prompt" || fail "the worker was not told there is no parent branch"
+grep -Fq 'from main' <<<"$worker_prompt" || fail "the worker was not told to use main"
+fleet run 1 || fail "the batch launcher did not resume"
+[ -z "$(grep '^session fleet-project-4 ' "$W/batch-restart-sessions" || true)" ] \
+  || fail "the dependent issue started before its blocker closed"
+expect_started 2 1; expect_started 3 1; expect_started 4 1
 
 # --- Restart: nothing starts twice, and nothing that happened is lost ---------------
 new_world
@@ -308,7 +353,8 @@ FLEET_MAX_WORKERS=1 fleet run 1 || fail "the launcher failed at its limit"
 expect_started 2 0
 
 fleet status 1 || fail "status failed"
-tail -4 "$W/out" | grep -Fq '#3 ' || fail "status does not show the workers"
+recent_status="$(tail -4 "$W/out")"
+grep -Fq '#3 ' <<<"$recent_status" || fail "status does not show the workers"
 
 # --- Without containers: every session is a process on this computer ------------------
 # Docker, the keychain and flock must not be needed.
@@ -422,7 +468,8 @@ fleet run 1 || fail "the launcher failed after an unanswered question"
 [ ! -s "$W/while-blind" ] || fail "a worker was started although its state was unknown"
 [ "$(sessions_of 2)" = 00000000-0000-4000-8000-000000000002 ] || fail "the worker lost its session"
 fleet status 1 || fail "status failed"
-tail -4 "$W/out" | grep -Fq '#2 ' || fail "status does not show the workers"
+recent_status="$(tail -4 "$W/out")"
+grep -Fq '#2 ' <<<"$recent_status" || fail "status does not show the workers"
 
 # A parent keeps its runtime: a second one could deliver a child twice.
 if FLEET_RUNTIME=container fleet run 1; then fail "the runtime of a parent changed"; fi
