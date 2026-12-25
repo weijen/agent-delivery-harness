@@ -125,6 +125,11 @@ the computer sleeps, for example when you close the lid.
 the label `ready` to each child that can start, or to a stopped child that must continue,
 then end your turn. The launcher wakes you when a child closes or its worker stops.
 
+- Lower the default worker limit only for a reason. Record it on the parent issue.
+- After each merge, mark all children that can start now as `ready` together.
+- If later children would require a long check to run again, run it at the end of
+  the parent instead. Do not delay children for checks such as ten repeated test runs.
+
 **Workers share this computer.** Use your own ports, test databases and temporary folders.
 Stop only processes that you started. Activate the GitHub account of the project before
 you use `gh`, as in every issue.

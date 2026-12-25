@@ -169,7 +169,7 @@ waiting_children() { # <children JSON>
 run() {
   local parent_issue parent batch children statuses shown="" changed nudged=0 nudge
   local sessions number state ready issue_status blockers session running waiting finishing events ended top_large
-  local worker_prompt orchestrator_prompt has_large
+  local worker_prompt orchestrator_prompt has_large wait_message
   # Only one launcher can create the file. The command line shows if its owner still
   # runs, because a process number can be reused.
   until (set -o noclobber; echo "$$" >"${STATE}/launcher") 2>/dev/null; do
@@ -243,6 +243,7 @@ run() {
     fi
 
     waiting=0 finishing=0 events="" ended=""
+    : >"${STATE}/waiting.next"
     running="$(awk -v parent="$PARENT" '$1 != parent && $2 == "running" { n++ } END { print n + 0 }' <<<"$sessions")"
     while IFS=$'\t' read -r number state ready issue_status blockers top_large; do
       [ -n "$number" ] || continue
@@ -265,7 +266,14 @@ run() {
             if [ "$batch" = true ] || [ -n "${FLEET_BATCH_PARENT:-}" ]; then
               running="$(batch_worker_count "${FLEET_BATCH_PARENT:-$PARENT}")"
             fi
-            if [ "$running" -ge "$FLEET_MAX_WORKERS" ]; then continue; fi
+            if [ "$running" -ge "$FLEET_MAX_WORKERS" ]; then
+              wait_message="#${number} is ready and waits for a free place (${running} of ${FLEET_MAX_WORKERS} workers)"
+              if [ ! -f "${STATE}/waiting" ] || ! grep -q "^#${number} " "${STATE}/waiting"; then
+                log "$wait_message"
+              fi
+              printf '%s\n' "$wait_message" >>"${STATE}/waiting.next"
+              continue
+            fi
             worker_prompt="Deliver issue #${number} as the worker in docs/parent-issues.md. If it was started before, keep the finished work and continue. Nobody can answer questions. When you finish or are blocked, call task_complete. ${WORKER_NOTE}"
             if [ "$batch" = true ]; then
               worker_prompt="${worker_prompt} This is a batch issue with no parent branch; start from main."
@@ -297,6 +305,7 @@ run() {
       ([.labels[]?.name | select(startswith("status:")) | ltrimstr("status:")] | first // "todo"),
       (.issue_dependencies_summary.blocked_by // 0), any(.labels[]?; .name == "large")] | @tsv' <<<"$children")
 
+    mv "${STATE}/waiting.next" "${STATE}/waiting"
     session="$(awk -v n="$PARENT" '$1 == n { print $2 }' <<<"$sessions")"
     if [ "$session" != running ]; then
       if [ "$parent" = closed ]; then
@@ -336,6 +345,7 @@ run() {
 
 status() {
   local number parent_issue children nested_status
+  if [ -f "${STATE}/waiting" ]; then cat "${STATE}/waiting"; fi
   session_numbers | sort -n | while read -r number; do
     printf '#%s %s\n' "$number" "$(session "$number")"
     events "$number" tool.execution_start | jq -Rrs '

@@ -477,16 +477,22 @@ grep -Fq 'STUCK: nothing is running and nothing can start' "$W/out" || fail "the
 new_world
 for i in 2 3 4 5 6 7; do issue "$i" open 0 ready; done
 steps <<'SH'
-step_1() { cp "$W/sessions" "$W/first-sessions"; ends 2; issue 2 closed 0; }
-step_2() { echo closed >"$W/parent"; ends 1; }
+step_1() { cp "$W/sessions" "$W/first-sessions"; }
+step_2() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/full"; ends 2; issue 2 closed 0; }
+step_3() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/started"; echo closed >"$W/parent"; ends 1; }
 SH
 fleet run 1 || fail "the launcher failed at the default limit"
 [ "$(cut -d' ' -f2 "$W/first-sessions" | sort | paste -sd' ' -)" = \
   'fleet-project-1 fleet-project-2 fleet-project-3 fleet-project-4 fleet-project-5 fleet-project-6' ] \
   || fail "the sixth ready worker must wait for a free slot"
 expect_started 7 1
-grep -q 'launcher started .*FLEET_MAX_WORKERS=5' "${TMP_DIR}/repo/.copilot-tracking/fleet/1/events.log" \
+events="${TMP_DIR}/repo/.copilot-tracking/fleet/1/events.log"
+grep -q 'launcher started .*FLEET_MAX_WORKERS=5' "$events" \
   || fail "the startup log omitted the default worker limit"
+wait_message='#7 is ready and waits for a free place (5 of 5 workers)'
+[ "$(grep -Fc "$wait_message" "$events")" = 1 ] || fail "the wait must be logged once across both rounds"
+grep -Fxq "$wait_message" "$W/full" || fail "status omitted the waiting child"
+if grep -Fq "$wait_message" "$W/started"; then fail "status still shows a running child as waiting"; fi
 
 # The limit counts a running child that comes later in the list.
 new_world

@@ -53,6 +53,7 @@ After any context compaction, re-read this block before any other action.
   Diagnose and repair recoverable failures; do not expand into unrelated issues.
 - Keep verification proportionate: preserve necessary negative, safety and runtime
   protection without duplicate cases or repeated gates. Do not add prose-pinning tests.
+- When coordinating agents, find out why work waits. If only a setting or the task order delays it, change that.
 
 ## Start or resume issue work
 
