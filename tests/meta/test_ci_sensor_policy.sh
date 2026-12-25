@@ -32,8 +32,8 @@ for id in python_sync python_gates python_setup; do
 	grep -Fq "if: steps.python_surface.outputs.applicable == 'true'" <<< "$(step_block "$SMOKE" "$id")" \
 		|| fail "$id is not gated on actual product applicability"
 done
-grep -Fq 'HARNESS_SENSOR_CONCURRENCY: "4"' <<< "$(step_block "$SMOKE" core_sensors)" \
-	|| fail "CI sensor suite is not configured at concurrency 4"
+grep -Fq 'HARNESS_SENSOR_CONCURRENCY: "8"' <<< "$(step_block "$SMOKE" core_sensors)" \
+	|| fail "CI sensor suite is not configured at concurrency 8"
 grep -Fq 'no_operation_mode: true' <<< "$(step_block "$RELEASE" release_plan)" \
 	|| fail "release planning can write before acceptance"
 for id in upgrade_acceptance release; do

@@ -89,7 +89,7 @@ jobs:
         id: core_sensors
         shell: bash
         env:
-          HARNESS_SENSOR_CONCURRENCY: "4"
+          HARNESS_SENSOR_CONCURRENCY: "8"
           SENSOR_DIFF_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           ./scripts/validation/validate.sh bash -euo pipefail <<'SH'
