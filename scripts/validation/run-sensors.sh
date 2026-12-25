@@ -538,7 +538,12 @@ if [ "$MODE" = "gate" ]; then
         printf 'run-sensors.sh: final applicability base discovery failed; prepare %s before final validation\n' "$base_ref" >&2
         exit 2
       fi
-      RESOLVER_ARGS=(--gate pre-pr --diff "$DIFF_BASE") ;;
+      RESOLVER_ARGS=(--gate pre-pr --diff "$DIFF_BASE")
+      if [ -e .harness-lock ] || [ -L .harness-lock ] ||
+        git cat-file -e "$DIFF_BASE:.harness-lock" 2>/dev/null ||
+        grep -Fq 'Run installed harness sensors' .github/workflows/harness-smoke.yml 2>/dev/null; then
+        RESOLVER_ARGS=(--adopter-lock .harness-lock --diff "$DIFF_BASE")
+      fi ;;
     ci) RESOLVER_ARGS=(--gate pre-pr --diff "$DIFF_BASE") ;;
     *) RESOLVER_ARGS=(--gate "$GATE") ;;
   esac
@@ -547,6 +552,12 @@ if [ "$MODE" = "gate" ]; then
     exit 2
   fi
   if [ -z "$selected_text" ]; then
+    if [ "${RESOLVER_ARGS[0]}" = --adopter-lock ] &&
+      discovered="$("${SCRIPT_DIR}/validation/affected-sensors.sh" --list)" && [ -n "$discovered" ]; then
+      printf 'run-sensors.sh: only unchanged installed sensors; publication requires a project sensor\n' >&2
+      printf 'SENSORS pre-pr head=%s scope=applicable ran=0 failed=0\n' "$HEAD_SHA"
+      exit 0
+    fi
     printf 'run-sensors.sh: no applicable sensors found for %s\n' "$GATE" >&2
     exit 1
   fi
