@@ -87,18 +87,19 @@ You can stop `run` with Ctrl+C and start it again. The sessions continue without
 It ends with an error if nothing is running and nothing can start. Sessions stop while
 the computer sleeps, for example when you close the lid.
 
-**Orchestrator.** The launcher already runs. Do not start it or any session yourself. Add the label `ready` to each child that
-can start, or to a stopped child that must continue, then end your turn. The launcher
-wakes you when a child closes or its worker stops.
+**Orchestrator.** The launcher already runs. Do not start it or any session yourself. Add
+the label `ready` to each child that can start, or to a stopped child that must continue,
+then end your turn. The launcher wakes you when a child closes or its worker stops.
 
 **Workers share this computer.** Use your own ports, test databases and temporary folders.
 Stop only processes that you started. Activate the GitHub account of the project before
 you use `gh`, as in every issue.
 
-**Know the limits.** A worker runs without permission prompts. It can reach everything that
-you can reach: your files, your accounts and the network. Text from issues can influence
-it. Use this only where you trust who can write there. If that is not enough protection,
-use containers.
+**Know the limits.** Sessions use your personal Copilot setup: default model, hooks,
+plugins and MCP servers. A worker runs without permission prompts. It can reach everything
+that you can reach: your files, your accounts and the network. Text from issues can
+influence it. Use this only where you trust who can write there. If that is not enough
+protection, use containers.
 
 | Setting | Meaning |
 | --- | --- |
