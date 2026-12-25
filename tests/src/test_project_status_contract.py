@@ -79,11 +79,13 @@ def _fake_gh(
         "    emit({'fields': state['fields'][:limit], 'totalCount': len(state['fields'])})\n"
         "elif arguments[:2] == ['project', 'field-create']:\n"
         "    name = arguments[arguments.index('--name') + 1]\n"
+        "    if os.getenv('FAIL_WRITE') == name: sys.exit(1)\n"
         "    field = {'id': name.casefold().replace(' ', '-'), 'name': name}\n"
         "    if name == 'Harness status':\n"
         "        field['options'] = [{'name': option, 'id': option.casefold().replace(' ', '-')} for option in ['To do', 'In progress', 'In review', 'Blocked', 'Done']]\n"
         "    state['fields'].append(field)\n"
         "    save()\n"
+        "    emit(field)\n"
         "elif arguments[:2] == ['project', 'item-list']:\n"
         "    emit({'items': state['items'][:limit], 'totalCount': len(state['items'])})\n"
         "elif arguments[:2] == ['project', 'item-add']:\n"
@@ -94,6 +96,7 @@ def _fake_gh(
         "    save()\n"
         "    emit({'id': item['id']})\n"
         "elif arguments[:2] == ['project', 'item-edit']:\n"
+        "    if os.getenv('FAIL_WRITE') == 'edit': sys.exit(1)\n"
         "    item = next(item for item in state['items'] if item['id'] == arguments[arguments.index('--id') + 1])\n"
         "    field_id = arguments[arguments.index('--field-id') + 1]\n"
         "    field = next(field for field in state['fields'] if field['id'] == field_id)\n"
@@ -604,6 +607,29 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
     refused = subprocess.run(command, capture_output=True, text=True, env=env)
     assert refused.returncode == 1
     assert json.loads(state_path.read_text()) == before
+
+
+def test_sync_resumes_after_partial_writes(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Example",
+        "state": "open",
+        "html_url": "https://github.com/example/project/issues/41",
+        "labels": [{"name": "status:todo"}],
+    }
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, []))
+    command = [*_github_command(tmp_path), "--format", "json"]
+    for failure, count in [("Waits for", 0), ("edit", 1)]:
+        failed = subprocess.run(
+            command, env={**env, "FAIL_WRITE": failure}, capture_output=True
+        )
+        assert failed.returncode == 1
+        state = json.loads(Path(env["BOARD_STATE"]).read_text())
+        assert len(state["items"]) == count
+        assert len(state["fields"]) == (5 if count else 1)
+    for expected in (True, False):
+        result = subprocess.run(command, env=env, capture_output=True, check=True)
+        assert (json.loads(result.stdout)["changed"] > 0) is expected
 
 
 def test_timeout_is_reported_without_connecting(tmp_path: Path) -> None:

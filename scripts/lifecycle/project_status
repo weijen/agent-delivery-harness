@@ -217,7 +217,8 @@ class GitHubProjectsTranslator:
         safe_owner = "".join(char for char in owner.lower() if char.isalnum() or char in "-_.")
         self.manifest_path = state_dir / f"{safe_owner}-{project}.json"
         self.item_ids: dict[str, str] = {}
-        self.field_ids = self._connect()
+        self.field_ids: dict[str, str] = {}
+        self._connect()
 
     def _save(self) -> None:
         data = {"project_id": self.project_id, "fields": self.field_ids, "items": self.item_ids}
@@ -233,7 +234,7 @@ class GitHubProjectsTranslator:
             raise ProjectStatusError(f"Incomplete project {key}; refusing to write.")
         return rows
 
-    def _connect(self) -> dict[str, str]:
+    def _connect(self) -> None:
         fields = self._project_records("field-list", "fields")
         required = (STATUS_FIELD, *TEXT_FIELDS)
         if self.manifest_path.exists():
@@ -243,48 +244,35 @@ class GitHubProjectsTranslator:
                 raise ProjectStatusError(
                     "The local project ownership file does not match this board."
                 )
-            current = {field.get("id") for field in fields}
             items = manifest.get("items", {})
             if not isinstance(items, dict):
                 raise ProjectStatusError("Invalid item ownership record.")
             self.item_ids = items
-            if set(ids) != set(required) or not set(ids.values()) <= current:
-                raise ProjectStatusError(
-                    "A Harness project field is missing; refusing to adopt another field."
-                )
-            return ids
+            self.field_ids = ids
 
-        existing_names = {field.get("name") for field in fields}
-        conflicts = sorted(name for name in required if name in existing_names)
-        if conflicts:
-            raise ProjectStatusError(
-                "Project fields already exist without an ownership record; "
-                f"refusing to change them: {', '.join(conflicts)}."
-            )
+        for name in required:
+            matching = [
+                f.get("id") for f in fields if str(f.get("name")).casefold() == name.casefold()
+            ]
+            expected = [self.field_ids[name]] if name in self.field_ids else []
+            if matching != expected:
+                raise ProjectStatusError(f"Missing or unowned project field: {name}.")
 
         self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
         for name in required:
+            if name in self.field_ids:
+                continue
             args = ["project", "field-create", self.project, "--owner", self.owner, "--name", name]
             args.extend(
                 ["--data-type", "SINGLE_SELECT", "--single-select-options", ",".join(OPTIONS)]
                 if name == STATUS_FIELD
                 else ["--data-type", "TEXT"]
             )
-            run_gh(*args)
-
-        fields = self._project_records("field-list", "fields")
-        field_ids = {
-            name: field_id
-            for field in fields
-            if isinstance(field.get("name"), str)
-            and (name := field["name"]) in required
-            and isinstance(field_id := field.get("id"), str)
-        }
-        if set(field_ids) != set(required):
-            raise ProjectStatusError("GitHub did not create all required Harness project fields.")
-        self.field_ids = field_ids
-        self._save()
-        return field_ids
+            field_id = _run_json(name, *args, "--format", "json").get("id")
+            if not isinstance(field_id, str):
+                raise ProjectStatusError(f"Missing ID for new field: {name}.")
+            self.field_ids[name] = field_id
+            self._save()
 
     def _set_field(
         self,

@@ -147,7 +147,7 @@ case "$1 $2" in
     [ ! -e "$W/board-down" ] || exit 1
     case "$2" in
       view) echo '{"id":"PROJECT"}' ;;
-      field-create) jq -nc --arg name "$7" '{id:$name,name:$name}' >>"$W/fields" ;;
+      field-create) jq -nc --arg name "$7" '{id:$name,name:$name}' | tee -a "$W/fields" ;;
       field-list)
         jq -s '{totalCount:length,fields:map(if .name == "Harness status" then .options=[
           {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
