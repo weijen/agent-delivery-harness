@@ -6,6 +6,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+assert_process_reaped() {
+  local pid="$1" label="$2" state
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+    state="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+    [[ "$state" == Z* ]] || fail "$label remains running: $pid"
+    sleep 0.05
+  done
+  fail "$label was not reaped: $pid"
+}
 
 FIX="${TMP}/fixture-repo"
 mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/tests/scripts"
@@ -33,13 +43,21 @@ cat >"${FIX}/tests/scripts/test_hang.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'hang output\n'
 printf '%s\n' "$TMPDIR" >"${PARALLEL_MARK:?}/hang.tmp"
+printf '%s\n' "$$" >"${PARALLEL_MARK:?}/hang.pid"
+ps -o pgid= -p "$$" | tr -d ' ' >"${PARALLEL_MARK:?}/hang.pgid"
 touch "${PARALLEL_MARK:?}/hang"
-sleep 5
+sleep 5 &
+printf '%s\n' "$!" >"${PARALLEL_MARK:?}/hang.sleep.pid"
+wait
 exit 0
 SH
 cat >"${FIX}/tests/scripts/test_after.sh" <<'SH'
 #!/usr/bin/env bash
-[ -f "${PARALLEL_MARK:?}/pass" ] && [ -f "${PARALLEL_MARK:?}/fail" ] && [ -f "${PARALLEL_MARK:?}/hang" ]
+touch "${PARALLEL_MARK:?}/after"
+SH
+cat >"${FIX}/tests/scripts/test_z_after.sh" <<'SH'
+#!/usr/bin/env bash
+touch "${PARALLEL_MARK:?}/after"
 SH
 
 git -C "$FIX" init -q -b main
@@ -56,7 +74,7 @@ run() { (cd "$FIX" && env -u HARNESS_TEST_ACTIVE HARNESS_SENSOR_TEST_TIMEOUT=1 "
 
 set +e
 out="$(run env HARNESS_SENSOR_CONCURRENCY=3 ./scripts/run-sensors.sh green \
-  --declared 'tests/scripts/test_pass.sh,tests/scripts/test_fail.sh,tests/scripts/test_hang.sh' --diff HEAD 2>&1)"
+  --declared 'tests/scripts/test_pass.sh,tests/scripts/test_fail.sh,tests/scripts/test_hang.sh,tests/scripts/test_z_after.sh' --diff HEAD 2>&1)"
 rc=$?
 set -e
 [ "$rc" = 1 ] || fail "concurrent pass/fail/hang run must fail the whole run (got $rc)"
@@ -67,11 +85,108 @@ grep -q 'failure cause' <<<"$out" || fail "failed sensor output was not included
 grep -q 'hang output' <<<"$out" || fail "hanging sensor output was not grouped"
 [ -f "$PARALLEL_MARK/pass" ] && [ -f "$PARALLEL_MARK/fail" ] && [ -f "$PARALLEL_MARK/hang" ] \
   || fail "not every selected sensor started"
+[ -f "$PARALLEL_MARK/after" ] || fail "sensor after failures/timeouts did not run"
+assert_output_block() {
+  local sensor="$1" content="$2"
+  awk -v sensor="$sensor" -v content="$content" '
+    $0 == "OUTPUT BEGIN " sensor { in_block=1; next }
+    $0 == "OUTPUT END " sensor { in_block=0 }
+    in_block && $0 == content { found=1 }
+    END { exit !found }
+  ' <<<"$out"
+}
+assert_output_block tests/scripts/test_pass.sh 'pass output' \
+  || fail "passing test output was not printed in its own block"
+assert_output_block tests/scripts/test_fail.sh 'failure cause' \
+  || fail "failed test output was not printed in its own block"
+assert_output_block tests/scripts/test_hang.sh 'hang output' \
+  || fail "timed-out test output was not printed in its own block"
 pass_tmp="$(cat "$PARALLEL_MARK/pass.tmp")"
 fail_tmp="$(cat "$PARALLEL_MARK/fail.tmp")"
 hang_tmp="$(cat "$PARALLEL_MARK/hang.tmp")"
 [ "$pass_tmp" != "$fail_tmp" ] && [ "$pass_tmp" != "$hang_tmp" ] && [ "$fail_tmp" != "$hang_tmp" ] \
   || fail "concurrent sensors did not receive isolated temporary directories"
+hang_pid="$(cat "$PARALLEL_MARK/hang.pid")"
+hang_pgid="$(cat "$PARALLEL_MARK/hang.pgid")"
+[ "$hang_pgid" = "$hang_pid" ] || fail "sensor does not run in its own process group"
+hang_sleep_pid="$(cat "$PARALLEL_MARK/hang.sleep.pid")"
+assert_process_reaped "$hang_pid" "timed-out sensor"
+assert_process_reaped "$hang_sleep_pid" "timed-out sensor child"
+
+cat >"${FIX}/tests/scripts/test_overlap_a.sh" <<'SH'
+#!/usr/bin/env bash
+exec bash "$(dirname "$0")/overlap_helper.sh"
+SH
+cat >"${FIX}/tests/scripts/test_overlap_b.sh" <<'SH'
+#!/usr/bin/env bash
+exec bash "$(dirname "$0")/overlap_helper.sh"
+SH
+cat >"${FIX}/tests/scripts/test_overlap_c.sh" <<'SH'
+#!/usr/bin/env bash
+exec bash "$(dirname "$0")/overlap_helper.sh"
+SH
+cat >"${FIX}/tests/scripts/overlap_helper.sh" <<'SH'
+#!/usr/bin/env bash
+lock="${PARALLEL_MARK:?}/overlap.lock"
+while ! mkdir "$lock" 2>/dev/null; do sleep 0.01; done
+active_file="$PARALLEL_MARK/overlap.active"
+max_file="$PARALLEL_MARK/overlap.max"
+active="$(cat "$active_file" 2>/dev/null || printf '0')"
+active=$((active + 1))
+printf '%s\n' "$active" >"$active_file"
+max="$(cat "$max_file" 2>/dev/null || printf '0')"
+[ "$active" -le "$max" ] || printf '%s\n' "$active" >"$max_file"
+rmdir "$lock"
+sleep 0.2
+while ! mkdir "$lock" 2>/dev/null; do sleep 0.01; done
+active="$(cat "$active_file")"
+printf '%s\n' "$((active - 1))" >"$active_file"
+rmdir "$lock"
+SH
+git -C "$FIX" add tests/scripts/test_overlap_a.sh tests/scripts/test_overlap_b.sh \
+  tests/scripts/test_overlap_c.sh tests/scripts/overlap_helper.sh
+git -C "$FIX" commit -q -m overlap-fixtures
+rm -f "$PARALLEL_MARK/overlap.active" "$PARALLEL_MARK/overlap.max" \
+  "$PARALLEL_MARK/overlap-a" "$PARALLEL_MARK/overlap-b" "$PARALLEL_MARK/overlap-active" "$PARALLEL_MARK/overlap-observed"
+run env HARNESS_SENSOR_CONCURRENCY=2 HARNESS_SENSOR_TEST_TIMEOUT=2 ./scripts/run-sensors.sh green \
+  --declared 'tests/scripts/test_overlap_a.sh,tests/scripts/test_overlap_b.sh,tests/scripts/test_overlap_c.sh' --diff HEAD >/dev/null \
+  || fail "two-worker overlap fixture failed"
+[ "$(cat "$PARALLEL_MARK/overlap.max")" = 2 ] || fail "two-worker limit did not overlap exactly two sensors"
+
+rm -f "$PARALLEL_MARK/overlap.active" "$PARALLEL_MARK/overlap.max" \
+  "$PARALLEL_MARK/overlap-a" "$PARALLEL_MARK/overlap-b" "$PARALLEL_MARK/overlap-active" "$PARALLEL_MARK/overlap-observed"
+run env HARNESS_SENSOR_CONCURRENCY=1 HARNESS_SENSOR_TEST_TIMEOUT=2 ./scripts/run-sensors.sh green \
+  --declared 'tests/scripts/test_overlap_a.sh,tests/scripts/test_overlap_b.sh,tests/scripts/test_overlap_c.sh' --diff HEAD >/dev/null \
+  || fail "sequential overlap fixture failed"
+[ "$(cat "$PARALLEL_MARK/overlap.max")" = 1 ] || fail "sequential mode overlapped sensors"
+
+cat >"${FIX}/tests/scripts/test_interrupt.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$$" >"${PARALLEL_MARK:?}/interrupt.pid"
+ps -o pgid= -p "$$" | tr -d ' ' >"${PARALLEL_MARK:?}/interrupt.pgid"
+touch "${PARALLEL_MARK:?}/interrupt-started"
+sleep 30 &
+printf '%s\n' "$!" >"${PARALLEL_MARK:?}/interrupt.sleep.pid"
+wait
+SH
+git -C "$FIX" add tests/scripts/test_interrupt.sh
+git -C "$FIX" commit -q -m interrupt-fixture
+(cd "$FIX" && exec env HARNESS_SENSOR_CONCURRENCY=1 HARNESS_SENSOR_TEST_TIMEOUT=30 \
+  ./scripts/run-sensors.sh green --declared tests/scripts/test_interrupt.sh --diff HEAD >"$PARALLEL_MARK/interrupt.log" 2>&1) &
+interrupt_runner=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [ -f "$PARALLEL_MARK/interrupt-started" ] && break
+  sleep 0.05
+done
+[ -f "$PARALLEL_MARK/interrupt.pid" ] || fail "interruption fixture did not start"
+kill -TERM "$interrupt_runner" 2>/dev/null || true
+wait "$interrupt_runner" 2>/dev/null || true
+interrupt_pid="$(cat "$PARALLEL_MARK/interrupt.pid")"
+interrupt_pgid="$(cat "$PARALLEL_MARK/interrupt.pgid")"
+[ "$interrupt_pgid" = "$interrupt_pid" ] || fail "interrupted sensor was not in its own process group"
+interrupt_sleep_pid="$(cat "$PARALLEL_MARK/interrupt.sleep.pid")"
+assert_process_reaped "$interrupt_pid" "interrupted sensor"
+assert_process_reaped "$interrupt_sleep_pid" "interrupted sensor child"
 
 rm -rf "${FIX}/tests/scripts"
 mkdir -p "${FIX}/tests/scripts"
@@ -106,6 +221,8 @@ second_pos="$(grep -bn '^SENSOR tests/scripts/test_first.sh ' <<<"$out" | cut -d
 evidence="$FIX/.copilot-tracking/issues/issue-669/sensor-evidence.jsonl"
 [ -f "$evidence" ] || fail "sequential green run did not record evidence"
 seq_rows="$(wc -l <"$evidence" | tr -d ' ')"
+seq_row="$(tail -n1 "$evidence")"
+seq_diag="$(sed -n 's/^DIAGNOSTICS //p' <<<"$out" | head -n1)"
 conc_out="$(run env HARNESS_SENSOR_CONCURRENCY=2 ./scripts/run-sensors.sh green \
   --declared 'tests/scripts/test_first.sh,tests/scripts/test_second.sh' --diff HEAD 2>&1)" \
   || fail "parallel mode regressed on the passing fixtures"
@@ -113,5 +230,24 @@ grep -q '^SENSORS green .* scope=scoped ran=2 failed=0$' <<<"$conc_out" \
   || fail "parallel summary differs from sequential summary"
 [ "$(wc -l <"$evidence" | tr -d ' ')" = "$((seq_rows + 1))" ] \
   || fail "parallel pass did not append one evidence row"
+conc_row="$(tail -n1 "$evidence")"
+conc_diag="$(sed -n 's/^DIAGNOSTICS //p' <<<"$conc_out" | head -n1)"
+for field in head mode scope ran failed schema_version; do
+  [ "$(jq -r --arg field "$field" '.[$field]' <<<"$seq_row")" = \
+    "$(jq -r --arg field "$field" '.[$field]' <<<"$conc_row")" ] \
+    || fail "evidence parity changed field: $field"
+done
+seq_result="$(tail -n +2 "$seq_diag" | cut -f1,3 | sort)"
+conc_result="$(tail -n +2 "$conc_diag" | cut -f1,3 | sort)"
+[ "$seq_result" = "$conc_result" ] || fail "diagnostic identities/statuses differ between sequential and parallel runs"
+assert_timing_fields() {
+  awk -F '\t' '
+    NR == 1 { if ($2 != "elapsed_ms") invalid=1; next }
+    $2 !~ /^[0-9]+$/ { invalid=1 }
+    END { exit invalid || NR < 2 }
+  ' "$1"
+}
+assert_timing_fields "$seq_diag" || fail "sequential diagnostics lost elapsed timing fields"
+assert_timing_fields "$conc_diag" || fail "parallel diagnostics lost elapsed timing fields"
 
 printf 'PASS: concurrent scheduling and pass/fail/hang cleanup contract\n'

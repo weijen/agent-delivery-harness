@@ -46,7 +46,12 @@ grep -Fq "log=${log}" "$OUT" || fail "complete log location missing"
 
 SENSOR_RESULT=0 run || fail "successful sensor failed"
 ! grep -q '^  | ' "$OUT" || fail "successful run emitted a failure excerpt"
-! grep -q FIRST-CAUSE "$OUT" || fail "successful output was dumped"
+awk '
+  $0 == "OUTPUT BEGIN tests/scripts/test_failure.sh" { in_block=1; next }
+  $0 == "OUTPUT END tests/scripts/test_failure.sh" { in_block=0 }
+  in_block && $0 == "FIRST-CAUSE expected 42 but got 41" { found=1 }
+  END { exit !found }
+' "$OUT" || fail "successful output was not printed in a grouped, sanitized block"
 [ "$(wc -l <"$EXECUTIONS")" -eq 2 ] || fail "successful diagnostics changed execution count"
 
 parent="${REPO}/.copilot-tracking/issues/issue-484"

@@ -30,11 +30,56 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/lib/test-budget-lib.sh
 source "${SCRIPT_DIR}/lib/test-budget-lib.sh"
 if [ -z "${HARNESS_TEST_SESSION:-}" ]; then
-  budget_session bash "${BASH_SOURCE[0]}" "$@"
-  exit $?
+  set -m
+  budget_session bash "${BASH_SOURCE[0]}" "$@" &
+  SESSION_PID=$!
+  # Invoked indirectly by the INT/TERM trap.
+  # shellcheck disable=SC2329
+  runner_session_cleanup() {
+    trap - INT TERM
+    kill -TERM -- "-$SESSION_PID" 2>/dev/null || true
+    budget_sleep 1
+    kill -KILL -- "-$SESSION_PID" 2>/dev/null || true
+    wait "$SESSION_PID" 2>/dev/null || true
+    exit 130
+  }
+  trap 'runner_session_cleanup' INT TERM
+  SESSION_STATUS=0
+  wait "$SESSION_PID" || SESSION_STATUS=$?
+  trap - INT TERM
+  exit "$SESSION_STATUS"
 fi
 budget_valid || exit 1
 [ ! -f "$HARNESS_TEST_SESSION/timeout" ] || exit 124
+
+ACTIVE_GATE_PID=""
+runner_gate_cleanup() {
+  local cleanup_pid
+  trap - INT TERM
+  kill -TERM -- "-$ACTIVE_GATE_PID" 2>/dev/null || true
+  (
+    budget_sleep 5
+    kill -KILL -- "-$ACTIVE_GATE_PID" 2>/dev/null || true
+  ) &
+  cleanup_pid=$!
+  wait "$ACTIVE_GATE_PID" 2>/dev/null || true
+  kill -TERM -- "-$cleanup_pid" 2>/dev/null || true
+  wait "$cleanup_pid" 2>/dev/null || true
+  exit 130
+}
+
+run_budgeted() {
+  local rc=0
+  set -m
+  "$@" &
+  ACTIVE_GATE_PID=$!
+  trap 'runner_gate_cleanup' INT TERM
+  wait "$ACTIVE_GATE_PID" || rc=$?
+  trap - INT TERM
+  ACTIVE_GATE_PID=""
+  set +m
+  return "$rc"
+}
 
 # Guarded source: evidence recording (issue #441) reuses the trace-lib issue
 # and main-root resolution; a missing trace-lib.sh only disables recording.
@@ -197,15 +242,15 @@ diagnostics_excerpt() { # <sensor> <sanitized-log>
 
 run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   local scope="$1" label="$2"; shift 2
-  local failed=0 ran=0 summary t log start elapsed status concurrency
+  local failed=0 ran=0 summary t log elapsed status concurrency
   local name
-  local history latest rank result_dir raw status_file temp_dir pid
-  local -a selected=("$@") ordered=() clean_env=() worker_pids=() worker_indices=() worker_statuses=()
+  local history latest rank result_dir raw status_file pid candidate
+  local -a selected=("$@") ordered=() clean_env=() worker_pids=()
   # Lifecycle inputs belong to the caller's command, never to a sensor. The
   # runner keeps them because TRACE_ISSUE decides where evidence is recorded.
   while IFS= read -r name; do
     case "$name" in
-      TRACE_*|RELEASE_*|REQUIRE_*|ARM_*|REVIEW_GATE_*|SKIP_*|POST_PR_*|CREATE_PR_*|HARNESS_BASE_BRANCH|ABANDONED|FORCE|DELETE_BRANCH)
+      TRACE_*|RELEASE_*|REQUIRE_*|ARM_*|REVIEW_GATE_*|SKIP_*|POST_PR_*|CREATE_PR_*|HARNESS_BASE_BRANCH|HARNESS_SENSOR_CONCURRENCY|HARNESS_SENSOR_TEST_TIMEOUT|ABANDONED|FORCE|DELETE_BRANCH)
         clean_env+=(-u "$name") ;;
     esac
   done < <(compgen -e)
@@ -243,59 +288,125 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   result_dir="$(mktemp -d "${TMPDIR:-/tmp}/harness-sensors.XXXXXX")" \
     || { printf 'run-sensors.sh: cannot create parallel worker storage\n' >&2; return 2; }
 
-  sensor_worker() { # <index> <sensor>
+  sensor_worker() ( # <index> <sensor>
     local index="$1"
     local t="$2"
     local raw="$result_dir/$index.raw"
     local status_file="$result_dir/$index.status"
     local elapsed_file="$result_dir/$index.elapsed"
-    temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/harness-sensor.XXXXXX")" || {
+    local sensor_pid="" timer_pid="" timeout_file="$result_dir/$index.timeout"
+    local test_timeout="${HARNESS_SENSOR_TEST_TIMEOUT:-300}" start_ms status_code=0 worker_temp=""
+    # Invoked indirectly by the INT/TERM trap.
+    # shellcheck disable=SC2329
+    worker_cleanup() {
+      trap - INT TERM
+      [ -z "$sensor_pid" ] || kill -TERM -- "-$sensor_pid" 2>/dev/null || true
+      [ -z "$timer_pid" ] || kill -TERM -- "-$timer_pid" 2>/dev/null || true
+      budget_sleep 1
+      [ -z "$sensor_pid" ] || kill -KILL -- "-$sensor_pid" 2>/dev/null || true
+      [ -z "$timer_pid" ] || kill -KILL -- "-$timer_pid" 2>/dev/null || true
+      [ -z "$sensor_pid" ] || wait "$sensor_pid" 2>/dev/null || true
+      [ -z "$timer_pid" ] || wait "$timer_pid" 2>/dev/null || true
+      [ -z "$worker_temp" ] || rm -rf "$worker_temp"
+      exit 130
+    }
+    trap worker_cleanup INT TERM
+    set -m
+    if ! [[ "$test_timeout" =~ ^[1-9][0-9]*$ ]]; then
+      printf 'run-sensors.sh: invalid HARNESS_SENSOR_TEST_TIMEOUT=%s for %s\n' "$test_timeout" "$t" >&2
+      printf '2\n' >"$status_file"
+      printf '0\n' >"$elapsed_file"
+      exit 2
+    fi
+    worker_temp="$(mktemp -d "${TMPDIR:-/tmp}/harness-sensor.XXXXXX")" || {
       printf 'run-sensors.sh: cannot isolate temporary storage for %s\n' "$t" >&2
       printf '2\n' >"$status_file"
       printf '0\n' >"$elapsed_file"
-      return 2
+      exit 2
     }
-    start="$(diagnostics_now_ms)"
+    start_ms="$(diagnostics_now_ms)"
     set +e
-    TMPDIR="$temp_dir" budget_run "$t" env ${clean_env[@]+"${clean_env[@]}"} bash "${REPO_ROOT}/${t}" >"$raw" 2>&1
-    status=$?
+    TMPDIR="$worker_temp" env ${clean_env[@]+"${clean_env[@]}"} bash "${REPO_ROOT}/${t}" >"$raw" 2>&1 &
+    sensor_pid=$!
+    printf '%s\n' "$sensor_pid" >"$result_dir/$index.sensor_pid"
+    (
+      budget_sleep "$test_timeout"
+      : >"$timeout_file"
+      kill -TERM -- "-$sensor_pid" 2>/dev/null || true
+      budget_sleep 1
+      kill -KILL -- "-$sensor_pid" 2>/dev/null || true
+    ) &
+    timer_pid=$!
+    wait "$sensor_pid"
+    status_code=$?
     set -e
-    elapsed="$(( $(diagnostics_now_ms) - start ))"
+    kill -TERM -- "-$timer_pid" 2>/dev/null || true
+    wait "$timer_pid" 2>/dev/null || true
+    timer_pid=""
+    sensor_pid=""
+    elapsed="$(( $(diagnostics_now_ms) - start_ms ))"
     [ "$elapsed" -ge 0 ] || elapsed=0
-    rm -rf "$temp_dir"
-    printf '%s\n' "$status" >"$status_file"
+    if [ -f "$timeout_file" ]; then
+      status_code=124
+      printf 'TIMEOUT test_timeout_seconds=%s sensor=%s\n' "$test_timeout" "$t" >>"$raw"
+    fi
+    rm -rf "$worker_temp"
+    worker_temp=""
+    printf '%s\n' "$status_code" >"$status_file"
     printf '%s\n' "$elapsed" >"$elapsed_file"
-  }
+  )
 
   reap_worker() {
-    local pid="$1" index="$2"
+    local pid="$1"
     wait "$pid" || true
-    worker_statuses+=("$(cat "$result_dir/$index.status" 2>/dev/null || printf '2')")
   }
 
   ran=0
   active=0
   worker_pids=()
-  worker_indices=()
-  worker_statuses=()
+  # Invoked indirectly by the INT/TERM trap.
+  # shellcheck disable=SC2329
+  runner_cleanup() {
+    local worker_pid sensor_pid sensor_file
+    trap - INT TERM
+    for worker_pid in "${worker_pids[@]}"; do
+      kill -TERM -- "-$worker_pid" 2>/dev/null || true
+    done
+    for sensor_file in "$result_dir"/*.sensor_pid; do
+      [ -f "$sensor_file" ] || continue
+      sensor_pid="$(cat "$sensor_file" 2>/dev/null || true)"
+      [ -n "$sensor_pid" ] && kill -TERM -- "-$sensor_pid" 2>/dev/null || true
+    done
+    budget_sleep 1
+    for worker_pid in "${worker_pids[@]}"; do
+      kill -KILL -- "-$worker_pid" 2>/dev/null || true
+      wait "$worker_pid" 2>/dev/null || true
+    done
+    for sensor_file in "$result_dir"/*.sensor_pid; do
+      [ -f "$sensor_file" ] || continue
+      sensor_pid="$(cat "$sensor_file" 2>/dev/null || true)"
+      [ -n "$sensor_pid" ] && kill -KILL -- "-$sensor_pid" 2>/dev/null || true
+    done
+    [ -z "$result_dir" ] || rm -rf "$result_dir"
+  }
+  set -m
+  trap 'runner_cleanup; exit 130' INT TERM
   for t in "${ordered[@]}"; do
+    budget_phase "$t"
     ran=$((ran + 1))
     sensor_worker "$ran" "$t" &
     pid=$!
     worker_pids+=("$pid")
-    worker_indices+=("$ran")
     active=$((active + 1))
     if [ "$active" -ge "$concurrency" ]; then
-      reap_worker "${worker_pids[0]}" "${worker_indices[0]}"
+      reap_worker "${worker_pids[0]}"
       worker_pids=("${worker_pids[@]:1}")
-      worker_indices=("${worker_indices[@]:1}")
       active=$((active - 1))
     fi
   done
   while [ "$active" -gt 0 ]; do
-    reap_worker "${worker_pids[0]}" "${worker_indices[0]}"
+    reap_worker "${worker_pids[0]}"
     worker_pids=("${worker_pids[@]:1}")
-    worker_indices=("${worker_indices[@]:1}")
     active=$((active - 1))
   done
 
@@ -329,9 +440,6 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
     fi
     printf 'SENSOR %s elapsed_ms=%s exit_status=%s log=%s\n' "$t" "$elapsed" "$status" "$log"
     if [ "$status" -ne 0 ] && [ -f "$log" ] && [ "$log" != unavailable ]; then
-      printf 'OUTPUT BEGIN %s\n' "$t"
-      cat "$log"
-      printf 'OUTPUT END %s\n' "$t"
       diagnostics_excerpt "$t" "$log"
     fi
     if [ -n "$DIAGNOSTICS_DIR" ]; then
@@ -339,8 +447,15 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
         >>"${DIAGNOSTICS_DIR}/sensors.tsv" \
         || printf 'run-sensors.sh: diagnostic index write failed for %s (sensor exit=%s)\n' "$t" "$status" >&2
     fi
+    if [ -f "$log" ] && [ "$log" != unavailable ]; then
+      printf 'OUTPUT BEGIN %s\n' "$t"
+      cat "$log"
+      printf 'OUTPUT END %s\n' "$t"
+    fi
   done
   rm -rf "$result_dir"
+  trap - INT TERM
+  set +m
   summary="SENSORS ${label} head=${HEAD_SHA} scope=${scope} ran=${ran} failed=${failed}"
   printf '%s\n' "$summary"
   [ "${HARNESS_TEST_SESSION:-}" = "" ] || [ ! -f "$HARNESS_TEST_SESSION/timeout" ] || return 124
@@ -428,7 +543,7 @@ if [ "$MODE" = "gate" ]; then
     exit 1
   fi
   mapfile -t ALL <<<"$selected_text"
-  run_list applicable "$GATE" "${ALL[@]}"
+  run_budgeted budget_run "sensors:${GATE}" run_list applicable "$GATE" "${ALL[@]}"
   record_evidence "$GATE" applicable "${#ALL[@]}" 0
   exit 0
 fi
@@ -457,5 +572,5 @@ if [ -z "$RESOLVED" ]; then
 fi
 
 mapfile -t SCOPED <<< "$RESOLVED"
-run_list scoped green "${SCOPED[@]}"
+run_budgeted budget_run sensors:green run_list scoped green "${SCOPED[@]}"
 record_evidence green scoped "${#SCOPED[@]}" 0
