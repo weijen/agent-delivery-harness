@@ -13,6 +13,13 @@ from uuid import uuid4
 
 import pytest
 
+from project_status_fixture import (
+    _fake_environment,
+    _fake_gh,
+    _github_command,
+    assert_card,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 
@@ -270,6 +277,36 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert text_item["waits_for"] == [blocker_number]
         assert text_item["parent"] == board_item.get("parent")
         assert text_item["pull_request"] == board_item.get("pull request", "")
+        assert_card(board_item, text_item)
+
+        # Replay only the view's public fields, never raw issues or remote IDs.
+        source = {key: issue[key] for key in ("number", "title", "html_url", "state")}
+        source["labels"] = [
+            {"name": label["name"]}
+            for label in issue["labels"]
+            if label["name"].startswith("status:")
+        ]
+        source["parent"] = {"html_url": parent["html_url"]}
+        if pull_request_url:
+            source["pull_request"] = {"html_url": pull_request_url}
+        links = [{"number": b["number"], "html_url": b["html_url"]} for b in blockers]
+        env = _fake_environment(tmp_path, _fake_gh(tmp_path, source, links))
+        replay = _github_command(tmp_path)
+        replay[-1] = str(issue_number)
+        replay.extend(["--format", "json"])
+        subprocess.run(replay, check=True, capture_output=True, env=env)
+        state_file = Path(env["BOARD_STATE"])
+        state = json.loads(state_file.read_text())
+        simulated = state["items"][0]
+        assert_card(simulated, text_item)
+        recorded = {key: board_item[key] for key in simulated["fields"]}
+        assert recorded == simulated["fields"]
+        state["items"] = [
+            {"id": simulated["id"], "content": simulated["content"], **recorded}
+        ]
+        state_file.write_text(json.dumps(state))
+        repeated = subprocess.run(replay, check=True, capture_output=True, env=env)
+        assert json.loads(repeated.stdout)["changed"] == 0
 
         second = subprocess.run(sync_args, check=False, capture_output=True, text=True)
         assert second.returncode == 0, second.stderr

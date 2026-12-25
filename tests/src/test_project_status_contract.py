@@ -10,143 +10,39 @@ from pathlib import Path
 
 import pytest
 
+from project_status_fixture import (
+    assert_card,
+    _fake_environment,
+    _fake_gh,
+    _github_command,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 
 
-def _fake_gh(
-    tmp_path: Path, issue: dict[str, object], blockers: list[dict[str, object]]
-) -> Path:
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    issue_file = tmp_path / "issue.json"
-    issue_data = dict(issue)
-    parent = issue_data.pop("parent", None)
-    pull_request = issue_data.pop("pull_request", None)
-    issue_file.write_text(json.dumps(issue_data))
-    blockers_file = tmp_path / "blockers.json"
-    blockers_file.write_text(json.dumps(blockers))
-    (tmp_path / "parent.json").write_text(json.dumps(parent))
-    timeline = (
-        []
-        if pull_request is None
-        else [
-            {
-                "event": "cross-referenced",
-                "source": {"issue": {"pull_request": pull_request}},
-            }
-        ]
-    )
-    (tmp_path / "timeline.json").write_text(json.dumps(timeline))
-    executable = fake_bin / "gh"
-    executable.write_text(
-        "#!/usr/bin/env python3\n"
-        "import json\n"
-        "import os\n"
-        "import sys\n"
-        "import time\n"
-        "from pathlib import Path\n"
-        "arguments = sys.argv[1:]\n"
-        "limit = int(arguments[arguments.index('--limit') + 1]) if '--limit' in arguments else 30\n"
-        "state_path = Path(os.environ['BOARD_STATE'])\n"
-        "state = json.loads(state_path.read_text()) if state_path.exists() else {'fields': [], 'items': []}\n"
-        "def save():\n"
-        "    state_path.write_text(json.dumps(state, sort_keys=True))\n"
-        "def emit(value):\n"
-        "    print(json.dumps(value))\n"
-        "if os.environ.get('GH_FAIL') == '1':\n"
-        "    print('HTTP 403: Forbidden', file=sys.stderr)\n"
-        "    raise SystemExit(1)\n"
-        "if os.environ.get('GH_SLOW') == '1':\n"
-        "    time.sleep(40)\n"
-        "if arguments[0] == 'api' and arguments[-1].endswith('/blocked_by'):\n"
-        "    print(Path(os.environ['BLOCKERS_FILE']).read_text())\n"
-        "elif arguments[0] == 'api' and arguments[-1].startswith('repos/') and arguments[-1].count('/') == 2:\n"
-        "    emit({'private': os.environ.get('REPO_PRIVATE') == '1'})\n"
-        "elif arguments[0] == 'api' and arguments[-1].endswith('/parent'):\n"
-        "    parent = Path(os.environ['PARENT_FILE']).read_text()\n"
-        "    if parent == 'null':\n"
-        "        print('gh: Not Found (HTTP 404)', file=sys.stderr)\n"
-        "        raise SystemExit(1)\n"
-        "    print(parent)\n"
-        "elif arguments[0] == 'api' and '/timeline?' in arguments[-1]:\n"
-        "    print(Path(os.environ['TIMELINE_FILE']).read_text())\n"
-        "elif arguments[0] == 'api':\n"
-        "    print(Path(os.environ['ISSUE_FILE']).read_text())\n"
-        "elif arguments[:2] == ['project', 'view']:\n"
-        "    emit({'id': 'project-id'})\n"
-        "elif arguments[:2] == ['project', 'field-list']:\n"
-        "    emit({'fields': state['fields'][:limit], 'totalCount': len(state['fields'])})\n"
-        "elif arguments[:2] == ['project', 'field-create']:\n"
-        "    name = arguments[arguments.index('--name') + 1]\n"
-        "    if os.getenv('FAIL_WRITE') == name: sys.exit(1)\n"
-        "    field = {'id': name.casefold().replace(' ', '-'), 'name': name}\n"
-        "    if name == 'Harness status':\n"
-        "        field['options'] = [{'name': option, 'id': option.casefold().replace(' ', '-')} for option in ['To do', 'In progress', 'In review', 'Blocked', 'Done']]\n"
-        "    state['fields'].append(field)\n"
-        "    save()\n"
-        "    emit(field)\n"
-        "elif arguments[:2] == ['project', 'item-list']:\n"
-        "    emit({'items': state['items'][:limit], 'totalCount': len(state['items'])})\n"
-        "elif arguments[:2] == ['project', 'item-add']:\n"
-        "    url = arguments[arguments.index('--url') + 1]\n"
-        "    issue = json.loads(Path(os.environ['ISSUE_FILE']).read_text())\n"
-        "    item = {'id': f'item-{len(state[\"items\"]) + 1}', 'url': url, 'content': {'url': url, 'title': issue['title']}, 'fields': {}}\n"
-        "    state['items'].append(item)\n"
-        "    save()\n"
-        "    emit({'id': item['id']})\n"
-        "elif arguments[:2] == ['project', 'item-edit']:\n"
-        "    if os.getenv('FAIL_WRITE') == 'edit': sys.exit(1)\n"
-        "    item = next(item for item in state['items'] if item['id'] == arguments[arguments.index('--id') + 1])\n"
-        "    field_id = arguments[arguments.index('--field-id') + 1]\n"
-        "    field = next(field for field in state['fields'] if field['id'] == field_id)\n"
-        "    if '--single-select-option-id' in arguments:\n"
-        "        option_id = arguments[arguments.index('--single-select-option-id') + 1]\n"
-        "        value = next(option['name'] for option in field['options'] if option['id'] == option_id)\n"
-        "    else:\n"
-        "        value = arguments[arguments.index('--text') + 1]\n"
-        "    item['fields'][field['name'].casefold()] = value\n"
-        "    save()\n"
-        "else:\n"
-        "    raise SystemExit(f'unexpected fake gh command: {arguments!r}')\n"
-    )
-    executable.chmod(0o755)
-    return fake_bin
-
-
-def _github_command(tmp_path: Path) -> list[str]:
-    return [
-        sys.executable,
-        str(SCRIPT),
-        "sync",
-        "--tool",
-        "github",
-        "--owner",
-        "example",
-        "--repo",
-        "example/project",
-        "--project",
-        "7",
-        "--state-dir",
-        str(tmp_path / "ownership"),
-        "--issue",
-        "41",
-    ]
-
-
-def _fake_environment(tmp_path: Path, fake_bin: Path) -> dict[str, str]:
-    env = os.environ.copy()
-    env.update(
-        {
-            "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
-            "ISSUE_FILE": str(tmp_path / "issue.json"),
-            "BLOCKERS_FILE": str(tmp_path / "blockers.json"),
-            "PARENT_FILE": str(tmp_path / "parent.json"),
-            "TIMELINE_FILE": str(tmp_path / "timeline.json"),
-            "BOARD_STATE": str(tmp_path / "board.json"),
-        }
-    )
-    return env
+@pytest.mark.parametrize("key", ["harness status", "parent", "pull request"])
+def test_contract_rejects_corrupted_board_values(key: str) -> None:
+    expected = {
+        "number": 41,
+        "title": "Example",
+        "url": "example/issues/41",
+        "status": "To do",
+        "waits_for": [40],
+        "parent": "example/issues/39",
+        "pull_request": "example/pull/42",
+    }
+    card: dict[str, object] = {
+        "content": {"title": "Example", "url": "example/issues/41"},
+        "harness status": "To do",
+        "waits for": "#40 example/issues/40",
+        "parent": "example/issues/39",
+        "pull request": "example/pull/42",
+    }
+    assert_card(card, expected)
+    card[key] = "Done" if key == "harness status" else ""
+    with pytest.raises(AssertionError):
+        assert_card(card, expected)
 
 
 def test_text_file_translator_writes_normalized_issue_idempotently(
@@ -300,26 +196,19 @@ def test_shared_status_and_relationship_contract(
     assert json.loads(first.stdout)["changed"] > 0
     saved = json.loads(saved_path.read_text())
     board_item = saved["items"][0]
+    expected = {
+        "number": 41,
+        "title": issue["title"],
+        "url": issue["html_url"],
+        "status": expected_status,
+        "waits_for": [40],
+        "parent": "https://github.com/example/project/issues/39",
+        "pull_request": "https://github.com/example/project/pull/42",
+    }
     if tool == "text-file":
-        normalized = board_item
+        assert board_item == expected
     else:
-        fields = board_item["fields"]
-        normalized = {
-            "number": 41,
-            "title": board_item["content"]["title"],
-            "url": board_item["url"],
-            "status": fields["harness status"],
-            "waits_for": [40] if "#40" in fields["waits for"] else [],
-            "parent": fields["parent"],
-            "pull_request": fields["pull request"],
-        }
-    assert normalized["number"] == 41
-    assert normalized["title"] == issue["title"]
-    assert normalized["url"] == issue["html_url"]
-    assert normalized["status"] == expected_status
-    assert normalized["waits_for"] == [40]
-    assert normalized["parent"] == "https://github.com/example/project/issues/39"
-    assert normalized["pull_request"] == "https://github.com/example/project/pull/42"
+        assert_card(board_item, expected)
 
     second = subprocess.run(
         command, check=False, capture_output=True, text=True, env=env
@@ -409,7 +298,13 @@ def test_issue_without_parent_remains_syncable(tmp_path: Path) -> None:
     assert json.loads(board_file.read_text())["items"][0]["parent"] == ""
 
 
-def test_access_failure_is_reported_without_connecting(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize(
+    ("failure", "message"), [("GH_FAIL", "HTTP 403: Forbidden"), ("GH_SLOW", "timeout")]
+)
+def test_source_failure_before_connecting(
+    tmp_path: Path, tool: str, failure: str, message: str
+) -> None:
     fake_bin = _fake_gh(tmp_path, {}, [])
     env = os.environ.copy()
     env.update(
@@ -420,16 +315,17 @@ def test_access_failure_is_reported_without_connecting(tmp_path: Path) -> None:
             "PARENT_FILE": str(tmp_path / "parent.json"),
             "TIMELINE_FILE": str(tmp_path / "timeline.json"),
             "BOARD_STATE": str(tmp_path / "board.json"),
-            "GH_FAIL": "1",
+            failure: "1",
         }
     )
 
-    result = subprocess.run(
-        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
-    )
+    target = tmp_path / "status.json"
+    command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True, env=env)
 
     assert result.returncode == 1
-    assert "HTTP 403: Forbidden" in result.stderr
+    assert message in result.stderr
+    assert not target.exists()
     assert not Path(env["BOARD_STATE"]).exists()
 
 
@@ -634,27 +530,3 @@ def test_sync_resumes_after_partial_writes(tmp_path: Path) -> None:
     for expected in (True, False):
         result = subprocess.run(command, env=env, capture_output=True, check=True)
         assert (json.loads(result.stdout)["changed"] > 0) is expected
-
-
-def test_timeout_is_reported_without_connecting(tmp_path: Path) -> None:
-    fake_bin = _fake_gh(tmp_path, {}, [])
-    env = os.environ.copy()
-    env.update(
-        {
-            "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
-            "ISSUE_FILE": str(tmp_path / "issue.json"),
-            "BLOCKERS_FILE": str(tmp_path / "blockers.json"),
-            "PARENT_FILE": str(tmp_path / "parent.json"),
-            "TIMELINE_FILE": str(tmp_path / "timeline.json"),
-            "BOARD_STATE": str(tmp_path / "board.json"),
-            "GH_SLOW": "1",
-        }
-    )
-
-    result = subprocess.run(
-        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
-    )
-
-    assert result.returncode == 1
-    assert "timeout" in result.stderr
-    assert not Path(env["BOARD_STATE"]).exists()

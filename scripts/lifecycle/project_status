@@ -230,7 +230,10 @@ class GitHubProjectsTranslator:
 
     def _project_records(self, command: str, key: str) -> list[dict[str, object]]:
         args = ("project", command, self.project, "--owner", self.owner, "--format", "json")
-        data = _run_json(key, *args, "--limit", "10000")
+        data = _run_json(key, *args)
+        total = data.get("totalCount")
+        if isinstance(total, int) and total > len(_records(data, key)):
+            data = _run_json(key, *args, "--limit", str(total))
         rows = _records(data, key)
         if data.get("totalCount") != len(rows):
             raise ProjectStatusError(f"Incomplete project {key}; refusing to write.")
