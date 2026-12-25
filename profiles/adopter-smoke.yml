@@ -32,23 +32,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/install-ci-tool.sh shellcheck
 
-      - id: shell_syntax
-        name: Check installed shell syntax
+      - id: static_checks
+        name: Run installed static shell and frontmatter checks
         shell: bash
         run: |
-          ./scripts/validation/check-shell.sh syntax
-
-      - id: shell_lint
-        name: Run shellcheck
-        shell: bash
-        run: |
-          ./scripts/validation/check-shell.sh lint
-
-      - id: frontmatter
-        name: Validate customization frontmatter
-        shell: bash
-        run: |
-          bash tests/evals/bin/validate-customization-frontmatter.sh
+          ./scripts/validation/check-shell.sh all
 
       - id: core_sensors
         name: Run installed harness sensors

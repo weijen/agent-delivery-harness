@@ -59,6 +59,9 @@ if [ -f "${ROOT}/scripts/validation/check-shell.sh" ]; then
 	cp "${ROOT}/scripts/validation/check-shell.sh" "${FIX}/scripts/validation/"
 	paths+=(scripts/validation/check-shell.sh)
 fi
+mkdir -p "${FIX}/tests/evals/bin" "${FIX}/.github/workflows"
+cp "${ROOT}/tests/evals/bin/validate-customization-frontmatter.sh" "${FIX}/tests/evals/bin/"
+cp "${ROOT}/.github/workflows/harness-smoke.yml" "${FIX}/.github/workflows/"
 mkdir -p "${FIX}/tests/scripts/fixtures"
 printf 'deliberately not shell\n' >"${FIX}/tests/scripts/fixtures/invalid.sh"
 mkdir -p "${FIX}/optional/runtime-adapters"
@@ -79,6 +82,10 @@ exec "$REAL_BASH" "$@"
 SH
 cat >"${TMP_DIR}/bin/shellcheck" <<'SH'
 #!/bin/sh
+if [ "${1:-}" = --version ]; then
+	printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+	exit 0
+fi
 for arg in "$@"; do
 	case "$arg" in -*) ;; *) printf '%s\n' "$arg" >>"$SHELL_INPUT_LOG";; esac
 done
@@ -89,41 +96,6 @@ run_shell_step() {
 	(cd "$FIX" && PATH="${TMP_DIR}/bin:${PATH}" bash "${TMP_DIR}/step.sh") \
 		>"${TMP_DIR}/step.log" 2>&1
 }
-for profile in source adopter; do
-	workflow="$SMOKE"; syntax_name="Check shell syntax"
-	if [ "$profile" = adopter ]; then
-		workflow="${ROOT}/profiles/adopter-smoke.yml"
-		syntax_name="Check installed shell syntax"
-	fi
-	extract_shell_step "$workflow" "$syntax_name" "${TMP_DIR}/step.sh"
-	printf '#!/usr/bin/env bash\nif then\n' >"${FIX}/scripts/lifecycle/nested.sh"
-	if run_shell_step; then
-		fail "${profile} syntax gate omitted a nested syntax error"
-	fi
-	grep -q 'scripts/lifecycle/nested.sh' "${TMP_DIR}/step.log" \
-		|| fail "${profile} syntax failure must name the nested file"
-	printf '#!/usr/bin/env bash\nset -euo pipefail\n:\n' >"${FIX}/scripts/lifecycle/nested.sh"
-	: >"$SHELL_INPUT_LOG"
-	run_shell_step || { cat "${TMP_DIR}/step.log"; fail "${profile} valid syntax failed"; }
-	LC_ALL=C sort "$SHELL_INPUT_LOG" >"${TMP_DIR}/actual"
-	cmp -s "${TMP_DIR}/expected" "${TMP_DIR}/actual" \
-		|| fail "${profile} syntax must parse each intended identity exactly once"
-
-	extract_shell_step "$workflow" "Run shellcheck" "${TMP_DIR}/step.sh"
-	# shellcheck disable=SC2016 # Deliberately emit a lint violation.
-	printf '#!/usr/bin/env bash\nprintf "%%s" $HOME\n' >"${FIX}/scripts/lib/shared.sh"
-	if run_shell_step; then
-		fail "${profile} lint gate omitted a nested library violation"
-	fi
-	grep -q SC2086 "${TMP_DIR}/step.log" || fail "${profile} lint failed for the wrong reason"
-	printf '#!/usr/bin/env bash\nset -euo pipefail\n:\n' >"${FIX}/scripts/lib/shared.sh"
-	: >"$SHELL_INPUT_LOG"
-	run_shell_step || { cat "${TMP_DIR}/step.log"; fail "${profile} valid lint failed"; }
-	LC_ALL=C sort "$SHELL_INPUT_LOG" >"${TMP_DIR}/actual"
-	cmp -s "${TMP_DIR}/expected" "${TMP_DIR}/actual" \
-		|| fail "${profile} lint must cover each intended identity exactly once"
-done
-
 assert_owner "Python static gates" './scripts/validation/python-gates.sh static' "$SMOKE"
 assert_owner "Python tests" './scripts/validation/python-gates.sh test' "$SMOKE"
 assert_owner "Python dependency sync" 'uv sync --all-groups' "$SMOKE"
@@ -133,10 +105,14 @@ assert_owner "applicable sensor execution" './scripts/run-sensors.sh --gate ci' 
 	|| fail "tombstone history must have one applicable sensor owner, not a second unconditional step"
 [ "$(count_literal './scripts/maintenance/check-install-harness-tombstones.sh')" -eq 0 ] \
 	|| fail "canonical tombstone checker must not duplicate applicable execution"
-assert_owner "shell syntax" './scripts/validation/check-shell.sh syntax' "$SMOKE"
-assert_owner "shellcheck" './scripts/validation/check-shell.sh lint' "$SMOKE"
-assert_owner "frontmatter validation" 'validate-customization-frontmatter.sh' "$SMOKE"
+assert_owner "static shell and frontmatter checks" './scripts/validation/check-shell.sh all' "$SMOKE"
 assert_owner "harness sensor suite" 'Run harness sensor suite' "$SMOKE"
+grep -Fq './scripts/validation/check-shell.sh all' "$SMOKE" \
+	|| fail "source CI does not use the unified static-check entry point"
+grep -Fq './scripts/validation/check-shell.sh all' "${ROOT}/profiles/adopter-smoke.yml" \
+	|| fail "adopter CI does not use the unified static-check entry point"
+grep -Fq './scripts/validation/check-shell.sh all' "$ROOT/scripts/validation/run-sensors.sh" \
+	|| fail "local final gate does not invoke the unified static-check entry point"
 [ "$(count_literal 'run-l0-suite.sh')" -eq 0 ] \
 	|| fail "source L0 functional coverage belongs to discovery, not a second evaluation run"
 

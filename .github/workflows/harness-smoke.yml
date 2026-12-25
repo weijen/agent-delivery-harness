@@ -75,15 +75,10 @@ jobs:
         run: |
           ./scripts/validation/python-gates.sh static
 
-      - name: Check shell syntax
-        run: ./scripts/validation/check-shell.sh syntax
-
-      - name: Run shellcheck
-        run: ./scripts/validation/check-shell.sh lint
-
-      - name: Validate customization frontmatter
+      - id: static_checks
+        name: Run static shell and frontmatter checks
         shell: bash
-        run: bash tests/evals/bin/validate-customization-frontmatter.sh
+        run: ./scripts/validation/check-shell.sh all
       - name: Run harness sensor suite
         id: core_sensors
         shell: bash
