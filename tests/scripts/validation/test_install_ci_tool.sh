@@ -82,7 +82,7 @@ for tool in shellcheck uv; do
   digest="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
   if [ "$tool" = shellcheck ]; then
     sed -e "s/$original/$digest/g" \
-      -e 's/339b930feb1ea764467013cc1f72d09cb6d869ebf1013296ba9055ab2ffbd26f/'"$digest"'/g' \
+      -e 's/339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f/'"$digest"'/g' \
       -e 's/c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51/'"$digest"'/g' \
       -e 's/68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc/'"$digest"'/g' \
       "$ROOT/scripts/install/install-ci-tool.sh" >"$fixture/scripts/install/install-ci-tool.sh"
