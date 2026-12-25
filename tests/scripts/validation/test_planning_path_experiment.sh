@@ -25,6 +25,7 @@ if work.parent.name == "new-2":
             [sys.executable, "-c", "import time; time.sleep(30)"],
             start_new_session=False,
         )
+        Path(os.environ["INTERRUPT_PID"]).write_text(str(os.getpid()))
         os.kill(os.getppid(), signal.SIGTERM)
         sys.exit(0)
     if os.environ.get("FAKE_FAILURE"):
@@ -99,8 +100,33 @@ fi
 jq -e 'length == 18 and any(.[]; .exit_code == 7 and .acceptance_passed == false)' \
   "$TMP_DIR/failed/results.json" >/dev/null
 
-if FAKE_INTERRUPT=1 python3 "$RUNNER" "$TMP_DIR/interrupted" --planning-baseline "$BASELINE" >"$TMP_DIR/interrupted.log" 2>&1; then
+# Let the real fixture signal its parent before Popen returns to the runner.
+cat >"$TMP_DIR/interrupt.py" <<'PY'
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+class TrialProcess(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if kwargs.get("start_new_session") and Path(kwargs["cwd"]).parent.name == "new-2":
+            self.wait(timeout=10)
+
+subprocess.Popen = TrialProcess
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+if FAKE_INTERRUPT=1 INTERRUPT_PID="$TMP_DIR/interrupt.pid" python3 "$TMP_DIR/interrupt.py" \
+  "$RUNNER" "$TMP_DIR/interrupted" --planning-baseline "$BASELINE" >"$TMP_DIR/interrupted.log" 2>&1; then
   printf 'FAIL: interrupted experiment reported success\n' >&2
+  exit 1
+fi
+interrupt_pid="$(cat "$TMP_DIR/interrupt.pid")"
+if ! jq -e --argjson pid "$interrupt_pid" 'any(.[]; .pid == $pid and .status == "interrupted")' \
+    "$TMP_DIR/interrupted/results.json" >/dev/null; then
+  printf 'FAIL: runner lost the interrupting trial during launch\n' >&2
+  kill -TERM -- "-$interrupt_pid" 2>/dev/null || true
   exit 1
 fi
 jq -e 'length == 18 and any(.[]; .status == "interrupted" or .status == "not_started")' \
