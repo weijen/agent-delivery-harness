@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.64.1 (2026-12-25)
+
+### Bug Fixes
+
+- **#652**: Register trials before interruption
+  ([#693](https://github.com/weijen/agent-delivery-harness/pull/693),
+  [`04d8ac0`](https://github.com/weijen/agent-delivery-harness/commit/04d8ac091e241e7d6f93c930bd7c9a1387066f65))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.64.0
+  ([`134193a`](https://github.com/weijen/agent-delivery-harness/commit/134193a589d26ded77855a3a69fb41d44077ec60))
+
+
 ## v0.64.0 (2026-12-25)
 
 ### Bug Fixes
