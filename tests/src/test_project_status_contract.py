@@ -330,13 +330,17 @@ def test_shared_status_and_relationship_contract(
     assert json.loads(saved_path.read_text()) == saved
 
 
-def test_unknown_status_fails_before_connecting_to_project(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize("labels", [[], [{"name": "status:unrecognized"}]])
+def test_unknown_status_fails_before_connecting_to_project(
+    tmp_path: Path, tool: str, labels: list[dict[str, str]]
+) -> None:
     issue = {
         "number": 41,
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [{"name": "status:unrecognized"}],
+        "labels": labels,
     }
     fake_bin = _fake_gh(tmp_path, issue, [])
     env = os.environ.copy()
@@ -351,12 +355,12 @@ def test_unknown_status_fails_before_connecting_to_project(tmp_path: Path) -> No
         }
     )
 
-    result = subprocess.run(
-        _github_command(tmp_path), check=False, capture_output=True, text=True, env=env
-    )
-
+    target = tmp_path / "status.json"
+    command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True, env=env)
     assert result.returncode == 1
     assert "unknown status" in result.stderr
+    assert not target.exists()
     assert not Path(env["BOARD_STATE"]).exists()
 
 
@@ -366,7 +370,7 @@ def test_issue_without_parent_remains_syncable(tmp_path: Path) -> None:
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
     }
     fake_bin = _fake_gh(tmp_path, issue, [])
     board_file = tmp_path / "status.json"
@@ -439,7 +443,7 @@ def test_private_repo_requires_explicit_approval(
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
     }
     fake_bin = _fake_gh(tmp_path, issue, [])
     env = os.environ.copy()
@@ -482,7 +486,7 @@ def test_issue_details_are_not_copied_to_project_fields(tmp_path: Path) -> None:
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
         "body": "Synthetic issue body.",
         "comments": [{"body": "Synthetic comment."}],
         "assignees": [{"login": "example-user"}],
@@ -513,7 +517,7 @@ def test_human_created_item_is_not_modified(tmp_path: Path) -> None:
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
     }
     human_item = {
         "id": "person-item",
@@ -542,7 +546,7 @@ def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
     }
     human_field = {"id": "person-status", "name": "Harness status", "options": []}
     fields = [{"id": str(i), "name": f"Note {i}"} for i in range(30)]
@@ -567,7 +571,7 @@ def test_removed_managed_item_is_restored_without_deleting_other_items(
         "title": "Prepare example migration",
         "html_url": "https://github.com/example/project/issues/41",
         "state": "open",
-        "labels": [],
+        "labels": [{"name": "status:todo"}],
     }
     fake_bin = _fake_gh(tmp_path, issue, [])
     env = _fake_environment(tmp_path, fake_bin)

@@ -92,7 +92,9 @@ def parse_issue(data: object, blockers: object) -> Issue:
     ]
     if len(status_labels) > 1:
         raise ProjectStatusError(f"Issue #{number} has more than one status label.")
-    raw_status = "done" if state == "closed" else status_labels[0] if status_labels else "todo"
+    if state == "open" and not status_labels:
+        raise ProjectStatusError(f"Issue #{number} has unknown status: missing status label.")
+    raw_status = "done" if state == "closed" else status_labels[0]
     if raw_status not in STATUSES:
         raise ProjectStatusError(f"Issue #{number} has an unknown status: {raw_status}.")
 

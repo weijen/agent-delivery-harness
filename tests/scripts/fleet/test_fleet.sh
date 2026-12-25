@@ -472,7 +472,7 @@ if grep -q 'docker image rm project-image' "$W/calls" || [ ! -e "$W/image" ]; th
 
 # --- Failures: setup, GitHub, the board, a limit, and nothing left to do -------------
 new_world
-issue 2 open 0 ready; issue 3 open 0 ready
+issue 2 open 0 ready status:todo; issue 3 open 0 ready status:todo
 touch "$W/build-fails" "$W/board-down"
 steps <<'SH'
 step_10() { rm "$W/build-fails"; }
