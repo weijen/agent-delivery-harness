@@ -171,6 +171,29 @@ def test_discover_members(tmp_path: Path) -> None:
     assert "Private notes" not in (tmp_path / "west").read_text()
 
 
+def test_idle_parent_shows_only_remaining_acceptance_tasks(tmp_path: Path) -> None:
+    def api(name: str, path: str) -> object:
+        if "/sub_issues?" in path:
+            return [dict(issue(name, 2), state="closed")]
+        return dict(
+            issue(name),
+            sub_issues_summary={"total": 1},
+            labels=[] if name == "east" else [{"name": "status:in-progress"}],
+            body=f"## Acceptance criteria\r\n- [x] Built\r\n- [ ] Check <{name}>\r\n"
+            "### More\n* [ ] Sign off\n## Notes\n- [ ] Private",
+        )
+
+    live_run(tmp_path, api)
+    page = (tmp_path / "status.html").read_text()
+    graph = (tmp_path / "status.mmd").read_text()
+    assert "Can start 1" in page and "Being built 1" in page
+    assert "Check &lt;east&gt;" in page and "Sign off" in graph
+    assert (
+        "Built" not in page and "Private" not in page and "Check &lt;west" not in page
+    )
+    assert "Private" not in (tmp_path / "east").read_text()
+
+
 def test_stale_and_recovery(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     cycle = 0
 
@@ -342,6 +365,7 @@ def test_active_families_and_archive(tmp_path: Path) -> None:
         assert f'id="p0n{n}"' in chart and f"p0n{n}" in graph
         assert f"Route {n}" not in history
     assert 'id="p0n5" style="--ink:var(--cp-success)' in chart
+    assert "Can start · #7" in graph and "Waiting · #4" in graph
 
 
 def test_frame_arrows(tmp_path: Path) -> None:

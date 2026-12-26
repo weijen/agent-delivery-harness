@@ -33,6 +33,7 @@ STATUSES = {
 COLORS = {
     "Done": "success",
     "Being built": "warning",
+    "Can start": "link",
     "In review": "link",
     "Waiting": "border-strong",
     "Blocked": "border-strong",
@@ -52,6 +53,7 @@ class Node:
     action: str = ""
     url: str = ""
     parent: int | None = None
+    remaining: tuple[str, ...] = ()
 
 
 def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
@@ -102,6 +104,11 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         action = item.get("owner_question", "") if status == "Blocked" else ""
         if not isinstance(action, str):
             raise ValueError(f"Invalid owner question for #{n}")
+        remaining = item.get("remaining", [])
+        if not isinstance(remaining, list) or not all(
+            isinstance(t, str) for t in remaining
+        ):
+            raise ValueError(f"Invalid acceptance tasks for #{n}")
         nodes[n] = Node(
             n,
             " ".join(name.split()),
@@ -111,7 +118,11 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             action.strip(),
             item.get("url", ""),
             by_url.get(item.get("parent")),
+            tuple(remaining),
         )
+    for n, node in nodes.items():
+        if node.parent and n not in nodes[node.parent].waits:
+            nodes[node.parent].waits.append(n)
     for node in nodes.values():
         node.waits = [
             w for w in node.waits if w not in nodes or nodes[w].status != "Done"
@@ -593,6 +604,7 @@ def render(
     charts = []
     groups: dict[str, list[str]] = {
         "Needs you": [],
+        "Can start": [],
         "Being built": [],
         "Waiting": [],
     }
@@ -606,6 +618,7 @@ def render(
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
         visible = visible_work(nodes)
+        parents = {node.parent for node in visible.values()}
         for n, node in nodes.items():
             if node.status in ("Blocked", "Dependency loop"):
                 if not node.action:
@@ -622,6 +635,9 @@ def render(
                 node.status = "Being built"
             if node.waits and node.status in ("To do", "Blocked", "In review"):
                 node.status = "Waiting"
+            elif n in parents and node.status == "To do":
+                node.status = "Can start"
+                node.action = " · ".join(node.remaining)
             counts[node.status] += 1
             group = "Being built"
             detail = node.status
@@ -632,9 +648,9 @@ def render(
                         label = f'<a href="{escape(node.url)}">{label}</a>'
                     history.append(f"<li>{label}</li>")
                 continue
-            elif node.status == "Needs you":
-                group = "Needs you"
-                detail = node.action
+            elif node.status in ("Needs you", "Can start"):
+                group = node.status
+                detail = node.action or group
             elif node.status in ("Waiting", "To do", "Blocked", "Dependency loop"):
                 group = "Waiting"
                 if node.status == "To do":
@@ -662,13 +678,14 @@ def render(
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
-        if counts[status] or status not in ("To do", "Dependency loop", "Blocked")
+        if counts[status]
     )
     summary = "".join(
         f'<article style="--ink:var(--cp-{COLORS[heading]})">'
         f"<h2>{'Waiting, and for what' if heading == 'Waiting' else heading}</h2>"
-        f"<ul>{''.join(rows) or '<li>None</li>'}</ul></article>"
+        f"<ul>{''.join(rows)}</ul></article>"
         for heading, rows in groups.items()
+        if rows
     )
     if history:
         summary += (
