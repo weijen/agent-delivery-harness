@@ -1,167 +1,173 @@
-# Agent Worktree Harness
+# Agent Delivery Harness
 
-The harness gives an agent a separate working directory (a Git worktree)
-for each GitHub issue. You can see what changed, which checks passed and
-where to resume. Before a pull request can merge, the work must pass
-independent review, local checks and CI.
+Your coding agent says the feature is done. All the tests pass.
+Then you try it, and it doesn't do what you asked.
 
-| If you want to... | Start here |
-| --- | --- |
-| Use the harness in your project | [Choose an installation path](docs/getting-started.md). |
-| Work on this repository | Read [AGENTS.md](AGENTS.md), then [set up your checkout](#first-time-setup). |
-| Start, resume or recover an issue | [Find your stage in the lifecycle](docs/HARNESS.md#lifecycle). |
-| Run an issue from VS Code or the CLI | [Choose the Copilot prompt for your host](docs/github-copilot.md#running-the-task-prompts). |
-| Evaluate the harness | [Run the maintainer tools](docs/eval-tooling.md). |
-| Check whether a change triggers a release | [Look up the commit type](docs/RELEASING.md#how-an-automatic-release-happens). |
+**Agent Delivery Harness gives GitHub Copilot a workflow for taking an issue
+from a failing test to a reviewed, merged change.** You describe the result
+you need. The agent has to show how it checked that result.
 
-## Sensitivity
+[Try one issue](#try-one-issue) · [See a real delivery](https://github.com/weijen/agent-delivery-harness/issues/708) · [Follow the workflow](docs/HARNESS.md#lifecycle)
 
-> Do not commit customer-supplied or confidential material such as raw media,
-> screenshots, decks, exports, secrets, or local environment files. See
-> [.gitignore](.gitignore) for the default suppression patterns.
+As a forward deployed engineer, I ran into this on projects at several
+companies. I started by asking agents to write the tests first. I still
+had to check what those tests covered and send the work back when they
+missed something. That's why I built independent review and a repair loop
+into the harness.
 
-## Language profiles
+## What counts as done?
 
-One project can use several languages. `./scripts/init.sh` checks which
-ones it finds and runs the checks in each installed `profiles/<id>.profile.sh`.
-Python and Node.js profiles ship with the harness. For Go, Java or Ruby,
-[preview and create the missing profile](docs/getting-started.md#4-scaffold-the-profile-only-if-it-is-missing)
-before relying on preflight. A skipped check tells you nothing about the code.
+Imagine a shopping app that searches several shops at once. You search for
+a red kettle. One shop times out, and the app drops every result.
 
-| Profile | Status | Detect | Gates |
-| --- | --- | --- | --- |
-| **Python** | shipped | Python source or [project configuration](profiles/README.md#python-applicability-pythonprofilesh) | ruff format, ruff check, mypy, pytest (via `uv`) |
-| **Node.js** | shipped | `package.json` | prettier, eslint, optional tsc, test script (pnpm/npm) |
-| **Go** | scaffold skeleton | `go.mod` | gofmt, go vet, optional golangci-lint, go test |
-| **Java** | scaffold skeleton | `pom.xml` / `build.gradle[.kts]` | optional Spotless, Checkstyle/PMD/SpotBugs, test (Maven/Gradle) |
-| **Ruby** | scaffold skeleton | `Gemfile` | standardrb or RuboCop, RSpec or Minitest, optional Sorbet/Steep |
+![Before: a timeout hides every result. After: the kettle appears with a warning about the unavailable shop.](https://github.com/user-attachments/assets/e26c0a4e-51ba-4faf-9daa-a106c58d53ca)
 
-For Terraform (`*.tf` or `*.tf.json`), [check which roots preflight validates](docs/HARNESS.md#gates-and-sensors).
-Optional runs can skip uninitialized roots. See
-[profiles/README.md](profiles/README.md) for the descriptor contract and
-[docs/HARNESS.md](docs/HARNESS.md) for how to add a profile with
-`./scripts/scaffold-language.sh`. **Azure AI Foundry**, **Terraform**, and
-similar stacks are optional layers an adopting project enables when it needs
-them — they are not required by the harness itself.
+*Fictional shop search · 15 seconds · Silent loop*
 
-## Prerequisites
+Instead of asking the agent to “fix search”, put two things you can check
+in the GitHub issue:
 
-- macOS or Linux (Windows via WSL2 untested).
-- [GitHub CLI](https://cli.github.com/) — `gh auth login`. **Hard-required.**
-- Git with commit signing configured (SSH or GPG).
-- Bash, jq and ShellCheck for harness checks.
-- [Azure CLI](https://learn.microsoft.com/cli/azure/) — `az login`. Required
-  once Foundry / Terraform work starts (`REQUIRE_AZ=1 ./scripts/init.sh`).
-- [uv ≥ 0.11.9](https://docs.astral.sh/uv/getting-started/installation/) —
-  required by this repository's Python evaluation tooling and root `pyproject.toml`.
+- If Shop A times out, **show the kettle from Shop B**.
+- Tell me which shop didn't reply. I need to know the results are incomplete.
 
-## First-time setup
+The agent works in a separate Git folder called a *worktree*. It writes a
+test for the first requirement and runs it before changing the code. The test
+fails: it expected one kettle and got no results. Now the agent can reproduce
+the problem without waiting for a real shop to go offline.
 
-Check the [prerequisites](#prerequisites). For a repository that already
-contains the harness, replace `<owner>` and `<repo>` with its GitHub details.
+**What counts as done?** · 30 seconds · Narrated with captions
 
-```sh
-git clone https://github.com/<owner>/<repo>.git
-cd <repo>
-```
+https://github.com/user-attachments/assets/a8cd17a0-e422-4ffc-ab37-3fcf74b66012
 
-[Bind your GitHub account](docs/getting-started.md#bind-the-repositorys-github-identity)
-in the main checkout, even if you use only one account. Never put a token
-in the binding or commit it.
+<details>
+<summary>Read the transcript</summary>
 
-If your device blocks public Python packages, use the
-[managed setup for this source repository](docs/getting-started.md#managed-developer-devices-install-from-the-configured-python-feed)
-instead of the plain preflight below. For cloud, infrastructure or deployment
-work, prefix preflight and issue startup with `REQUIRE_AZ=1`.
+Your coding agent says search is finished. So you look for a red kettle.
+Shop A doesn't respond. Shop B has a match, but the whole search stops.
+Write down both things you need. Show the kettle. Tell me which shop didn't reply.
+The agent writes a test for the first requirement. A script runs it against
+the old search. One result expected. None returned. Now the agent can
+reproduce the bug before changing any code.
 
-```sh
-./scripts/init.sh
-```
+</details>
 
-Preflight checks your environment; it is not an interactive installer.
-If it fails, follow the reported fix and rerun it. An absent or dormant
-surface can produce a skip, not a passing test. When preflight succeeds,
-[start your first issue](docs/getting-started.md#6-start-your-first-issue).
+## What if the fix is wrong?
 
-## Quality gates
+The kettle appears. The test passes. But the page says **“All shops replied.”**
 
-`./scripts/init.sh` runs the gates for whatever language surfaces it detects,
-driven by the profile descriptors — there is no single "primary" language.
-This repository's Python evaluation source activates sync, ruff and mypy.
-Pytest reports a skip when no Python tests are collected; the evaluation oracle
-is exercised by its shell sensor. Shell gates remain required, and Terraform
-gates apply only when a project has a Terraform surface.
+A separate reviewer compares the change with the original issue. The first
+test never checked the message. The reviewer sends the change back. The agent
+adds a failing check for the warning, fixes the message, runs both checks and
+shows the result in the running app. The reviewer checks the repair.
+If the same fix keeps failing, the agent must
+[rethink its approach or ask for help](docs/HARNESS.md#review-and-recovery).
 
-```sh
-shellcheck scripts/*.sh               # top-level scripts only
-```
+**When a fix goes back** · 45 seconds · Narrated with captions
 
-For the recursive shell checks used in CI, run:
+https://github.com/user-attachments/assets/aa01454b-3d77-48b2-817c-7dc8228b3346
 
-```sh
-./scripts/validation/check-shell.sh syntax
-./scripts/validation/check-shell.sh lint
-```
+<details>
+<summary>Read the transcript</summary>
 
-markdownlint is optional docs hygiene, not a required harness gate — run it ad hoc
-if you want Markdown style feedback:
+Here's the agent's first fix. One shop times out, but this time you get the
+kettle. The test passes. Look at the message above the result. It says both
+shops replied. An independent reviewer checks the original issue. The page
+still needs to say which shop didn't reply.
 
-```sh
-markdownlint 'docs/**/*.md' '*.md'    # optional docs hygiene (not a gate)
-```
+The agent adds a test for that warning. It fails. Now the agent has a
+specific problem to fix. After the repair, both tests pass. In the app,
+you can see the kettle and the warning. The reviewer checks the repair and
+the recorded run. A trace can flag gaps, but it can't judge the wording.
+Before opening a pull request, the harness checks for approval and test
+results for this exact version.
 
-To investigate a Python failure, run the relevant check in the configured
-environment. These examples are individual checks, not a substitute for
-the [shared validation run](docs/HARNESS.md#shared-test-execution-budget):
+</details>
 
-```sh
-uv run ruff format --check .   # auto-format check
-uv run ruff check              # lint
-uv run mypy                    # strict type-check
-uv run pytest                  # suite
-```
+### How do I know the agent followed the steps?
 
-For Node.js and other languages, check the
-[profile reference](profiles/README.md) for required tools and optional checks.
+The agent uses judgement to decide **what would prove the feature works**.
+Scripts handle repeatable tasks such as creating the worktree, running tests
+and checking the exact commit before publication.
 
-## Harness smoke workflow
+- The [workflow contract](docs/harness-contract.yml) defines the rules.
+  [Contract tests](tests/scripts/lifecycle/test_harness_contract.sh) check
+  that the scripts still implement them.
+- A [local trace](docs/observability-and-trace-schema.md) records what happened.
+  The reviewer checks the available trace and the test runner's results.
+  A gap in the trace can raise a warning; it isn't proof of a pass.
+- The harness refuses to open a pull request without current approval and
+  the required test evidence. It waits for GitHub's checks to pass before
+  merging, then confirms the merge.
 
-The repository has a GitHub Actions workflow at
-[.github/workflows/harness-smoke.yml](.github/workflows/harness-smoke.yml). It
-sets up `uv` and syncs the Python environment, runs the Python profile gates
-(`ruff format --check`, `ruff check`, `mypy`, `pytest`) and checks shell
-syntax, ShellCheck results and Copilot agent/skill frontmatter. CI runs the
-applicable sensors from `tests/scripts/` and `tests/meta/`, including L0
-functional checks, without a separate full evaluation run.
-A green run is a hard precondition for merge,
-enforced via [scripts/merge-pr.sh](scripts/merge-pr.sh). It is not CI/CD
-delivery, a deployment pipeline, or GitHub auto-merge; a repo admin may
-additionally enable a branch-protection required check on `main`.
+## Which jobs can run together?
 
-## Project Layout
+For a large request, the agent proposes smaller issues for you to approve.
+For a [batch of existing issues](docs/parent-issues.md#deliver-a-batch), it
+checks dependencies and which files each change will touch.
 
-```text
-.github/             # Copilot instructions, prompts, agents, skills, and workflows
-.github/workflows/   # thin harness-health smoke workflow
-docs/                # harness lifecycle and project-specific docs
-profiles/            # declarative language profile descriptors (+ contract)
-scripts/             # harness shell entrypoints and shared shell library
-tests/               # harness regression sensors
-```
+In the search example, one worker can handle timeouts while another builds
+the warning against an agreed response format. The combined search check
+needs both changes. [Fleet](docs/parent-issues.md#run-the-children-with-the-launcher)
+starts separate Copilot CLI sessions for independent work. Ask Copilot to
+“show me the status” to see [what's waiting and why](docs/getting-started.md#show-the-status).
 
-All harness shell entrypoints live under `scripts/`; the repository root should not contain `.sh`
-entrypoint copies. Product repositories that adopt this harness can add their own `apps/`,
-`packages/`, and `infra/` directories when runnable code or deployment assets land.
+**Which job has to wait?** · 30 seconds · Narrated with captions
 
-## Where to go next
+https://github.com/user-attachments/assets/ea547e4e-db0b-47c5-a1a3-563960823946
 
-- **Starting a new project** — follow
-  [docs/getting-started.md](docs/getting-started.md) to adopt the harness, pick a
-  language, scaffold its profile, and start your first issue.
-- **Project contract docs** — keep requirements, architecture, validation
-  plans and milestones under `docs/`. Link them from the repository map.
-- **Implementation status** — GitHub issues own requirements; local per-issue
-  `.copilot-tracking/issues/issue-NN/` records progress, not a repo-wide docs journal.
-- **Agents working on issues** — read [AGENTS.md](AGENTS.md) and follow the
-  harness lifecycle in [docs/HARNESS.md](docs/HARNESS.md) and
-  [.github/instructions/harness.instructions.md](.github/instructions/harness.instructions.md).
+<details>
+<summary>Read the transcript</summary>
+
+One job handles timeouts. Another shows the warning. A third tests them
+together. Agree on the response format first. These changes touch different
+files, so both can start. Fleet opens a separate Copilot session for each
+job. Here's the status page with example data.
+
+The timeout fix is done. Follow the arrows. The combined check still needs
+the warning. Now both changes are ready. The last worker checks the result
+in the app.
+
+</details>
+
+We use the harness to build itself. In [batch #708](https://github.com/weijen/agent-delivery-harness/issues/708),
+all five original issues closed. Two changed the same launcher code, so one
+worker handled both in [one pull request](https://github.com/weijen/agent-delivery-harness/pull/714).
+A coordinator still had to step in, including to split a task.
+
+## Try one issue
+
+Start in a trusted test repository. **The default delivery workflow can push
+and merge changes.** If you only want a plan, say so. Unattended Fleet workers
+run without tool prompts and can use your local account's access. Read the
+[permissions and isolation options](docs/parent-issues.md#run-the-children-with-the-launcher)
+before starting a fleet.
+
+### Prerequisites
+
+Use macOS or Linux, GitHub Copilot, an authenticated GitHub CLI, Git with
+commit signing, Bash, jq and ShellCheck. Check the
+[tools for your languages](docs/getting-started.md#3-choose-a-language).
+Python and Node.js profiles ship with the harness. Go, Java and Ruby have
+starter profiles. Azure isn't required for ordinary development.
+
+1. [Install the harness](docs/getting-started.md#1-decide-how-to-adopt-the-harness).
+   From a harness checkout, preview the changes first:
+
+   ```sh
+   ./scripts/install-harness.sh /path/to/your-project
+   ```
+
+   This lists proposed changes without installing them. Follow the guide
+   to apply them and [bind your GitHub account](docs/getting-started.md#bind-the-repositorys-github-identity).
+2. In your project's main checkout, run `./scripts/init.sh`.
+   Fix any reported setup errors before continuing.
+3. [Create a small issue](docs/getting-started.md#6-start-your-first-issue)
+   with an observable result. In VS Code, run `/session-ritual` with its
+   number, or use the [Copilot CLI instructions](docs/github-copilot.md#running-the-task-prompts).
+
+## Working on the harness
+
+Read [AGENTS.md](AGENTS.md) and the [source setup guide](docs/getting-started.md#5-run-preflight).
+Keep credentials, private configuration and customer material out of Git.
+
+[Language profiles](profiles/README.md) · [CI checks](docs/HARNESS.md#ci-boundary) · [Evaluation tools](docs/eval-tooling.md) · [Releases](docs/RELEASING.md) · [MIT licence](LICENSE)
