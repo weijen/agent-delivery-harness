@@ -65,6 +65,9 @@ if (root/'ambiguous').exists():
     record('user.message')
 if (root/'partial').exists():
     print(json.dumps(dict(type='abort',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),data=None)),flush=True)
+if (root/'foreign').exists():
+    print(json.dumps(dict(type='session.start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          data={'sessionId':'00000000-0000-4000-8000-000000000003'})),flush=True)
 if (root/'handoff').exists() or (root/'reviewer').exists():
     def reviewer(kind):
         print(json.dumps(dict(type='subagent.'+kind,timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -137,6 +140,7 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "cancel",
         "ambiguous",
         "partial",
+        "foreign",
         "owner_change",
         "outage",
         "refuse",

@@ -153,13 +153,19 @@ def confirmed(log, offset, sid, child, detected):
     with log.open("rb") as stream:
         stream.seek(offset)
         while True:
+            resumed = False
             for _, row in activity["records"](stream):
                 if row.get("type") in ("session.start", "session.resume"):
-                    return (
-                        row["type"] == "session.resume"
-                        and row.get("data", {}).get("sessionId") == sid
-                        and time.monotonic() - detected <= 120
-                    )
+                    data = row.get("data")
+                    if (
+                        row["type"] != "session.resume"
+                        or not isinstance(data, dict)
+                        or data.get("sessionId") != sid
+                    ):
+                        return False
+                    resumed = True
+            if resumed:
+                return time.monotonic() - detected <= 120
             if child.poll() is not None or time.monotonic() - detected >= 120:
                 return False
             time.sleep(0.25)
@@ -221,7 +227,10 @@ def run(folder, repo, args):
                 if row["type"] in ("abort", "subagent.cancelled"):
                     raise Hold("cancellation observed; require fresh authorisation")
                 if row["type"] in ("session.start", "session.resume"):
-                    identified |= (row.get("data") or {}).get("sessionId") == sid
+                    data = row.get("data")
+                    if not isinstance(data, dict) or data.get("sessionId") != sid:
+                        raise Hold("conflicting worker session identity")
+                    identified = True
             if not identified:
                 raise Hold("worker session identity not confirmed")
         history.read(log)
