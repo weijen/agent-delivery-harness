@@ -279,6 +279,7 @@ class Report:
         beginnings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
         endings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
         aborts: dict[tuple[int, str], list[Point]] = defaultdict(list)
+        durations: dict[str, object] = {}
         # Index only the boundaries, not the workers' prompts or tool payloads.
         # Late records belong to the attempt active at their timestamp.
         boundaries = []
@@ -337,6 +338,8 @@ class Report:
                 "subagent.cancelled",
             ):
                 endings[review].append((point, kind, agent))
+                if "durationMs" in data:
+                    durations[point.source] = data["durationMs"]
             elif not agent and kind == "tool.execution_start":
                 if category := tool_category(data):
                     beginnings[tool].append((point, category, agent))
@@ -386,6 +389,18 @@ class Report:
             if reviewer and agent and reviewer != agent:
                 self.exclusions[last.source] = "different reviewer"
                 continue
+            if last.source in durations:
+                ms = durations[last.source]
+                if not (
+                    isinstance(ms, (int, float))
+                    and not isinstance(ms, bool)
+                    and ms >= 0
+                    and abs(last.at - first.at - ms * 1000) < 1000
+                ):
+                    self.exclusions[last.source] = (
+                        f"durationMs conflicts with timestamps from {first.source}"
+                    )
+                    continue
             self.add(category, first, last)
             if outcome in ("subagent.failed", "failed tool") and first.at <= last.at:
                 # Match the process observer's Session.attempt(), not its display label.

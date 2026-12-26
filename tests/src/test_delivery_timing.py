@@ -384,3 +384,15 @@ def test_reviewer_abort_bounds_later_failed_tool(tmp_path: Path) -> None:
 
     assert report["wall_us"]["independent_review"] <= 2_000_000
     assert report["wall_us"]["unknown"] >= 58_000_000
+
+
+def test_conflicting_review_duration_is_visible(tmp_path: Path) -> None:
+    completed = json.loads(review(60, "completed", "r"))
+    completed["data"]["durationMs"] = 1000
+    (tmp_path / "log").write_text(
+        review(0, "started", "r") + "\n" + json.dumps(completed)
+    )
+    report = run(tmp_path, "--events", "log")
+
+    assert report["confidence"] == "limited"
+    assert "worker1:2" in report["exclusions"]

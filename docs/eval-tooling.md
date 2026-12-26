@@ -63,7 +63,11 @@ with `Repair review finding` identifies a repair. Direct sensor, init,
 validation and pytest commands identify checks. `Wait for CI`, `Wait for
 owner` and `Wait for dependency` identify waits; direct `gh pr checks` and
 `gh run watch` calls also count as CI. Reviewer time requires correlated
-`code-review-subagent` events. A verdict is a point, not a duration.
+`code-review-subagent` events in the same timestamped attempt. A matching
+reviewer abort ends activity even if its tool wrapper fails later. If native
+`durationMs` disagrees with the timestamp interval by at least one millisecond,
+the report excludes the interval and identifies both records. A verdict is a
+point, not a duration.
 
 Inspect `exclusions` and `unknown_intervals_us`. Terminals after the observation
 end cannot complete a call. Confidence is limited when time is missing or
