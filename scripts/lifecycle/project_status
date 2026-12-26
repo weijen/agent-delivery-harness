@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -65,6 +66,7 @@ class Issue:
     parent: str = ""
     pull_request: str = ""
     completed: tuple[int, ...] = ()
+    short_name: str = ""
 
 
 def run_gh(*args: str, allow_not_found: bool = False) -> str:
@@ -127,6 +129,10 @@ def parse_issue(data: object, blockers: object) -> Issue:
     if len(parsed_blockers) != len(blockers):
         raise ProjectStatusError(f"Issue #{number} has an invalid blocker.")
 
+    body = data.get("body")
+    if body is not None and not isinstance(body, str):
+        raise ProjectStatusError("GitHub returned an invalid issue body.")
+    short = re.search(r"(?im)^[ \t]*Short name:[ \t]*(\S.*)$", body or "")
     return Issue(
         number,
         title,
@@ -136,6 +142,7 @@ def parse_issue(data: object, blockers: object) -> Issue:
         _relation_url(data, "parent"),
         _relation_url(data, "pull_request"),
         tuple(b.number for b in parsed_blockers if b.closed),
+        short[1].strip() if short else "",
     )
 
 
@@ -476,6 +483,15 @@ def issue_record(issue: Issue) -> dict[str, object]:
     }
 
 
+def snapshot_record(issue: Issue) -> dict[str, object]:
+    record = issue_record(issue)
+    if issue.completed:
+        record["completed_prerequisites"] = list(issue.completed)
+    if issue.short_name:
+        record["short_name"] = issue.short_name
+    return record
+
+
 class TextFileTranslator:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -488,9 +504,7 @@ class TextFileTranslator:
             items = _records(data, "items")
         else:
             items = []
-        desired = issue_record(issue)
-        if issue.completed:
-            desired["completed_prerequisites"] = list(issue.completed)
+        desired = snapshot_record(issue)
         row = next((item for item in items if item.get("number") == issue.number), None)
         if row == desired:
             return 0

@@ -151,7 +151,7 @@ def test_discover_members(tmp_path: Path) -> None:
     def api(name: str, path: str) -> object:
         if "/sub_issues?" in path:
             return [
-                issue(name, 2),
+                dict(issue(name, 2), body="Private notes\r\nShort name: Draw <road>\r\n"),
                 dict(
                     issue(name, 3), issue_dependencies_summary={"total_blocked_by": 2}
                 ),
@@ -165,6 +165,8 @@ def test_discover_members(tmp_path: Path) -> None:
     assert [item["number"] for item in items] == [1, 2, 3]
     assert items[2]["waits_for"] == [2] and items[2]["completed_prerequisites"] == [4]
     assert "p1n2 --> p1n3" in (tmp_path / "status.mmd").read_text()
+    assert "Draw &lt;road&gt;" in (tmp_path / "status.html").read_text()
+    assert "Private notes" not in (tmp_path / "west").read_text()
 
 
 def test_stale_and_recovery(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -488,6 +490,7 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     issue = dict(
         number=41,
         title="Print",
+        body="Short name: Print route",
         state="open",
         html_url="example/issues/41",
         labels=[{"name": "status:todo"}],
@@ -513,6 +516,12 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     )
     page, graph = generate(command, tmp_path)
     assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
+    assert "Print route" in graph
+    config = tmp_path / "projects.json"
+    settings = json.loads(config.read_text())
+    settings["East"]["names"]["41"] = "Print atlas"
+    config.write_text(json.dumps(settings))
+    assert "Print atlas" in generate(command, tmp_path)[1]
 
 
 def test_blocked_question_from_issue(tmp_path: Path) -> None:

@@ -33,8 +33,10 @@ that project. Save `projects.json` beside the snapshots, for example:
 }
 ```
 
-`names` is optional. Without a name, the box shows up to two lines of the
-issue title. For process workers, set `fleet` to the fleet directory in the
+`names` overrides a line such as `Short name: Print routes` in the issue
+description. If neither is present, the box shows up to two lines of the
+issue title. Refresh older snapshots to pick up short names.
+For process workers, set `fleet` to the fleet directory in the
 project's main checkout. Relative paths start at `projects.json`. A running
 session can show **Being built** before the `status:in-progress` label arrives.
 

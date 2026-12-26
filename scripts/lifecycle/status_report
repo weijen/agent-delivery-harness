@@ -89,7 +89,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             or any(type(w) is not int or w < 1 for w in waits + completed)
         ):
             raise ValueError(f"Invalid dependencies for #{n}")
-        name = names.get(str(n), "").strip()
+        name = names.get(str(n), "").strip() or item.get("short_name", "").strip()
         if not name:
             name = " ".join(item["title"].split())
             lines = textwrap.wrap(name, NAME_WIDTH)
@@ -426,9 +426,7 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
         if not any(label["name"].startswith("status:") for label in data["labels"]):
             data = dict(data, labels=[{"name": "status:todo"}])
         parsed = source.parse_issue(data, blockers)
-        item = source.issue_record(parsed)
-        if parsed.completed:
-            item["completed_prerequisites"] = list(parsed.completed)
+        item = source.snapshot_record(parsed)
         if parsed.status == "Blocked" and (question := client.question(endpoint, data)):
             item["owner_question"] = question
         items.append(item)
