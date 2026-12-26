@@ -3,17 +3,17 @@
 # and failures, and updates the board (issue #645). Docker, GitHub, the keychain
 # and the clock are replaced; commands "in a container" run in a local folder.
 # Workers without containers (issue #656) are real processes of a fake copilot.
-# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh scripts/fleet/activity tests/src/test_fleet_activity.py
+# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh scripts/fleet/activity scripts/fleet/recovery tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
-(cd "$ROOT" && uv run pytest -q tests/src/test_fleet_activity.py)
+(cd "$ROOT" && uv run pytest -q tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py)
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
 REAL_DATE="$(command -v date)"
 export FLEET_RUNTIME=container
-unset FLEET_WAIT_MINUTES
+unset FLEET_WAIT_MINUTES FLEET_RECOVER_ONCE
 unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REVIEW_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
 
 fail() {

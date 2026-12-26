@@ -33,6 +33,7 @@ scripts/lifecycle/status.html
 scripts/fleet.sh
 scripts/fleet/fleet.sh
 scripts/fleet/activity
+scripts/fleet/recovery
 scripts/fleet/processes.sh
 scripts/fleet/containers.sh
 scripts/fleet/setup.sh

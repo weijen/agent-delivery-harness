@@ -1,0 +1,211 @@
+"""Keep a process worker's slot while checking a single optional crash recovery."""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import runpy
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+activity = runpy.run_path(str(Path(__file__).with_name("activity")))
+CRASHES = {signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGABRT}
+ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+
+
+class Hold(Exception):
+    """A fixed, non-sensitive reason for requiring the coordinator."""
+
+
+def github(*args):
+    # The supervisor, like its worker, must not inherit the launcher's token.
+    command = 'source scripts/lib/github-identity-lib.sh && harness_identity_activate "$PWD" && exec gh "$@"'
+    return json.loads(
+        subprocess.check_output(
+            ["bash", "-c", command, "recovery", *args],
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+    )
+
+
+def authority(repo, parent, number):
+    digest = hashlib.sha256()
+    for issue in (parent, number):
+        path = f"repos/{repo}/issues/{issue}"
+        item = github("api", path)
+        labels = {row["name"] for row in item["labels"]}
+        if (
+            item["number"] != issue
+            or item["state"] != "open"
+            or "pull_request" in item
+            or labels & {"status:blocked", "status:done", "paused", "cancelled"}
+        ):
+            raise Hold("issue no longer eligible")
+        if item["issue_dependencies_summary"]["blocked_by"]:
+            raise Hold("dependency still open")
+        comments = github(
+            "api", f"{path}/comments?per_page=100", "--paginate", "--slurp"
+        )
+        instructions = [item["title"], item["body"], comments]
+        digest.update(json.dumps(instructions, sort_keys=True).encode())
+    return digest.digest()
+
+
+def candidate(number):
+    work = Path(".worktrees") / f"issue-{number:02d}"
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", work, *args], stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+
+    branch = git("branch", "--show-current")
+    if not re.fullmatch(f"feature/issue-{number:02d}-.+", branch) or git(
+        "status", "--porcelain"
+    ):
+        raise Hold("check branch and retained edits")
+    if (
+        Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+        != Path(".git").resolve()
+    ):
+        raise Hold("worktree identity changed")
+    return branch, git("rev-parse", "HEAD")
+
+
+def event(folder, action, reason, **details):
+    now = datetime.now(timezone.utc).isoformat()
+    with (folder / "recovery.jsonl").open("a") as log:
+        print(
+            json.dumps(dict(timestamp=now, action=action, reason=reason, **details)),
+            file=log,
+        )
+    with (folder.parent / "events.log").open("a") as log:
+        print(f"{now} #{folder.name} {action}: {reason}", file=log)
+
+
+def confirmed(log, offset, sid, child, detected):
+    # Popen succeeding proves only that the CLI executable was found.
+    with log.open("rb") as stream:
+        stream.seek(offset)
+        while True:
+            for _, row in activity["records"](stream):
+                if row.get("type") in ("session.start", "session.resume"):
+                    return (
+                        row["type"] == "session.resume"
+                        and row.get("data", {}).get("sessionId") == sid
+                        and time.monotonic() - detected <= 120
+                    )
+            if child.poll() is not None or time.monotonic() - detected >= 120:
+                return False
+            time.sleep(0.25)
+
+
+def run(folder, repo, args):
+    number, parent = int(folder.name), int(folder.parent.name)
+    sid = str(UUID(args[1]))
+    target = folder.parents[2] / "issues" / f"issue-{number:02d}"
+    lock = folder.parents[1] / f".worker-{number}.lock"
+    with lock.open("a") as owner:
+        try:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Hold("another supervisor owns this issue") from None
+        if (folder / "pause").exists() or (folder / "recovery.claim").exists():
+            raise Hold("check pause or existing recovery claim before starting")
+        instructions = authority(repo, parent, number)
+        log = folder / "log.jsonl"
+        offset = log.stat().st_size
+        child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
+        result = child.wait()
+        if result == 0:
+            return
+        detected = time.monotonic()
+        if -result not in CRASHES:
+            raise Hold("exit is not a confirmed crash; check owner intent")
+
+        branch, sha = candidate(number)
+        history = activity["Session"](sid)
+        with log.open("rb") as stream:
+            stream.seek(offset)
+            if not any(
+                row.get("type") in ("session.start", "session.resume")
+                and row.get("data", {}).get("sessionId") == sid
+                for _, row in activity["records"](stream)
+            ):
+                raise Hold("worker session identity not confirmed")
+        history.read(log)
+        observation = history.observation(target / "trace.jsonl", number, True)
+        if (
+            history.stopped
+            or not history.resumed
+            or observation["state"] not in ("working", "returned", "interrupted", "ci")
+        ):
+            raise Hold("check session intent and reviewer state")
+        if observation["revision"] and not sha.startswith(observation["revision"]):
+            raise Hold("review candidate changed")
+        if instructions != authority(repo, parent, number):
+            raise Hold("owner instructions changed")
+        if (target / "green-freeze").exists() or (
+            target / "ci-red-history.tsv"
+        ).exists():
+            raise Hold("check existing delivery guardrails")
+        if (
+            (folder / "id").read_text().strip() != sid
+            or log.stat().st_size != history.offset
+            or candidate(number) != (branch, sha)
+            or (folder / "pause").exists()
+        ):
+            raise Hold("session, candidate or owner direction changed")
+        if time.monotonic() - detected >= 120:
+            raise Hold("recovery window expired")
+        # Claim before dispatch: an interrupted claim is never permission for a second try.
+        try:
+            with (folder / "recovery.claim").open("x") as claim:
+                print(sha, observation["attempt"], file=claim)
+        except FileExistsError:
+            raise Hold("automatic attempt already consumed") from None
+        args[3] += (
+            f" Recover this existing session at {sha}. Read current owner instructions, "
+            "progress, evidence and guardrails first. Preserve work. Resume only the next "
+            "authorised unfinished step. Never duplicate a live reviewer, repeat a valid "
+            "handback, reset a budget, release a cap or bypass a gate. Stop if uncertain."
+        )
+        child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
+        if not confirmed(log, history.offset, sid, child, detected):
+            raise Hold(
+                "resumption not confirmed; check session before any further action"
+            )
+        event(
+            folder,
+            "resumed",
+            "confirmed worker crash",
+            revision=sha,
+            attempt=observation["attempt"],
+            delay_seconds=time.monotonic() - detected,
+        )
+        if child.wait():
+            raise Hold("automatic attempt ended unsuccessfully")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    directory = Path(sys.argv[1])
+    try:
+        run(directory, sys.argv[2], sys.argv[3:])
+    except Hold as exc:
+        event(directory, "escalate", str(exc))
+        sys.exit(1)
+    except ERRORS:
+        event(
+            directory,
+            "escalate",
+            "host or issue evidence unavailable; coordinator must check",
+        )
+        sys.exit(1)
