@@ -396,3 +396,13 @@ def test_conflicting_review_duration_is_visible(tmp_path: Path) -> None:
 
     assert report["confidence"] == "limited"
     assert "worker1:2" in report["exclusions"]
+
+
+def test_parallel_wait_does_not_hide_missing_reviewer_timing(tmp_path: Path) -> None:
+    history = [*tool(0, 60, "wait", "Wait for owner"), review(55, "completed", "lost")]
+    (tmp_path / "log").write_text("\n".join(history))
+    report = run(tmp_path, "--events", "log")
+
+    assert report["wall_us"]["independent_review"] == 0
+    assert "worker1:3" in report["exclusions"]
+    assert report["confidence"] == "limited"

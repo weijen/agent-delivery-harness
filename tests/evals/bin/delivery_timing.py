@@ -297,9 +297,10 @@ class Report:
         usage: list[tuple[Point, int, str]] = []
         for point, row in self.rows(path, name):
             data = row.get("data")
-            if not isinstance(data, dict):
-                continue
             kind = row.get("type")
+            if not isinstance(data, dict) or not isinstance(kind, str):
+                self.exclusions[point.source] = "invalid event"
+                continue
             attempt = bisect_right(times, point.at)
             identity = sessions[attempt]
             if kind in ("session.usage_checkpoint", "session.compaction_complete"):
@@ -324,19 +325,23 @@ class Report:
             if kind == "abort" and agent:
                 aborts[attempt, agent].append(point)
                 continue
+            review_start = (
+                kind == "subagent.started" and data.get("agentName") == REVIEWER
+            )
+            terminal = kind in (
+                "subagent.failed",
+                "subagent.completed",
+                "subagent.cancelled",
+            ) and data.get("agentName") in (None, REVIEWER)
             if not isinstance(call, str) or not call.strip():
-                if kind == "subagent.started" and data.get("agentName") == REVIEWER:
+                if review_start or terminal:
                     self.exclusions[point.source] = "missing reviewer call"
                 continue
             review = (identity, attempt, "review", call)
             tool = (identity, attempt, "tool", call)
-            if kind == "subagent.started" and data.get("agentName") == REVIEWER:
+            if review_start:
                 beginnings[review].append((point, "independent_review", agent))
-            elif kind in (
-                "subagent.failed",
-                "subagent.completed",
-                "subagent.cancelled",
-            ):
+            elif terminal:
                 endings[review].append((point, kind, agent))
                 if "durationMs" in data:
                     durations[point.source] = data["durationMs"]
@@ -364,6 +369,13 @@ class Report:
                 )
             else:
                 self.exclusions[name] = "usage counter or session reset"
+
+        for key, terminals in endings.items():
+            if key in beginnings:
+                continue
+            for point, kind, _ in terminals:
+                if kind.startswith("subagent.") and point.at >= self.start:
+                    self.exclusions[point.source] = "missing reviewer start"
 
         for key, starts in beginnings.items():
             first, category, reviewer = starts[0]
