@@ -51,7 +51,7 @@ class Session:
         self.session = session
         self.offset = 0
         self.inode = None
-        self.last = self.started = self.stopped = self.resumed = 0
+        self.last = self.started = self.stopped = self.resumed = self.uncorrelated = 0
         self.call = self.agent = self.stop = ""
         self.waits = {}
         self.reviews = {}
@@ -64,10 +64,19 @@ class Session:
             return
         call = data.get("toolCallId")
         agent = row.get("agentId")
-        if not isinstance(call, str):
+        if not isinstance(call, str) or not call.strip():
             call = None
         self.last = max(at, self.last)
         if (
+            not call
+            and (kind == "subagent.started" or kind in TERMINAL)
+            and (
+                data.get("agentName") == "code-review-subagent"
+                or (agent and agent == self.agent)
+            )
+        ):
+            self.uncorrelated = max(at, self.uncorrelated)
+        elif (
             kind == "subagent.started"
             and data.get("agentName") == "code-review-subagent"
         ):
@@ -203,6 +212,11 @@ class Session:
             state = "cancelled"
         elif not running and not self.stopped:
             state = "exited"
+        elif self.uncorrelated and self.uncorrelated >= max(
+            self.started, self.resumed, self.stopped
+        ):
+            state = "unknown"
+            revision = ""
         elif (
             self.call
             and not handed_back

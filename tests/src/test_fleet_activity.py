@@ -66,6 +66,14 @@ def test_retry_between_polls(tmp_path: Path) -> None:
     assert (root / "events.log").read_text().count("Review interrupted") == 2
 
 
+def test_uncorrelated_review_is_not_worker_progress(tmp_path: Path) -> None:
+    root = tmp_path / "fleet/10"
+    review_log(root, review_event(1, "started", None))
+    with patch("subprocess.run") as probe:
+        probe.return_value.returncode = 0
+        assert ACTIVITY["observe"](root, {}, {}, 10)["42"]["state"] == "unknown"
+
+
 def test_prior_round_cannot_clear_a_later_attempt(tmp_path: Path) -> None:
     trace = tmp_path / "trace.jsonl"
     verdict = {
