@@ -2,6 +2,46 @@
 
 <!-- version list -->
 
+## v0.73.0 (2026-12-26)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.72.0
+  ([`0cd8a86`](https://github.com/weijen/agent-delivery-harness/commit/0cd8a860dae87eac1df5bb0f35fea446466f5aca))
+
+### Documentation
+
+- **#725**: Illustrate installed status reports
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+- **#727**: Clarify batch waits and worker limit
+  ([#728](https://github.com/weijen/agent-delivery-harness/pull/728),
+  [`cf89936`](https://github.com/weijen/agent-delivery-harness/commit/cf89936e6ae647d3c23775c0f7ab7a9b3c89b6ba))
+
+### Features
+
+- **#725**: Configure reports from checkouts
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+- **#725**: Link fleet and agent status requests
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+- **#725**: Open a live local status page
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+- **#725**: Open a live local status report
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+- **#725**: Reopen the running report offline
+  ([#729](https://github.com/weijen/agent-delivery-harness/pull/729),
+  [`4650a44`](https://github.com/weijen/agent-delivery-harness/commit/4650a443e3a2d6a9465a239c36ebb49d60b4a8ad))
+
+
 ## v0.72.0 (2026-12-26)
 
 ### Chores

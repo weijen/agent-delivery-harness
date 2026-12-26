@@ -1,11 +1,15 @@
 ---
 name: project-status
-description: 'Sync GitHub issue status and relationships to GitHub Projects, Azure Boards, Jira Cloud or local JSON.'
+description: 'Show the local status page when asked for status, or sync GitHub issues to GitHub Projects, Azure Boards, Jira Cloud or local JSON.'
 ---
 
 # Project status
 
-Use this skill when the owner asks to sync harness issues to a project board.
+For “show me the status”, run `./scripts/status.sh` and give the owner the
+printed local link. Do not sync a board or publish the report. Use
+`./scripts/status.sh stop` when asked to stop the page.
+
+Use the steps below only when the owner asks to sync issues to a project board.
 GitHub remains the source of truth. A board change does not change an issue or
 start an agent.
 

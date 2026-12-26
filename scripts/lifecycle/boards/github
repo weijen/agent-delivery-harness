@@ -583,12 +583,25 @@ def read_report(client, settings):
     repo, numbers = settings["repo"], settings["issues"]
     if (
         not re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
-        or not isinstance(numbers, list)
+        or (numbers != "auto" and not isinstance(numbers, list))
         or not numbers
     ):
         raise ValueError("Expected owner/repository and issue numbers")
     base = f"/repos/{repo}/issues"
     pending = []
+    if numbers == "auto":
+        # The issues endpoint defaults to open and also returns pull requests.
+        pending = [
+            row
+            for row in client.pages(base)
+            if "pull_request" not in row
+            and row["state"] == "open"
+            and (
+                row["sub_issues_summary"]["total"]
+                or any(label["name"] in ("large", "batch") for label in row["labels"])
+            )
+        ]
+        numbers = []
     for n in numbers:
         if type(n) is not int or n < 1:
             raise ValueError("Invalid issue number")
