@@ -12,6 +12,7 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
 REAL_DATE="$(command -v date)"
 export FLEET_RUNTIME=container
+unset FLEET_WAIT_MINUTES
 unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REVIEW_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
 
 fail() {
@@ -279,6 +280,40 @@ expect_review_model() {
     fail "a session did not receive review model $1"
   fi
 }
+
+new_world
+issue 2 open 0 ready; issue 3 open 0 ready; issue 4 open 0 ready
+steps <<'SH'
+tool() {
+  jq -nc --arg t "$(cat "$W/clock")" --arg cmd "$2" --arg desc "$3" \
+    '{type:"tool.execution_start",timestamp:($t|tonumber|todateiso8601),
+      data:{toolName:"bash",arguments:{command:$cmd,description:$desc}}}' >>"$W/box/fleet-project-$1/fleet/log.jsonl"
+}
+step_1() {
+  tool 1 'sleep 600' 'Wait for workers'
+  tool 2 'sleep 60' 'Wait for free CPU'
+  tool 3 'sleep 60' 'Wait for tests'
+  tool 4 './scripts/run-sensors.sh --gate pre-pr' 'Wait for final gate'
+  echo 1100 >"$W/clock"
+}
+step_2() {
+  tool 3 'git diff' 'Inspect work'
+  tool 2 'sleep 60' 'Wait for free CPU'
+  echo 1160 >"$W/clock"
+}
+step_3() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/status"; }
+step_4() { tool 2 'git status' 'Check changes'; tool 2 'sleep 300' 'Wait for CI'; echo 1330 >"$W/clock"; }
+step_6() { echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
+SH
+FLEET_WAIT_MINUTES=2 fleet run 1 || fail "wait reporting interrupted work"
+for output in "$W/out" "$W/status"; do
+  grep -Ei '#1 .*2 min.*workers' "$output" >/dev/null || fail "missing orchestrator wait"
+  grep -Ei '#2 .*2 min.*free CPU' "$output" >/dev/null || fail "missing worker wait"
+  if grep -Ei '#[34] .* min.*(tests|gate)' "$output"; then fail "active work or budgeted gate reported"; fi
+done
+[ "$(grep -Ec '#[0-9]+ waiting ' "$W/out")" = 3 ] || fail "expected one report per wait episode"
+grep -Eq '#2 waiting .*CI' "$W/out" || fail "new wait not reported"
+expect_started 1 1; expect_started 2 1
 
 new_world
 mkdir -p "$W_ROOT/scripts/lib"

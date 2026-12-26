@@ -62,6 +62,11 @@ if [ -f "${STATE}/runtime" ]; then read -r used <"${STATE}/runtime"
 elif [ -f "${STATE}/events.log" ]; then used=container; fi # started before there was a choice
 RUNTIME="${FLEET_RUNTIME:-${used:-process}}"
 FLEET_MAX_WORKERS="${FLEET_MAX_WORKERS:-5}"
+FLEET_WAIT_MINUTES="${FLEET_WAIT_MINUTES:-20}"
+if ! [[ "$FLEET_WAIT_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
+  echo "error: FLEET_WAIT_MINUTES must be a positive integer" >&2
+  exit 1
+fi
 FLEET_MODEL="${FLEET_MODEL-gpt-6.3-astra}"
 FLEET_REVIEW_MODEL="${FLEET_REVIEW_MODEL-claude-opus-5.6}"
 REVIEW_NOTE="For initial and repair reviews only, invoke code-review-subagent: model=${FLEET_REVIEW_MODEL:-current session}."
@@ -147,6 +152,55 @@ last_message() { # <issue>
   events "$1" assistant.message \
     | jq -Rrs '[split("\n")[] | fromjson? | select(.agentId == null)
         | .data.content // "" | select(length > 0)] | last // "no message" | .[0:1500]' || true
+}
+
+report_wait() { # <issue> <run|status>
+  local file="${STATE}/$1.wait" since reason now elapsed previous=0 reported=0 last=0 latest gate=false
+  if [ -s "$file" ]; then read -r previous last reported gate <"$file" || return 0; fi
+  # Keep the start across the rolling event window. Any intervening work
+  # starts a new episode, even if the agent waits again before the next poll.
+  IFS=$'\t' read -r since latest gate reason < <(events "$1" 'tool.execution_(start|complete)' | jq -Rnr \
+    --argjson previous "$previous" --argjson last "$last" --argjson gate "$gate" '
+    reduce (inputs | fromjson? | select(.agentId == null)) as $event
+      ({since:$previous,latest:$last,gate:$gate};
+        ($event.timestamp | strings | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601?) as $time |
+        ($event.data.arguments // {}) as $args |
+        ($args.description // "") as $desc |
+        ($args.command // "") as $cmd |
+        if $event.type == "tool.execution_complete" then
+          if .id != null and .id == $event.data.toolCallId then .done = true else . end
+        elif $time < $last then .
+        elif ($cmd | test("run-sensors.sh +--gate|validation/validate.sh")) then
+          {since:$time,reason:"final validation",gate:true}
+        elif ($event.data.toolName == "read_bash" and .since != 0) or
+             ($cmd | test("^\\s*sleep\\s+[0-9]")) or
+             ($desc | test("^wait(ing)? (for|until) "; "i")) then
+          if .since == 0 then .since = $time else . end |
+          .reason = (if .gate then "final validation" elif $desc != "" then $desc
+                     elif $event.data.toolName == "read_bash" then "command output" else "sleep" end)
+        else {since:0} end |
+        if $event.type == "tool.execution_start" and $time >= $last then
+          .latest = $time | .id = $event.data.toolCallId | .done = false
+        else . end)
+    | [.since,.latest,(.gate // false), (if .done then "" else .reason // "" end
+      | gsub("[[:cntrl:]]";" ") | .[0:120])] | @tsv') || return 0
+  if [ "$since" = 0 ]; then
+    if [ "$2" = run ] && [ -f "$file" ]; then rm -f "$file"; fi
+    return 0
+  fi
+  if [ "$since" != "$previous" ]; then reported=0; fi
+  now="$(date +%s)"
+  elapsed=$((now - since))
+  if [ -n "$reason" ] && { [ "$reported" = 1 ] || [ "$elapsed" -gt "$((60 * FLEET_WAIT_MINUTES))" ]; } &&
+    { [ "$gate" != true ] || [ "$elapsed" -gt 900 ]; }; then
+    if [ "$2" = status ]; then
+      printf '#%s waiting %s min: %s\n' "$1" "$((elapsed / 60))" "$reason"
+    elif [ "$reported" = 0 ]; then
+      log "#$1 waiting $((elapsed / 60)) min: $reason"
+      reported=1
+    fi
+  fi
+  if [ "$2" = run ]; then printf '%s %s %s %s\n' "$since" "$latest" "$reported" "$gate" >"$file"; fi
 }
 
 update_board() { # <changed children> — lines of: number, status, url
@@ -235,6 +289,10 @@ run() {
       sleep 60
       continue
     fi
+    while read -r number session; do
+      if [ "$session" = running ]; then report_wait "$number" run
+      elif [ -f "${STATE}/${number}.wait" ]; then rm -f "${STATE}/${number}.wait"; fi
+    done <<<"$sessions"
     # Two requests per round. GitHub's limit is shared by everything the account does.
     if ! github parent_issue api "repos/${REPO}/issues/${PARENT}" \
       || ! parent="$(jq -er '.state | select(. == "open" or . == "closed")' <<<"$parent_issue")" \
@@ -371,10 +429,12 @@ run() {
 }
 
 status() {
-  local number parent_issue children nested_status
+  local number parent_issue children nested_status state
   if [ -f "${STATE}/waiting" ]; then cat "${STATE}/waiting"; fi
   session_numbers | sort -n | while read -r number; do
-    printf '#%s %s\n' "$number" "$(session "$number")"
+    state="$(session "$number")"
+    printf '#%s %s\n' "$number" "$state"
+    if [ "$state" = running ]; then report_wait "$number" status; fi
     events "$number" tool.execution_start | jq -Rrs '
       [split("\n")[] | fromjson?] | (last | select(. != null) | "  \(.timestamp[11:19]) \(.data.toolName) \(.data.arguments | objects | .description // .command // .path // "" | tostring | .[0:100] | gsub("\n"; " "))")' || true
     printf '  %s\n' "$(last_message "$number" | tr '\n' ' ' | cut -c1-250)"

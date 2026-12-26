@@ -36,7 +36,7 @@ session() { # <issue> — print none, running, ended or reported
 }
 
 events() { # <issue> <type> — the newest events, without the many streaming events
-  docker exec "$(container "$1")" bash -c 'grep -F "\"type\":\"$1\"" ~/fleet/log.jsonl | tail -n 40' events "$2" 2>/dev/null </dev/null || true
+  docker exec "$(container "$1")" bash -c 'grep -E "\"type\":\"$1\"" ~/fleet/log.jsonl | tail -n 40' events "$2" 2>/dev/null </dev/null || true
 }
 
 all_sessions() { # lines of: issue, state. Starts containers that were stopped, such as by a reboot.
