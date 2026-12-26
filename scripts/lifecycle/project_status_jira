@@ -241,6 +241,7 @@ def main() -> None:
     parser.set_defaults(tool="jira", project=None)
     parser.add_argument("--sample", required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--allow-private-pr-repo", action="append", default=[])
     args = parser.parse_args()
     if (
         args.tool != "jira"
@@ -255,6 +256,25 @@ def main() -> None:
     ):
         raise Error("Private sources require explicit owner approval and --allow-private-repo.")
     issues = [shared.read_github_issue(args.repo, number) for number in args.issue]
+    checked = {args.repo.casefold()}
+    for issue in issues:
+        if not issue.pull_request:
+            continue
+        match = re.fullmatch(
+            r"https://github\.com/([\w.-]+/[\w.-]+)/pull/[0-9]+", issue.pull_request
+        )
+        if not match:
+            raise Error("Cannot establish the linked pull request repository.")
+        repo = match[1]
+        if repo.casefold() not in checked:
+            private = shared._run_json("PR repository", "api", f"repos/{repo}").get("private")
+            if not isinstance(private, bool) or (
+                private and repo not in args.allow_private_pr_repo
+            ):
+                raise Error(
+                    "Check linked PR visibility and obtain explicit owner approval for --allow-private-pr-repo."
+                )
+            checked.add(repo.casefold())
     jira = JiraTranslator(args)
     if not jira.apply:
         print("Dry run; no Jira writes.", file=sys.stderr)

@@ -25,6 +25,35 @@ def run(command: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[
     return subprocess.run(command, env=env, text=True, capture_output=True)
 
 
+@pytest.mark.parametrize("private", [True, False])
+def test_cross_repository_pr_consent(
+    tmp_path: Path, jira: tuple[list[str], dict[str, str]], private: bool
+) -> None:
+    command, env = jira
+    url = "https://github.com/example/other/pull/12"
+    source = {"issue": {"pull_request": {"html_url": url}}}
+    Path(env["TIMELINE_FILE"]).write_text(
+        json.dumps([{"event": "cross-referenced", "source": source}])
+    )
+    gh = tmp_path / "bin/gh"
+    gh.rename(gh.with_name("source-gh"))
+    gh.write_text(
+        "#!/bin/sh\n"
+        'if [ "$2" = repos/example/other ]; then\n'
+        f"  echo '{json.dumps({'private': private})}'\n"
+        'else exec source-gh "$@"; fi\n'
+    )
+    gh.chmod(0o755)
+    if private:
+        denied = run([*command, "--allow-private-repo"], env)
+        assert denied.returncode == 1 and "approval" in denied.stderr
+        assert url not in denied.stderr + denied.stdout
+        command.extend(["--allow-private-pr-repo", "example/other"])
+    assert run(command, env).returncode == 0
+    assert run([*command, "--apply"], env).returncode == 0
+    assert url in Path(env["BOARD_STATE"]).read_text()
+
+
 def test_closed_blocker_removes_only_owned_link(
     tmp_path: Path, jira: tuple[list[str], dict[str, str]]
 ) -> None:

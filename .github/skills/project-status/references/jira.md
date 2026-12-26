@@ -11,6 +11,8 @@ site and readers. Load `JIRA_HOST` (the site name ending in `.atlassian.net`,
 without a scheme), `JIRA_EMAIL` and `JIRA_API_TOKEN` from the local secret store.
 Do not put credentials in commands or files. Use the repository's GitHub identity.
 Private sources need explicit owner approval and `--allow-private-repo`.
+For a linked PR in another private repository, get separate approval and add
+`--allow-private-pr-repo OWNER/REPO` for that repository.
 
 From the repository root, substitute the source, project key and a sample issue
 of the required type in its initial state. The sample is read only.
