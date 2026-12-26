@@ -165,6 +165,21 @@ def confirmed(log, offset, sid, child, detected):
             time.sleep(0.25)
 
 
+def require_no_peer(sid):
+    probe = subprocess.run(
+        ["pgrep", "-f", f"[-]-session-id[[:space:]]+{sid}([[:space:]]|$)"],
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    if probe.returncode == 1 and not probe.stdout:
+        return
+    if probe.returncode != 0 or not probe.stdout.strip():
+        raise Hold("worker ownership unavailable")
+    if any(int(pid) != os.getpid() for pid in probe.stdout.splitlines()):
+        raise Hold("another process owns the session")
+
+
 def run(folder, repo, args):
     number, parent = int(folder.name), int(folder.parent.name)
     sid = str(UUID(args[1]))
@@ -178,6 +193,7 @@ def run(folder, repo, args):
         if (folder / "pause").exists() or (folder / "recovery.claim").exists():
             raise Hold("check pause or existing recovery claim before starting")
         instructions = authority(repo, parent, number)
+        require_no_peer(sid)
         log = folder / "log.jsonl"
         offset = log.stat().st_size
         child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
@@ -222,6 +238,7 @@ def run(folder, repo, args):
             or (folder / "pause").exists()
         ):
             raise Hold("session, candidate or owner direction changed")
+        require_no_peer(sid)
         if time.monotonic() - detected >= 120:
             raise Hold("recovery window expired")
         # Claim before dispatch: an interrupted claim is never permission for a second try.

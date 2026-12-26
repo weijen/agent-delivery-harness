@@ -143,6 +143,7 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "dependency",
         "handoff",
         "reviewer",
+        "live-peer",
     ],
 )
 def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
@@ -153,6 +154,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
         GH_TOKEN="synthetic",
     )
     worker = launcher / ".copilot-tracking/fleet/1/2"
+    peer = None
     with subprocess.Popen(
         ["./scripts/fleet.sh", "run", "1"],
         cwd=launcher,
@@ -163,7 +165,17 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
         try:
             first = wait_for(launcher / "starts")[0]
             expect_resume = scenario in ("crash", "green-ci", "pending-ci", "handoff")
-            if scenario == "owner_change":
+            if scenario == "live-peer":
+                peer = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        "import time; time.sleep(60)",
+                        "--session-id",
+                        first.split()[0],
+                    ]
+                )
+            elif scenario == "owner_change":
                 path = launcher / "2"
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), body="Pause"))
@@ -240,6 +252,9 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 2 if expect_resume else 1
             )
         finally:
+            if peer is not None:
+                peer.terminate()
+                peer.wait(timeout=5)
             (launcher / "end").touch()
             (launcher / "finish").touch()
             process.wait(timeout=10)
