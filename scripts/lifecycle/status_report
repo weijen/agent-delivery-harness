@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Render local project_status text snapshots as HTML and Mermaid."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import textwrap
+import time
+from collections import Counter
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
+from html import escape
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+STATUS_COLORS = {
+    "To do": "text-soft",
+    "In progress": "link",
+    "In review": "accent",
+    "Blocked": "danger",
+    "Done": "success",
+}
+COLORS = {
+    **STATUS_COLORS,
+    "Waiting": "warning",
+    "Dependency loop": "danger",
+}
+
+
+@dataclass
+class Node:
+    number: int
+    name: str
+    status: str
+    waits: list[int]
+    action: str = ""
+
+
+def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data["managed_by"] != "agent-delivery-harness":
+        raise ValueError("Expected a project_status text file")
+    nodes = {}
+    for item in data["items"]:
+        n, status, waits = item["number"], item["status"], item["waits_for"]
+        if type(n) is not int or n < 1 or n in nodes or status not in STATUS_COLORS:
+            raise ValueError("Invalid or duplicate issue number or unknown status")
+        if not isinstance(waits, list) or any(
+            type(w) is not int or w < 1 for w in waits
+        ):
+            raise ValueError(f"Invalid dependencies for #{n}")
+        name = (
+            names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
+        )
+        nodes[n] = Node(n, " ".join(name.split()), status, sorted(set(waits)))
+    for node in nodes.values():
+        node.waits = [
+            w for w in node.waits if w not in nodes or nodes[w].status != "Done"
+        ]
+        if node.status == "Done":
+            node.waits = []
+        elif node.waits:
+            node.status = "Waiting"
+    graph = {n: node.waits for n, node in sorted(nodes.items())}
+    while True:
+        try:
+            order = list(TopologicalSorter(graph).static_order())
+            return {n: nodes[n] for n in order if n in nodes}
+        except CycleError as exc:
+            for n in exc.args[1]:
+                nodes[n].status = "Dependency loop"
+                graph[n] = []
+
+
+def mermaid(text: str) -> str:
+    return re.sub(
+        r"[^\w .,-]", lambda match: f"#{ord(match[0])};", " ".join(text.split())
+    )
+
+
+def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str]) -> str:
+    graph.append(f'subgraph {prefix}["{mermaid(project)}"]')
+    edges = [(w, n) for n, node in nodes.items() for w in node.waits if w in nodes]
+    degree = Counter(n for edge in edges for n in edge)
+    ports: dict[int, int] = {}
+    svg = [
+        f'<title>{escape(project)}</title><defs><marker id="{prefix}tip" '
+        'markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
+        '<path d="M0 0L6 3L0 6Z"/></marker></defs>'
+    ]
+    # Walk back from each outcome so independent chains occupy contiguous rows.
+    order: dict[int, None] = {}
+    for end in reversed(nodes):
+        stack = [end]
+        while stack:
+            current = stack.pop()
+            if current not in order:
+                order[current] = None
+                stack.extend(w for w in nodes[current].waits if w in nodes)
+    y = 8
+    for n in reversed(order):
+        node = nodes[n]
+        key = f"{prefix}n{n}"
+        labels = textwrap.wrap(node.name, 28)
+        note = node.action
+        if node.waits:
+            note = (
+                (note + " " if note else "")
+                + "Waits for "
+                + ", ".join(f"#{w}" for w in node.waits)
+            )
+        lines = labels + textwrap.wrap(note, 28)
+        height = max(52 + 22 * len(lines), 24 + 16 * degree[n])
+        ports[n] = y + (height - 16 * (degree[n] - 1)) // 2
+        color = COLORS[node.status]
+        svg.append(
+            f'<g id="{key}" style="--ink:var(--cp-{color})">'
+            f'<rect x="4" y="{y}" width="324" height="{height}" rx="16"/>'
+        )
+        for i, line in enumerate(lines):
+            kind = "name" if i < len(labels) else "note"
+            fit = (
+                ' textLength="288" lengthAdjust="spacingAndGlyphs"'
+                if len(line) > 18
+                else ""
+            )
+            svg.append(
+                f'<text class="{kind}" x="20" y="{y + 26 + i * 22}"{fit}>{escape(line)}</text>'
+            )
+        svg.append(
+            f'<text class="state" x="20" y="{y + height - 16}">{node.status}</text>'
+            f'<text class="number" x="312" y="{y + height - 16}">#{n}</text></g>'
+        )
+        y += height + 16
+        graph.append(
+            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
+            f'{("<br/>" + mermaid(note)) if note else ""}"]'
+        )
+        graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")
+    # Separate ports and a dedicated outside lane per edge avoid shared line segments.
+    edges.sort(key=lambda pair: abs(ports[pair[0]] - ports[pair[1]]))
+    exits = {n: start + 16 * (degree[n] - 1) for n, start in ports.items()}
+    lanes: list[tuple[int, int, int]] = []
+    for i, (source, target) in enumerate(edges):
+        lane = 352 + 16 * i
+        a = exits[source]
+        exits[source] -= 16
+        b = ports[target]
+        ports[target] += 16
+        edge = f"{prefix}n{source} --> {prefix}n{target}"
+        graph.append(edge)
+        # Leave a small break where a horizontal run must cross an inner lane.
+        length = 2 * (lane - 328) + abs(a - b)
+        cuts = [x - 328 for x, low, high in lanes if low < a < high]
+        cuts.extend(
+            length - (x - 328) for x, low, high in reversed(lanes) if low < b < high
+        )
+        lanes.append((lane, min(a, b), max(a, b)))
+        pattern = ""
+        start = 0
+        for cut in cuts:
+            pattern += f"{cut - start - 4} 8 "
+            start = cut + 4
+        dash = f' stroke-dasharray="{pattern}{length} 0"' if cuts else ""
+        svg.append(
+            f'<polyline aria-label="{escape(edge)}" marker-end="url(#{prefix}tip)"{dash} '
+            f'points="328,{a} {lane},{a} {lane},{b} 328,{b}"/>'
+        )
+    graph.append("end")
+    return (
+        f'<section><h2>{escape(project)}</h2><svg width="{352 + 16 * len(edges)}" '
+        f'height="{y}" role="img">{"".join(svg)}</svg></section>'
+    )
+
+
+TEMPLATE = Path(__file__).with_name("status.html").read_text(encoding="utf-8")
+MERMAID_COLORS = dict(
+    re.findall(r"--cp-([\w-]+): (#[\da-f]+);", TEMPLATE.split("html[")[0])
+)
+
+
+def render(config: Path) -> None:
+    projects = json.loads(config.read_text(encoding="utf-8"))
+    graph = ["flowchart LR", "%% Generated by status_report"]
+    charts = []
+    groups: dict[str, list[str]] = {
+        "Needs the owner": [],
+        "Being built": [],
+        "Waiting, and for what": [],
+        "Done": [],
+    }
+    for i, (project, settings) in enumerate(projects.items()):
+        nodes = load(config.parent / settings["file"], settings.get("names", {}))
+        for n, node in nodes.items():
+            group = "Being built"
+            detail = node.status
+            if node.status == "Done":
+                group = "Done"
+            elif node.status in ("Blocked", "Dependency loop"):
+                group = "Needs the owner"
+                fallback = (
+                    f"Remove the circular dependency on #{n}."
+                    if node.waits
+                    else f"Open #{n} and specify the decision needed to unblock it."
+                )
+                node.action = (
+                    settings.get("actions", {}).get(str(n), "").strip() or fallback
+                )
+                detail = node.action
+            elif node.status in ("Waiting", "To do"):
+                group = "Waiting, and for what"
+                detail = "To do · ready to start"
+                if node.waits:
+                    detail = "Waits for " + ", ".join(
+                        f"{nodes[w].name} (#{w})"
+                        if w in nodes
+                        else f"#{w} (not in snapshot)"
+                        for w in node.waits
+                    )
+            groups[group].append(
+                f'<li><a href="#p{i}n{n}">{escape(project)} #{n}</a> '
+                f"<strong>{escape(node.name)}</strong><br>{escape(detail)}</li>"
+            )
+        charts.append(diagram(project, f"p{i}", nodes, graph))
+    summary = "".join(
+        f"<h2>{heading}</h2><ul>{''.join(rows) or '<li>None</li>'}</ul>"
+        for heading, rows in groups.items()
+    )
+    page = TEMPLATE.replace("<!--charts-->", "".join(charts)).replace(
+        "<!--summary-->", summary
+    )
+    for name, marker in (
+        ("status.html", 'name="generator" content="status_report"'),
+        ("status.mmd", "%% Generated by status_report"),
+    ):
+        path = config.parent / name
+        if path.exists() and marker not in path.read_text(encoding="utf-8"):
+            raise ValueError(f"Refusing to replace unrelated {name}")
+    for name, text in (("status.mmd", "\n".join(graph) + "\n"), ("status.html", page)):
+        path = config.parent / name
+        if path.exists() and path.read_text(encoding="utf-8") == text:
+            continue
+        with NamedTemporaryFile(
+            "w", dir=config.parent, encoding="utf-8", delete=False
+        ) as stream:
+            stream.write(text)
+        Path(stream.name).replace(path)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--watch", action="store_true", help="reread local snapshots every 30 seconds"
+    )
+    args = parser.parse_args()
+    while True:
+        try:
+            render(args.config)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if not args.watch:
+                parser.error(str(error))
+            print(f"Report update failed: {error}", file=sys.stderr)
+        if not args.watch:
+            break
+        time.sleep(30)
