@@ -18,6 +18,7 @@ scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
 scripts/lifecycle/project_status
+scripts/lifecycle/project_status_jira
 scripts/lifecycle/status_report
 scripts/lifecycle/status.html
 scripts/fleet.sh
@@ -100,6 +101,7 @@ schemas/trace-schema.v1.json
 .github/skills/public-exposure-audit/SKILL.md
 .github/skills/project-status/SKILL.md
 .github/skills/project-status/references/github-projects.md
+.github/skills/project-status/references/jira.md
 .github/skills/project-status/references/text-file.md
 .github/skills/security-audit/SKILL.md
 .github/skills/sync-docs/SKILL.md
