@@ -2,9 +2,10 @@
 
 import argparse
 import hashlib
+import itertools
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,17 @@ type Row = dict[str, Any]
 EPOCH: datetime = datetime(1970, 1, 1, tzinfo=UTC)
 MICROSECOND: timedelta = timedelta(microseconds=1)
 REVIEWER: str = "code-review-subagent"
+PRIORITY: tuple[str, ...] = (
+    "validation",
+    "independent_review",
+    "repair",
+    "implementation",
+    "ci",
+    "owner_wait",
+    "dependency_wait",
+    "avoidable_handoff",
+    "unknown",
+)
 
 
 def timestamp(value: str) -> int:
@@ -79,6 +91,53 @@ class Report:
     failures: dict[str, Point] = field(default_factory=dict)
     starts: dict[str, Point] = field(default_factory=dict)
     incidents: list[Row] = field(default_factory=list)
+    unplaced: list[Row] = field(default_factory=list)
+
+    def wall_time(self) -> Row:
+        elapsed = self.end - self.start
+        changes: dict[int, Counter[str]] = defaultdict(Counter)
+        for span in self.evidence:
+            changes[span.start_us][span.category] += 1
+            changes[span.end_us][span.category] -= 1
+
+        totals = dict.fromkeys(PRIORITY, 0)
+        unknown = []
+        active: Counter[str] = Counter()
+        for left, right in itertools.pairwise(sorted({0, elapsed, *changes})):
+            active.update(changes[left])
+            category = next((key for key in PRIORITY if active[key]), "unknown")
+            totals[category] += right - left
+            if category == "unknown":
+                unknown.append([left, right])
+        attributed = elapsed - totals["unknown"]
+        return dict(
+            elapsed_us=elapsed,
+            attributed_us=attributed,
+            wall_us=totals,
+            unknown_intervals_us=unknown,
+            coverage_percent=100 * attributed / elapsed,
+            meets_95_percent=100 * attributed >= 95 * elapsed,
+        )
+
+    def sensors(self, path: Path, name: str) -> None:
+        # sensors.tsv has elapsed time but no absolute start or end.
+        with path.open() as stream:
+            if stream.readline().rstrip() != "sensor\telapsed_ms\texit_status\tlog":
+                self.exclusions[name] = "invalid sensor header"
+                return
+            for line, row in enumerate(stream, 2):
+                source = f"{name}:{line}"
+                try:
+                    _, duration, result, _ = row.split("\t", 3)
+                    elapsed, status = int(duration), int(result)
+                    if min(elapsed, status) < 0:
+                        raise ValueError
+                except ValueError:
+                    self.exclusions[source] = "invalid sensor result"
+                    continue
+                self.unplaced.append(
+                    dict(source=source, elapsed_ms=elapsed, exit_status=status)
+                )
 
     def rows(self, path: Path, name: str) -> Iterator[tuple[Point, Row]]:
         with path.open("rb") as stream:
@@ -277,6 +336,7 @@ def main() -> None:
     parser.add_argument("--events", action="append", default=[], type=Path)
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--alerts", type=Path)
+    parser.add_argument("--sensors", action="append", default=[], type=Path)
     parser.add_argument(
         "--recovery", action="append", default=[], metavar="INCIDENT=workerN:LINE"
     )
@@ -292,6 +352,8 @@ def main() -> None:
             report.trace(args.trace)
         for n, path in enumerate(args.events, 1):
             report.worker(path, f"worker{n}")
+        for n, path in enumerate(args.sensors, 1):
+            report.sensors(path, f"sensors{n}")
         report.interruptions(args)
     except OSError, UnicodeError:
         parser.error("cannot read supplied local evidence")
@@ -299,6 +361,11 @@ def main() -> None:
         json.dumps(
             dict(
                 issue=report.issue,
+                start=(EPOCH + report.start * MICROSECOND).isoformat(),
+                end=(EPOCH + report.end * MICROSECOND).isoformat(),
+                end_kind="finish" if args.finish is not None else "cutoff",
+                **report.wall_time(),
+                unplaced_sensors=report.unplaced,
                 evidence=[asdict(span) for span in sorted(report.evidence)],
                 incidents=report.incidents,
                 exclusions=report.exclusions,
