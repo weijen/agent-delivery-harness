@@ -18,6 +18,15 @@ activity = runpy.run_path(str(Path(__file__).with_name("activity")))
 CRASHES = {signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGABRT}
 ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
+STEPS = {
+    "continue": "Use the saved progress to identify the next incomplete step.",
+    "handback": "Retrieve the completed independent result before considering another review.",
+    "review": "Check for a late verdict and confirm no reviewer is live before requesting review.",
+    "wait-ci": "Resume watching the existing PR only. Never resubmit a pending check.",
+    "verify-merge": "Recheck CI, approvals and candidate with the merge wrapper, never merge directly.",
+    "closeout": "Verify the existing merge and resume closeout only. Do not publish again.",
+}
+
 
 class Hold(Exception):
     """A fixed, non-sensitive reason for requiring the coordinator."""
@@ -77,6 +86,55 @@ def candidate(number):
     ):
         raise Hold("worktree identity changed")
     return branch, git("rev-parse", "HEAD")
+
+
+def next_step(repo, branch, sha, observation):
+    pulls = github(
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--head",
+        branch,
+        "--state",
+        "all",
+        "--limit",
+        "2",
+        "--json",
+        "state,isCrossRepository,isDraft,headRefOid,statusCheckRollup",
+    )
+    if not isinstance(pulls, list) or len(pulls) > 1:
+        raise Hold("ambiguous pull request history")
+    if not pulls:
+        if observation["state"] == "ci":
+            raise Hold("cannot find the expected pull request")
+        if observation["handback_pending"]:
+            return "handback"
+        return "review" if observation["state"] == "interrupted" else "continue"
+    pr = pulls[0]
+    if (
+        pr["headRefOid"] != sha
+        or pr["isCrossRepository"] is not False
+        or pr["isDraft"] is not False
+    ):
+        raise Hold("check pull request identity or draft state")
+    if pr["state"] == "MERGED":
+        return "closeout"
+    if pr["state"] != "OPEN":
+        raise Hold("pull request closed without merge")
+    checks = pr["statusCheckRollup"]
+    if not isinstance(checks, list) or not checks:
+        raise Hold("check CI evidence")
+    pending = False
+    for check in checks:
+        state = check.get("status", check.get("state"))
+        if state in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"):
+            pending = True
+        elif state != "SUCCESS" and not (
+            state == "COMPLETED" and check.get("conclusion") == "SUCCESS"
+        ):
+            raise Hold("CI is not confirmed healthy; investigate before resuming")
+    return "wait-ci" if pending else "verify-merge"
 
 
 def event(folder, action, reason, **details):
@@ -150,6 +208,7 @@ def run(folder, repo, args):
             raise Hold("check session intent and reviewer state")
         if observation["revision"] and not sha.startswith(observation["revision"]):
             raise Hold("review candidate changed")
+        step = next_step(repo, branch, sha, observation)
         if instructions != authority(repo, parent, number):
             raise Hold("owner instructions changed")
         if (target / "green-freeze").exists() or (
@@ -175,7 +234,8 @@ def run(folder, repo, args):
             f" Recover this existing session at {sha}. Read current owner instructions, "
             "progress, evidence and guardrails first. Preserve work. Resume only the next "
             "authorised unfinished step. Never duplicate a live reviewer, repeat a valid "
-            "handback, reset a budget, release a cap or bypass a gate. Stop if uncertain."
+            "handback, reset a budget, release a cap or bypass a gate. Stop if uncertain. "
+            f"Next step ({step}): {STEPS[step]}"
         )
         child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
         if not confirmed(log, history.offset, sid, child, detected):
@@ -187,6 +247,7 @@ def run(folder, repo, args):
             "resumed",
             "confirmed worker crash",
             revision=sha,
+            step=step,
             attempt=observation["attempt"],
             delay_seconds=time.monotonic() - detected,
         )

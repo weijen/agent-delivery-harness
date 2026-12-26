@@ -37,7 +37,8 @@ elif args[0]=='api':
     if 'comments' in url:print('[]')
     elif 'sub_issues' in url:print(json.dumps([json.loads(Path('2').read_text())]))
     else:print(Path(url.split('/')[-1]).read_text())
-elif args[0]=='pr':print('[]')
+elif args[0]=='pr':
+    print(Path('pull.json').read_text() if Path('pull.json').exists() else '[]')
 elif args[:2]==['issue','edit']:
     obj=json.loads(Path('2').read_text())
     obj['labels']=[{'name':'status:in-progress'}]
@@ -53,11 +54,18 @@ def record(kind):
     print(json.dumps(dict(type=kind,timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),data={'sessionId':sys.argv[2]})),flush=True)
 resuming=Path('starts').exists()
 if resuming and Path('refuse').exists():sys.exit(2)
+if resuming:Path("resume-prompt").write_text(sys.argv[4])
 with open('starts','a') as f:print(sys.argv[2],time.monotonic(),file=f)
 assert 'GH_TOKEN' not in os.environ
 record('session.resume' if resuming else 'session.start')
 while not (root/'end').exists():time.sleep(.02)
 if (root/'cancel').exists():record('abort')
+if (root/'handoff').exists() or (root/'reviewer').exists():
+    def reviewer(kind):
+        print(json.dumps(dict(type='subagent.'+kind,timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                              agentId='a',data={'agentName':'code-review-subagent','toolCallId':'one'})),flush=True)
+    reviewer('started')
+    if (root/'handoff').exists():reviewer('completed')
 resource.setrlimit(resource.RLIMIT_CORE,(0,0))
 os.kill(os.getpid(),signal.SIGABRT)
 """,
@@ -128,6 +136,13 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "dirty",
         "pause",
         "duplicate",
+        "stale-ci",
+        "rejected",
+        "pending-ci",
+        "green-ci",
+        "dependency",
+        "handoff",
+        "reviewer",
     ],
 )
 def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
@@ -147,11 +162,50 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
     ) as process:
         try:
             first = wait_for(launcher / "starts")[0]
+            expect_resume = scenario in ("crash", "green-ci", "pending-ci", "handoff")
             if scenario == "owner_change":
                 path = launcher / "2"
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), body="Pause"))
                 )
+            elif scenario == "dependency":
+                path = launcher / "2"
+                path.write_text(
+                    json.dumps(
+                        dict(
+                            json.loads(path.read_text()),
+                            issue_dependencies_summary={"blocked_by": 1},
+                        )
+                    )
+                )
+            elif scenario.endswith("-ci"):
+                sha = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=launcher, text=True
+                ).strip()
+                check = (
+                    {"status": "IN_PROGRESS"}
+                    if scenario == "pending-ci"
+                    else {"status": "COMPLETED", "conclusion": "SUCCESS"}
+                )
+                (launcher / "pull.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "state": "OPEN",
+                                "isCrossRepository": False,
+                                "isDraft": False,
+                                "headRefOid": sha
+                                if scenario != "stale-ci"
+                                else "a" * 40,
+                                "statusCheckRollup": [check],
+                            }
+                        ]
+                    )
+                )
+            elif scenario == "rejected":
+                tracking = launcher / ".copilot-tracking/issues/issue-02"
+                tracking.mkdir(parents=True)
+                (tracking / "green-freeze").touch()
             elif scenario == "dirty":
                 (launcher / ".worktrees/issue-02/retained.txt").write_text(
                     "keep this edit"
@@ -164,22 +218,26 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 (launcher / scenario).touch()
             stopped = time.monotonic()
             (launcher / "end").touch()
-            if scenario == "crash":
+            if expect_resume:
                 second = wait_for(launcher / "starts", 2)[1]
                 assert first.split()[0] == second.split()[0]
                 assert 0 <= float(second.split()[1]) - stopped <= 120
-            evidence = wait_for(
-                worker / "recovery.jsonl", 2 if scenario == "crash" else 1
-            )
+            evidence = wait_for(worker / "recovery.jsonl", 2 if expect_resume else 1)
             assert json.loads(evidence[-1])["action"] == "escalate"
             if scenario == "dirty":
                 assert (
                     launcher / ".worktrees/issue-02/retained.txt"
                 ).read_text() == "keep this edit"
-            if scenario == "crash":
+            if expect_resume:
                 assert json.loads(evidence[0])["action"] == "resumed"
+                if scenario == "handoff":
+                    assert json.loads(evidence[0])["step"] == "handback"
+                if scenario.endswith("-ci"):
+                    expected = "wait-ci" if scenario == "pending-ci" else "verify-merge"
+                    assert json.loads(evidence[0])["step"] == expected
+                    assert expected in (launcher / "resume-prompt").read_text()
             assert len((launcher / "starts").read_text().splitlines()) == (
-                2 if scenario == "crash" else 1
+                2 if expect_resume else 1
             )
         finally:
             (launcher / "end").touch()

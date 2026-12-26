@@ -18,6 +18,9 @@ case "${FLEET_RECOVER_ONCE:-0}" in
 esac
 # shellcheck disable=SC2034 # used by fleet.sh
 WORKER_NOTE="Other workers use this computer at the same time: use your own ports, test databases and temporary folders, and stop only processes that you started."
+if [ "${FLEET_RECOVER_ONCE:-0}" = 1 ]; then
+  WORKER_NOTE+=" You own reviewer handoffs. If the reviewer stops, check its result and the candidate. Respect cancellation. Escalate to the coordinator if you cannot confirm the state. Never start a duplicate."
+fi
 
 session_numbers() {
   local dir

@@ -161,6 +161,37 @@ observation. Restart it to reconcile retained events; a gap is not evidence
 of idle time. Container sessions, standalone editor chats and hosts without
 these process and reviewer signals cannot confirm nested activity here.
 
+### One recovery attempt for a crashed worker
+
+Recovery is off by default. For already authorised process-mode work, start
+the launcher with `FLEET_RECOVER_ONCE=1 ./scripts/fleet.sh run <parent>`.
+This does not change who can approve work. It does not apply to containers,
+the orchestrator or sessions started before opt-in.
+
+The supervisor holds the worker's slot and an exclusive local issue lock.
+Only a confirmed fatal process signal (abort, bus error, illegal instruction,
+arithmetic exception or segmentation fault) can trigger recovery. The
+supervisor compares the parent and issue instructions with the originals,
+checks dependencies, the issue worktree and current PR, then reserves one
+attempt. New instructions, edits, a changed candidate, a guardrail stop or
+missing evidence require a coordinator check. Ordinary exits, deliberate
+stops and missing heartbeats do not grant permission.
+
+To prevent an automatic retry, create an empty `pause` file in the worker's
+`.copilot-tracking/fleet/<parent>/<issue>/` directory. This does not kill
+an active worker. Check the reason in the parent's `events.log` before any
+manual continuation. Do not remove a `recovery.claim` to repeat an attempt.
+Use the normal authorised workflow for a manual restart after resolving the
+block. A running worker owns its review: the CLI cannot safely inject another
+reviewer, so an interrupted handoff needs coordinator attention.
+
+Only a matching native session resume within 120 seconds counts as recovery.
+The worker's private `recovery.jsonl` records the outcome, candidate and
+next step. For an open PR, resume the CI watch or recheck the existing
+merge gates; green checks alone are not merge authority. A merged PR needs
+only verified closeout. Recovery never replaces the existing approval,
+validation, CI or escalation controls.
+
 **Large issues in a batch.** Add the `large` label to a batch child that needs its
 own parent branch and children. Keep it unready until its split is approved. The
 batch launcher starts the existing parent launcher for it; that launcher delivers
