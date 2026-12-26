@@ -35,49 +35,53 @@ def _is_json_object(value: object) -> TypeGuard[dict[str, object]]:
 
 
 def _project_items(project_number: str, owner: str) -> list[dict[str, object]]:
-    payload: object = json.loads(
-        _gh(
-            "project", "item-list", project_number, "--owner", owner, "--format", "json"
+    retries = 2
+    while True:
+        payload: object = json.loads(
+            _gh(
+                "project",
+                "item-list",
+                project_number,
+                "--owner",
+                owner,
+                "--format",
+                "json",
+                "--limit",
+                "1",
+            )
         )
-    )
-    if not _is_json_object(payload):
-        raise AssertionError("GitHub returned an invalid project item response.")
-    items = payload.get("items")
-    if not isinstance(items, list) or not all(_is_json_object(item) for item in items):
-        raise AssertionError("GitHub returned an invalid project item list.")
-    return items
+        if not _is_json_object(payload):
+            raise AssertionError("GitHub returned an invalid project item response.")
+        items = payload.get("items")
+        if not isinstance(items, list) or not all(
+            _is_json_object(item) for item in items
+        ):
+            raise AssertionError("GitHub returned an invalid project item list.")
+        total = payload.get("totalCount")
+        if total == len(items):
+            return items
+        # The count can lag behind the last card's deletion.
+        if items or total != 1 or not retries:
+            raise AssertionError("Incomplete project item list.")
+        retries -= 1
+        time.sleep(2)
 
 
-def _project_status_option(
-    project_number: str, owner: str, status: str
-) -> tuple[str, str]:
+def _project_status_option(project_id: str, status: str) -> tuple[str, str]:
     payload = json.loads(
         _gh(
-            "project",
-            "field-list",
-            project_number,
-            "--owner",
-            owner,
-            "--format",
-            "json",
+            "api",
+            "graphql",
+            "-f",
+            f"id={project_id}",
+            "-f",
+            "query=query($id: ID!) { node(id: $id) { ... on ProjectV2 {"
+            ' field(name: "Harness status") { ... on ProjectV2SingleSelectField'
+            " { id options { id name } } } } } }",
         )
     )
-    if not _is_json_object(payload):
-        raise AssertionError("GitHub returned an invalid project field list.")
-    fields = payload.get("fields")
-    if not isinstance(fields, list):
-        raise AssertionError("GitHub returned an invalid project field list.")
-    field = next(
-        (
-            item
-            for item in fields
-            if _is_json_object(item)
-            and isinstance(name := item.get("name"), str)
-            and name.casefold() == "harness status"
-        ),
-        None,
-    )
-    if field is None:
+    field = payload["data"]["node"]["field"]
+    if not _is_json_object(field):
         raise AssertionError("The project has no Harness status field.")
     field_id = field.get("id")
     if not isinstance(field_id, str):
@@ -114,6 +118,24 @@ def _wait_for_item(
     raise AssertionError(
         f"Project item did not become visible: {json.dumps(items, sort_keys=True)}"
     )
+
+
+def test_deleted_card_waits_for_complete_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = iter(['{"items":[],"totalCount":1}', '{"items":[],"totalCount":0}'])
+
+    def replay(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, next(replies))
+
+    monkeypatch.setattr(subprocess, "run", replay)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert _project_items("7", "example") == []
+    assert next(replies, None) is None
+
+    replies = iter(['{"items":[],"totalCount":1}'] * 4)
+    with pytest.raises(AssertionError, match="Incomplete project item list"):
+        _project_items("7", "example")
 
 
 @pytest.mark.skipif(
@@ -214,9 +236,7 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
 
         item_id = board_item.get("id")
         assert isinstance(item_id, str)
-        status_field_id, done_option_id = _project_status_option(
-            project_number, owner, "Done"
-        )
+        status_field_id, done_option_id = _project_status_option(project_id, "Done")
         _gh(
             "project",
             "item-edit",

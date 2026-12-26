@@ -479,6 +479,24 @@ def test_human_created_item_is_not_modified(tmp_path: Path) -> None:
     assert saved["items"] == [human_item]
 
 
+def test_incomplete_fields_prevent_setup(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [{"name": "status:todo"}],
+    }
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, []))
+    env["MISSING_FIELD"] = "1"
+    result = subprocess.run(
+        _github_command(tmp_path), capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 1
+    assert "Incomplete project fields" in result.stderr
+    assert not Path(env["BOARD_STATE"]).exists()
+
+
 def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
     issue = {
         "number": 41,
@@ -488,7 +506,7 @@ def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
         "labels": [{"name": "status:todo"}],
     }
     human_field = {"id": "person-status", "name": "Harness status", "options": []}
-    fields = [{"id": str(i), "name": f"Note {i}"} for i in range(30)]
+    fields = [{"id": str(i), "name": f"Note {i}"} for i in range(100)]
     before = {"fields": [*fields, human_field], "items": []}
     fake_bin = _fake_gh(tmp_path, issue, [])
     env = _fake_environment(tmp_path, fake_bin)
@@ -499,7 +517,29 @@ def test_human_created_field_is_not_adopted(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 1
+    assert "unowned project field" in result.stderr
     assert json.loads(Path(env["BOARD_STATE"]).read_text()) == before
+
+
+def test_deleted_item_count_must_settle_before_recovery(tmp_path: Path) -> None:
+    issue = {
+        "number": 41,
+        "title": "Migration",
+        "html_url": "https://github.com/example/project/issues/41",
+        "state": "open",
+        "labels": [{"name": "status:todo"}],
+    }
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, []))
+    command = _github_command(tmp_path)
+    env["STALE_COUNT"] = "10"
+    result = subprocess.run(command, capture_output=True, text=True, env=env)
+    assert "Incomplete project items" in result.stderr and result.returncode == 1
+    state = Path(env["BOARD_STATE"])
+    assert not json.loads(state.read_text())["items"]
+    state.with_suffix(".stale").unlink()
+    env["STALE_COUNT"] = "2"
+    subprocess.run(command, check=True, capture_output=True, env=env)
+    assert len(json.loads(state.read_text())["items"]) == 1
 
 
 def test_removed_managed_item_is_restored_without_deleting_other_items(

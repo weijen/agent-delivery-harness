@@ -153,16 +153,16 @@ case "$1 $2" in
     fi
     jq -c '.labels |= map(select(.name != "ready"))' "$issue_file" >"$W/new"; mv "$W/new" "$issue_file" ;;
   "label create") ;;
+  "api graphql")
+    jq -s '[{data:{node:{fields:{totalCount:length,nodes:map(if .name == "Harness status" then .options=[
+      {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
+      {id:"opt-done",name:"Done"},{id:"opt-review",name:"In review"},
+      {id:"opt-blocked",name:"Blocked"}] else . end)}}}}]' "$W/fields" ;;
   "project "*)
     [ ! -e "$W/board-down" ] || exit 1
     case "$2" in
       view) echo '{"id":"PROJECT"}' ;;
       field-create) jq -nc --arg name "$7" '{id:$name,name:$name}' | tee -a "$W/fields" ;;
-      field-list)
-        jq -s '{totalCount:length,fields:map(if .name == "Harness status" then .options=[
-          {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
-          {id:"opt-done",name:"Done"},{id:"opt-review",name:"In review"},
-          {id:"opt-blocked",name:"Blocked"}] else . end)}' "$W/fields" ;;
       item-list) jq -s '{totalCount:length,items:.}' "$W/items" ;;
       item-add) jq -nc --arg id "item-${7##*/}" --arg url "$7" '{id:$id,content:{url:$url}}' | tee -a "$W/items" ;;
       item-edit)

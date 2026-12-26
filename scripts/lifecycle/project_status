@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,22 @@ MANAGED_VALUE = "agent-delivery-harness"
 TEXT_FIELDS = (WAITS_FIELD, "Parent", "Pull request", MANAGED_FIELD)
 OPTIONS = tuple(STATUSES.values())
 TIMEOUT_SECONDS = 30
+FIELD_QUERY = """
+query($id: ID!, $endCursor: String) {
+  node(id: $id) {
+    ... on ProjectV2 {
+      fields(first: 100, after: $endCursor) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          ... on ProjectV2FieldCommon { id name }
+          ... on ProjectV2SingleSelectField { options { id name } }
+        }
+      }
+    }
+  }
+}
+"""
 
 
 class ProjectStatusError(RuntimeError):
@@ -225,6 +242,9 @@ class GitHubProjectsTranslator:
         if not isinstance(project_id, str):
             raise ProjectStatusError("GitHub returned a project without an ID.")
         self.project_id = project_id
+        items = project_data.get("items")
+        count = items.get("totalCount") if isinstance(items, dict) else None
+        self.item_limit = max(1, count) if isinstance(count, int) else 1
         safe_owner = "".join(char for char in owner.lower() if char.isalnum() or char in "-_.")
         self.manifest_path = state_dir / f"{safe_owner}-{project}.json"
         self.item_ids: dict[str, str] = {}
@@ -237,19 +257,67 @@ class GitHubProjectsTranslator:
         temporary.write_text(json.dumps(data) + "\n")
         temporary.replace(self.manifest_path)
 
-    def _project_records(self, command: str, key: str) -> list[dict[str, object]]:
-        args = ("project", command, self.project, "--owner", self.owner, "--format", "json")
-        data = _run_json(key, *args)
-        total = data.get("totalCount")
-        if isinstance(total, int) and total > len(_records(data, key)):
-            data = _run_json(key, *args, "--limit", str(total))
-        rows = _records(data, key)
-        if data.get("totalCount") != len(rows):
-            raise ProjectStatusError(f"Incomplete project {key}; refusing to write.")
+    def _fields(self) -> list[dict[str, object]]:
+        # gh project field-list also requests up to 100 items and their field values.
+        pages = json.loads(
+            run_gh(
+                "api",
+                "graphql",
+                "--paginate",
+                "--slurp",
+                "-f",
+                f"query={FIELD_QUERY}",
+                "-f",
+                f"id={self.project_id}",
+            )
+        )
+        fields: list[dict[str, object]] = []
+        total = None
+        for page in _records({"pages": pages}, "pages"):
+            data = page.get("data")
+            node = data.get("node") if isinstance(data, dict) else None
+            connection = node.get("fields") if isinstance(node, dict) else None
+            if not isinstance(connection, dict) or page.get("errors"):
+                raise ProjectStatusError("Invalid project fields response.")
+            count = connection.get("totalCount")
+            if type(count) is not int or (total is not None and count != total):
+                raise ProjectStatusError("Invalid project field count.")
+            total = count
+            fields.extend(_records(connection, "nodes"))
+        if total != len(fields):
+            raise ProjectStatusError("Incomplete project fields; refusing to write.")
+        return fields
+
+    def _items(self) -> list[dict[str, object]]:
+        args = (
+            "project",
+            "item-list",
+            self.project,
+            "--owner",
+            self.owner,
+            "--format",
+            "json",
+        )
+        limit = self.item_limit
+        for attempt in range(3):
+            data = _run_json("items", *args, "--limit", str(limit))
+            total = data.get("totalCount")
+            rows = _records(data, "items")
+            if type(total) is not int or attempt == 2:
+                break
+            if total == 1 and not rows:
+                time.sleep(2)
+            elif total > limit:
+                limit = total
+            else:
+                break
+        if type(total) is not int or total != len(rows):
+            raise ProjectStatusError("Incomplete project items; refusing to write.")
+        self.item_limit = max(1, len(rows))
         return rows
 
     def _connect(self) -> None:
-        fields = self._project_records("field-list", "fields")
+        fields = self._fields()
         required = (STATUS_FIELD, *TEXT_FIELDS)
         if self.manifest_path.exists():
             manifest = _json_object(self.manifest_path.read_text(), "project ownership file")
@@ -287,6 +355,9 @@ class GitHubProjectsTranslator:
                 raise ProjectStatusError(f"Missing ID for new field: {name}.")
             self.field_ids[name] = field_id
             self._save()
+            if name == STATUS_FIELD:
+                fields = self._fields()
+        self.status_options = self._status_options(fields)
 
     def _set_field(
         self,
@@ -314,11 +385,11 @@ class GitHubProjectsTranslator:
             *field_args,
         )
 
-    def _status_options(self) -> dict[str, str]:
+    def _status_options(self, fields: list[dict[str, object]]) -> dict[str, str]:
         raw_options = next(
             (
                 field.get("options")
-                for field in self._project_records("field-list", "fields")
+                for field in fields
                 if field.get("id") == self.field_ids[STATUS_FIELD]
             ),
             None,
@@ -339,7 +410,7 @@ class GitHubProjectsTranslator:
         return options
 
     def sync(self, issue: Issue) -> int:
-        items = self._project_records("item-list", "items")
+        items = self._items()
         row = next((item for item in items if _item_url(item) == issue.url), None)
         changed = 0
         if row is None:
@@ -360,6 +431,7 @@ class GitHubProjectsTranslator:
                 raise ProjectStatusError("GitHub did not return the new project item ID.")
             row = {"id": item_id}
             self.item_ids[issue.url] = item_id
+            self.item_limit = len(items) + 1
             self._save()
             changed += 1
         else:
@@ -379,11 +451,15 @@ class GitHubProjectsTranslator:
             "Pull request": issue.pull_request,
             MANAGED_FIELD: MANAGED_VALUE,
         }
-        status_options = self._status_options()
         for name, value in desired.items():
             if _field_value(row, name) == value:
                 continue
-            self._set_field(item_id, name, value, status_options if name == STATUS_FIELD else None)
+            self._set_field(
+                item_id,
+                name,
+                value,
+                self.status_options if name == STATUS_FIELD else None,
+            )
             changed += 1
         return changed
 
