@@ -87,7 +87,7 @@ run_gate() {
 		;;
 	test)
 		set +e
-		budget_run python:test uv run pytest -q
+		HARNESS_PYTEST_PHASE=profile budget_run python:test uv run pytest -q
 		status=$?
 		set -e
 		[ "$status" -eq 5 ] && return 2

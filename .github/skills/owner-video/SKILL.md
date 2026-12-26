@@ -1,9 +1,12 @@
 ---
 name: owner-video
-description: 'Create a short, private video from an approved written plan or a completed parent or batch summary, only when this skill was selected during installation or the owner asks for a video.'
+description: 'Create a short, private video from a requested day of work, an approved written plan or a completed parent or batch summary, only when this skill was selected during installation or the owner asks for a video.'
 ---
 
 # Explain to the owner with a video
+
+For a requested day recap, follow [Recap a day](#recap-a-day) instead of the
+plan and completion rules below. Never publish a day recap or its sources.
 
 Use this skill only when the project selected it during harness installation
 with `--with-owner-video`, or when the owner asks for a video. Make a plan video
@@ -101,6 +104,85 @@ python .github/skills/owner-video/build_video.py --self-test
 ```
 
 It uses no speech model and makes no network request.
+
+## Recap a day
+
+Ask once, for example: “Make a private video of demo/one and demo/two from
+02:00 to 08:00 UTC on 1 January 2025. Leave out private titles.”
+Add “let me edit first” to pause after the preview.
+
+The owner-facing agent runs these steps from the installed project root.
+Use an authenticated `gh`, Python 3.12, Chrome, Chromium or Edge, `ffmpeg`
+and `ffprobe`. A recap needs local speech: macOS `say` or the Kokoro
+environment in [Build](#build). For Kokoro, use that `uv run` prefix for
+the render command. Do not upload the history, story or results.
+
+1. Activate the project identity. Collect the requested repositories and
+   exact bounds once in a new private folder. Omit titles by default.
+   Supply only approved replacements with `--name`. Add `--human` and
+   `--coordinator` only for known counts, including zero.
+
+   ```sh
+   source scripts/lib/github-identity-lib.sh && harness_identity_activate "$PWD"
+   skill=.github/skills/owner-video
+   mkdir -p .copilot-tracking/tmp
+   day=$(mktemp -d .copilot-tracking/tmp/day.XXXXXX)
+   python "$skill/day_history.py" --repo demo/one --repo demo/two \
+     --start 2025-01-01T02:00:00Z --end 2025-01-01T08:00:00Z > "$day/history.json"
+   ```
+
+2. Read the events in the interval. Write `story.txt` in that folder in
+   plain English: one short opening line about what changed for the owner,
+   then one line explaining a change visible on the map. For example, if
+   supported: “Work moved into review.” Then “The team reopened the build
+   task.” Do not invent causes or include names, paths, markup or counts
+   (even in words). If nothing happened, say so. Preview the exact script:
+
+   ```sh
+   python "$skill/day_recap.py" "$day/history.json" "$day/story.txt"
+   ```
+
+3. Check the prose against the events and remove private details. If the
+   owner wants edits, wait for them and preview again. The last two lines
+   come from the final snapshot. Missing help counts read “not recorded”.
+   Render from the same files:
+
+   ```sh
+   python "$skill/day_recap.py" "$day/history.json" "$day/story.txt" \
+     --output "$day/recap.mp4"
+   ```
+
+Play the MP4 with its matching `.srt` subtitles and compare the `.txt`
+transcript. Check the clock and cumulative counts. The map samples up to
+16 moments, including both ends, not equal intervals. The builder keeps
+the video under two minutes. Give the owner the local files outside any
+temporary worktree before cleanup. Never attach them to an issue.
+
+## Make local frames from a day of work
+
+Use the same `day_history.py` JSON file for the pictures and the summary.
+Keep it private: it contains repository names. The map uses P1, P2 and so on
+in `--repo` order. Titles are blank unless you supplied a safe replacement
+with `--name 'demo/one#1=Build'` during collection. Do not include paths.
+
+From the project root, choose a new output folder and one `--at` per picture.
+Use whole seconds with a time zone inside the collected interval.
+
+```sh
+python .github/skills/owner-video/day_frames.py .copilot-tracking/tmp/day.json \
+  --at 2025-01-01T02:00:00Z --at 2025-01-01T06:00:00Z \
+  --output .copilot-tracking/tmp/frames
+```
+
+The local browser writes `0000.png`, `0001.png`, and so on in request order
+at 1920 by 1080 pixels. Add `--html` to inspect pages instead of pictures.
+Check readability before assembly, especially for large maps. Keep both formats local.
+
+For a time-lapse, call `day_frames.render(history, times, output)` with the
+loaded JSON, a list of UTC timestamps and a new `Path`. Use `day_history.snapshot`
+at the same times for the numbers. New and finished are cumulative, not card
+counts. The map shows unfinished work, issues changed since the start and
+their linked parents and blockers. Missing status reads `not recorded`.
 
 ## Voice source and licence
 

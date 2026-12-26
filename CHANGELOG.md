@@ -2,6 +2,94 @@
 
 <!-- version list -->
 
+## v0.71.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#720**: Reuse passed pytest cases per gate
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+- **#720**: Run Python cases once per final gate
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.71.0
+  ([`541826b`](https://github.com/weijen/agent-delivery-harness/commit/541826bc4b20c1ea881692af24b265e5c82220b0))
+
+### Testing
+
+- **#720**: Accelerate status fixture waits
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+
+## v0.71.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#718**: Retain owner questions in loops
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.70.0
+  ([`c8ec9c0`](https://github.com/weijen/agent-delivery-harness/commit/c8ec9c0ad3bd2864f45107a414fee55632cbd91a))
+
+### Features
+
+- **#718**: Derive status boxes from issues and workers
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Fit fallback titles to two lines
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Show running fleet workers
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Show the blocked issue question
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+
+## v0.70.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#711**: Place blockers before dependent cards
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.69.1
+  ([`e0a9f4c`](https://github.com/weijen/agent-delivery-harness/commit/e0a9f4c586af105cd4a052579f7f8bfd8d11ae62))
+
+### Features
+
+- **#707**: Make a private video recap of a day
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#710**: Replay GitHub history for owner recaps
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#711**: Render historical status frames
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#712**: Narrate private day recaps
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+
 ## v0.69.1 (2026-12-26)
 
 ### Bug Fixes

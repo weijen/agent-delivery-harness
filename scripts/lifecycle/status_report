@@ -20,10 +20,12 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
+from uuid import UUID
 
+NAME_WIDTH = 20
 STATUSES = {
     "In progress": "Being built",
-    "Blocked": "Needs you",
+    "Blocked": "Blocked",
     "In review": "In review",
     "Done": "Done",
     "To do": "To do",
@@ -33,6 +35,7 @@ COLORS = {
     "Being built": "warning",
     "In review": "link",
     "Waiting": "border-strong",
+    "Blocked": "border-strong",
     "Needs you": "accent",
     "To do": "text-soft",
     "Dependency loop": "danger",
@@ -86,15 +89,23 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             or any(type(w) is not int or w < 1 for w in waits + completed)
         ):
             raise ValueError(f"Invalid dependencies for #{n}")
-        name = (
-            names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
-        )
+        name = names.get(str(n), "").strip()
+        if not name:
+            name = " ".join(item["title"].split())
+            lines = textwrap.wrap(name, NAME_WIDTH)
+            if len(lines) > 2:
+                second = name.index(lines[1], len(lines[0]))
+                name = name[: second + min(len(lines[1]), NAME_WIDTH - 3)] + "..."
+        action = item.get("owner_question", "") if status == "Blocked" else ""
+        if not isinstance(action, str):
+            raise ValueError(f"Invalid owner question for #{n}")
         nodes[n] = Node(
             n,
             " ".join(name.split()),
-            STATUSES[status],
+            "Needs you" if action.strip() else STATUSES[status],
             sorted(set(waits + completed)),
             sorted(set(waits)),
+            action.strip(),
         )
     for node in nodes.values():
         node.waits = [
@@ -102,6 +113,10 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         ]
         if node.status == "Done":
             node.waits = []
+    return dependency_order(nodes, mark_cycles=True)
+
+
+def dependency_order(nodes: dict[int, Node], *, mark_cycles: bool) -> dict[int, Node]:
     graph = {n: node.prerequisites for n, node in sorted(nodes.items())}
     while True:
         try:
@@ -109,7 +124,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             return {n: nodes[n] for n in order if n in nodes}
         except CycleError as exc:
             for n in exc.args[1]:
-                if nodes[n].status != "Done":
+                if mark_cycles and nodes[n].status != "Done":
                     nodes[n].status = "Dependency loop"
                 graph[n] = []
 
@@ -146,7 +161,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             rank[n] = col
 
     width = 176
-    labels = {n: textwrap.wrap(node.name, 20) for n, node in nodes.items()}
+    labels = {n: textwrap.wrap(node.name, NAME_WIDTH) for n, node in nodes.items()}
     heights = {
         n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * max(incoming[n], outgoing[n]))
         for n in nodes
@@ -201,10 +216,10 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             )
         svg.append(
             f'<text class="state" x="{x + 16}" y="{y + height - 12}">{node.status}</text>'
-            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{n}</text></g>'
+            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{node.number}</text></g>'
         )
         graph.append(
-            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
+            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{node.number}'
             f'{("<br/>" + mermaid(note)) if note else ""}"]'
         )
         graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")
@@ -441,6 +456,23 @@ ERRORS = (
 )
 
 
+def running_worker(fleet: Path, number: int) -> bool:
+    for path in fleet.glob(f"*/{number}/id"):
+        parent = path.parents[1].name
+        if not parent.isdecimal() or parent == str(number):
+            continue
+        session = UUID(path.read_text().strip())
+        result = subprocess.run(
+            ["pgrep", "-af", f"[-]-session-id {session}([[:space:]]|$)"],
+            stdout=subprocess.DEVNULL,
+        )
+        if result.returncode == 0:
+            return True
+        if result.returncode != 1:
+            raise OSError(f"Cannot check worker for #{number}")
+    return False
+
+
 def render(
     config: Path, clients: dict[str, GitHub], resets: dict[str, int], watch: bool
 ) -> None:
@@ -496,27 +528,35 @@ def render(
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
         for n, node in nodes.items():
-            if node.status in ("Needs you", "Dependency loop"):
-                node.action = settings.get("actions", {}).get(str(n), "").strip()
-            if node.waits and not node.action and node.status != "Dependency loop":
+            if node.status in ("Blocked", "Dependency loop"):
+                if not node.action:
+                    node.action = settings.get("actions", {}).get(str(n), "").strip()
+                if node.action:
+                    if node.status == "Dependency loop":
+                        node.action += " · Dependency loop"
+                    node.status = "Needs you"
+            if (
+                node.status in ("To do", "Blocked")
+                and "fleet" in settings
+                and running_worker(config.parent / settings["fleet"], n)
+            ):
+                node.status = "Being built"
+            if node.waits and node.status in ("To do", "Blocked", "In review"):
                 node.status = "Waiting"
             counts[node.status] += 1
             group = "Being built"
             detail = node.status
             if node.status == "Done":
                 group = "Done"
-            elif node.status in ("Needs you", "Dependency loop"):
+            elif node.status == "Needs you":
                 group = "Needs you"
-                fallback = (
-                    f"Remove the circular dependency on #{n}."
-                    if node.status == "Dependency loop"
-                    else f"Open #{n} and specify the decision needed to unblock it."
-                )
-                node.action = node.action or fallback
                 detail = node.action
-            elif node.status in ("Waiting", "To do"):
+            elif node.status in ("Waiting", "To do", "Blocked", "Dependency loop"):
                 group = "Waiting"
-                detail = "To do · ready to start"
+                if node.status == "To do":
+                    detail = "To do · ready to start"
+                elif node.status == "Dependency loop":
+                    node.action = f"Remove the circular dependency on #{n}."
             if node.waits:
                 detail = (
                     (node.action + " · " if node.action else "")
@@ -537,7 +577,7 @@ def render(
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
-        if counts[status] or status not in ("To do", "Dependency loop")
+        if counts[status] or status not in ("To do", "Dependency loop", "Blocked")
     )
     summary = "".join(
         f'<article style="--ink:var(--cp-{COLORS[heading]})">'

@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Callable
 from itertools import combinations
 from pathlib import Path
@@ -277,6 +278,30 @@ def generate(command: list[str], root: Path) -> tuple[str, str]:
     return (root / "status.html").read_text(), (root / "status.mmd").read_text()
 
 
+def test_worker_status_is_live_and_project_local(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    config = tmp_path / "projects.json"
+    settings = json.loads(config.read_text())
+    settings["East"]["fleet"] = "fleet"
+    config.write_text(json.dumps(settings))
+    session = str(uuid.uuid4())
+    for number in (4, 5):
+        folder = tmp_path / "fleet" / "9" / str(number)
+        folder.mkdir(parents=True)
+        (folder / "id").write_text(session + "\n")
+    with subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)", "--session-id", session]
+    ) as worker:
+        try:
+            page, graph = generate(command, tmp_path)
+            assert "Being built 3" in page and "Done 2" in page
+            assert "Being built · #5" in graph.split("subgraph p1")[0]
+            assert "Waiting · #5" in graph.split("subgraph p1")[1]
+        finally:
+            worker.terminate()
+    assert "Being built 2" in generate(command, tmp_path)[0]
+
+
 def test_same_graph(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     page, graph = generate(command, tmp_path)
@@ -422,10 +447,24 @@ def test_owner_groups(tmp_path: Path) -> None:
     )
     assert time.strftime("%Y-%m-%d %H:%M", time.localtime(updated)) in header
     assert "<svg " in chart and "Choose a scale" in owner and "Choose a scale" in graph
-    assert "Task 3 (outcome name missing)" in owner and "Review maps" in active
+    assert "<strong>Task 3</strong>" in owner and "Review maps" in active
     assert "Task 5" in waiting and "Read maps" in waiting and "Review maps" in waiting
     assert "Task 4" in done and "Task 5" not in owner
     assert "prefers-color-scheme: dark" in page and 'html[data-theme="dark"]' in page
+
+
+def test_title_fits_two_lines_unless_named(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    for item in data["items"]:
+        item["title"] = "Show road closures along the route before starting navigation"
+    path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+    lines = svg.findall(".//g[@id='p0n3']/text[@class='name']")
+    assert len(lines) == 2 and (lines[0].text or "").startswith("Show road")
+    assert "navigation" not in page + graph and "Read maps" in graph
 
 
 def test_synced_completed_dependency(tmp_path: Path) -> None:
@@ -460,6 +499,45 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     )
     page, graph = generate(command, tmp_path)
     assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
+
+
+def test_blocked_question_from_issue(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    question = "Print <maps> & routes?"
+    extract = runpy.run_path(str(SCRIPT)).get("owner_question")
+    assert callable(extract)
+    assert extract("Owner question: Print now?", []) == "Print now?"
+    comments = [{"body": "Old choice?"}, {"body": f"On hold. {question}\nDetails."}]
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    data["items"][2].update(
+        owner_question=extract("Print now?", comments), waits_for=[1]
+    )
+    data["items"][4].update(status="Blocked")
+    path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "Print &lt;maps&gt; &amp; routes?" in owner
+    assert "Waits for Read maps (#1)" in owner and "East #5" not in owner
+    assert "Print #60;maps#62; #38; routes#63;" in graph
+    assert "Choose a scale" not in graph.split("subgraph p1")[0]
+
+
+def test_loop_preserves_owner_questions(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    for project in ("East", "West"):
+        path = tmp_path / project
+        data = json.loads(path.read_text())
+        data["items"][2]["waits_for"] = [5]
+        data["items"][4]["waits_for"] = [3]
+        if project == "East":
+            data["items"][2]["owner_question"] = "Print now?"
+        path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "Print now?" in owner and "Choose a scale" in owner
+    assert "Print now#63;" in graph and "Choose a scale" in graph
+    assert "Dependency loop" in graph and "Needs you 2" in page
 
 
 def test_owner_action_with_open_dependency(tmp_path: Path) -> None:

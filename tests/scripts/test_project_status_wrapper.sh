@@ -69,3 +69,39 @@ grep -Fxq "$live" <<<"$related" || {
   exit 1
 }
 echo "project-status E2E wrapper skips unconfigured CI safely"
+
+# Exercise the profile and the actual sensor with a tiny, observable pytest suite.
+export TEST_PYTHON CALLS="$TMP_DIR/calls"
+TEST_PYTHON="$(uv run python -c 'import sys; print(sys.executable)')"
+mkdir -p "$TMP_DIR/tests/scripts" "$TMP_DIR/tests/src"
+cp tests/scripts/test_status_report.sh "$TMP_DIR/tests/scripts/"
+cp tests/conftest.py "$TMP_DIR/tests/"
+cat >"$TMP_DIR/uv" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+shift
+exec "$TEST_PYTHON" -m "$@"
+EOF
+cat >"$TMP_DIR/tests/src/test_status_report.py" <<'EOF'
+import os
+from pathlib import Path
+
+def test_report():
+    with Path(os.environ["CALLS"]).open("a") as log:
+        log.write("report\n")
+    assert not os.getenv("FAIL_REPORT")
+EOF
+cd "$TMP_DIR"
+export PATH="$TMP_DIR:$PATH"
+tests/scripts/test_status_report.sh
+[ "$(wc -l <"$CALLS")" -eq 1 ] || { echo "FAIL: standalone sensor omitted pytest" >&2; exit 1; }
+"$ROOT/scripts/validation/validate.sh" bash -ec '
+  "$1/scripts/validation/python-gates.sh" test
+  tests/scripts/test_status_report.sh
+' bash "$ROOT"
+[ "$(wc -l <"$CALLS")" -eq 2 ] || { echo "FAIL: duplicate pytest execution" >&2; exit 1; }
+if FAIL_REPORT=1 "$ROOT/scripts/validation/python-gates.sh" test >"$TMP_DIR/failure" 2>&1; then
+  echo "FAIL: failed Python test accepted" >&2
+  exit 1
+fi
+grep -q '1 failed' "$TMP_DIR/failure"
