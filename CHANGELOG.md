@@ -2,6 +2,46 @@
 
 <!-- version list -->
 
+## v0.67.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#701**: Keep closed links in local snapshots
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+- **#701**: Keep decisions visible during waits
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+- **#701**: Lay out work by dependency depth
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+- **#701**: Make status diagrams readable
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+- **#701**: Retain finished dependencies
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+- **#701**: Show status counts and owner actions
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.67.0
+  ([`97f5433`](https://github.com/weijen/agent-delivery-harness/commit/97f543355c3430a615eede31d4acb2704a3058bc))
+
+### Testing
+
+- **#701**: Type geometry collections
+  ([#704](https://github.com/weijen/agent-delivery-harness/pull/704),
+  [`be30cde`](https://github.com/weijen/agent-delivery-harness/commit/be30cdeb4aa44499415415756cfdcf13dc0841fd))
+
+
 ## v0.67.0 (2026-12-26)
 
 ### Bug Fixes
