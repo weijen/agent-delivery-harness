@@ -4,6 +4,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +19,75 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
+
+
+def test_status_command(tmp_path: Path) -> None:
+    repo = tmp_path / "maps project"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    (repo / ".github").mkdir()
+    (repo / ".github/harness-identity.env").write_text(
+        "HARNESS_GH_ACCOUNT=east\nHARNESS_GIT_EMAIL=test@example.invalid\n"
+    )
+    scripts = repo / "scripts"
+    for name in (
+        "lib/github-identity-lib.sh",
+        "lifecycle/status_report",
+        "lifecycle/status.html",
+        "lifecycle/project_status",
+        "status.sh",
+        "lifecycle/status",
+    ):
+        src = SCRIPT.parents[1] / name
+        if src.exists():
+            (scripts / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, scripts / name)
+    command = scripts / "status.sh"
+    assert command.is_file()
+    parent = dict(issue("east"), labels=[{"name": "batch"}])
+    gh = tmp_path / "gh"
+    gh.write_text(f"""#!/bin/sh
+case "$*" in
+  "auth token"*) echo synthetic-login; exit;;
+  "api user --jq .login") echo east; exit;;
+  "repo view"*) echo east/maps; exit;;
+esac
+test "$GH_TOKEN" = synthetic-login || exit 2
+printf 'HTTP/2 200 OK\\r\\n\\r\\n'
+case "$4" in
+  /user) echo '{{"login":"east"}}';;
+  /repos/east/maps/issues\\?*) echo '{json.dumps([issue("east", 2), parent])}';;
+  *) exit 3;;
+esac
+""")
+    gh.chmod(0o755)
+    browser = tmp_path / "browser"
+    browser.write_text('#!/bin/sh\necho "$1" >> "$OPENED"\n')
+    browser.chmod(0o755)
+    opened = tmp_path / "opened"
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        BROWSER=str(browser),
+        OPENED=str(opened),
+    )
+
+    def run(*args: str) -> str:
+        return subprocess.check_output(
+            [command, *args], env=env, text=True, timeout=15
+        ).strip()
+
+    state = repo / ".copilot-tracking/status"
+    page = state / "status.html"
+    try:
+        assert run() == page.as_uri() == opened.read_text().strip()
+        assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        assert all(
+            "synthetic-login" not in p.read_text()
+            for p in state.iterdir()
+            if p.is_file()
+        )
+    finally:
+        run("stop")
 
 
 def live_config(root: Path) -> Path:

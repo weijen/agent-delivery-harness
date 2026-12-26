@@ -1,0 +1,104 @@
+"""Start a private file-based status report in the main checkout."""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import webbrowser
+from pathlib import Path
+
+COMMAND = Path(__file__).resolve().parents[1] / "status.sh"
+STATE = Path.cwd() / ".copilot-tracking/status"
+PAGE = STATE / "status.html"
+CONTROL = STATE / "stop"
+
+
+def project() -> dict:
+    account, repo = subprocess.check_output(
+        [COMMAND, "--identify"], text=True
+    ).splitlines()
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(
+        r"[\w-]+", account
+    ):
+        raise ValueError("Invalid GitHub repository or login")
+    return {
+        repo: dict(
+            repo=repo,
+            account=account,
+            issues="auto",
+            file="issues.json",
+            fleet="../fleet",
+        )
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["start", "stop"], nargs="?", default="start")
+    args = parser.parse_args()
+    os.umask(0o077)
+    if STATE.is_symlink() or STATE.parent.is_symlink():
+        parser.error("Expected a private status directory")
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "command.lock").open("a") as command:
+        fcntl.flock(command, fcntl.LOCK_EX)
+        if any(path.is_symlink() for path in STATE.iterdir()):
+            parser.error("Unexpected link in the status directory")
+        (STATE / ".gitignore").write_text("*\n")
+        manage(parser, args.action)
+    if args.action == "start":
+        print(PAGE.as_uri())
+        if not webbrowser.open(PAGE.as_uri()):
+            print("No browser available; open the link manually.", file=sys.stderr)
+
+
+def manage(parser: argparse.ArgumentParser, action: str) -> None:
+    # The child inherits this lock, so a crash never leaves a stale process ID.
+    with (STATE / "watch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if action == "stop":
+                with os.fdopen(
+                    os.open(CONTROL, os.O_WRONLY | os.O_NONBLOCK), "w"
+                ) as stop:
+                    stop.write("stop\n")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                return
+            parser.error("Already running")
+        if action == "stop":
+            return
+        config = STATE / "auto.json"
+        config.write_text(json.dumps(project()))
+        CONTROL.unlink(missing_ok=True)
+        os.mkfifo(CONTROL)
+        with os.fdopen(os.open(CONTROL, os.O_RDWR), "rb") as control:
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    COMMAND.parent / "lifecycle/status_report",
+                    config,
+                    "--watch",
+                    "--control",
+                ],
+                start_new_session=True,
+                stdin=control,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                pass_fds=(lock.fileno(),),
+            )
+            with process.stdout as ready:
+                if ready.readline() != b"ready\n":
+                    parser.error(
+                        "Cannot start status report; check the project settings"
+                    )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot open status: {error}")
