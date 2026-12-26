@@ -196,6 +196,14 @@ def run(folder, repo, args):
         require_no_peer(sid)
         log = folder / "log.jsonl"
         offset = log.stat().st_size
+        # A replayed ready label is not a fresh instruction, even before a retry.
+        try:
+            with (folder / "dispatch.claim").open("x") as dispatch:
+                print(sid, file=dispatch)
+        except FileExistsError:
+            raise Hold(
+                "dispatch already consumed; coordinator must check authority"
+            ) from None
         child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
         result = child.wait()
         if result == 0:

@@ -180,9 +180,12 @@ stops and missing heartbeats do not grant permission.
 To prevent an automatic retry, create an empty `pause` file in the worker's
 `.copilot-tracking/fleet/<parent>/<issue>/` directory. This does not kill
 an active worker. Check the reason in the parent's `events.log` before any
-manual continuation. Do not remove a `recovery.claim` to repeat an attempt.
-Use the normal authorised workflow for a manual restart after resolving the
-block. A running worker owns its review: the CLI cannot safely inject another
+manual continuation. A `dispatch.claim` consumes the original request even
+if the `ready` label survives. Only after explicit reauthorisation, stop the
+launcher, verify the worker is gone and move that claim aside for this
+issue. Clear any authorised pause and use the normal manual workflow with
+recovery off. Do not remove a `recovery.claim` to repeat an attempt.
+A running worker owns its review: the CLI cannot safely inject another
 reviewer, so an interrupted handoff needs coordinator attention.
 
 Only a matching native session resume within 120 seconds counts as recovery.

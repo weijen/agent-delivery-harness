@@ -236,6 +236,27 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 assert 0 <= float(second.split()[1]) - stopped <= 120
             evidence = wait_for(worker / "recovery.jsonl", 2 if expect_resume else 1)
             assert json.loads(evidence[-1])["action"] == "escalate"
+            if scenario == "cancel":
+                process.wait(timeout=10)
+                with (worker / "log.jsonl").open("a") as output:
+                    replay = subprocess.run(
+                        [
+                            sys.executable,
+                            "scripts/fleet/recovery",
+                            str(worker),
+                            "example/demo",
+                            "--session-id",
+                            first.split()[0],
+                            "-p",
+                            "worker in",
+                        ],
+                        cwd=launcher,
+                        env={k: v for k, v in env.items() if k != "GH_TOKEN"},
+                        stdout=output,
+                        timeout=10,
+                        check=False,
+                    )
+                assert replay.returncode != 0
             if scenario == "dirty":
                 assert (
                     launcher / ".worktrees/issue-02/retained.txt"

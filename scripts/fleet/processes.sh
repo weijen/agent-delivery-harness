@@ -66,6 +66,10 @@ start() { # <issue> <prompt> — start or continue a session; it outlives this l
   fi
   state="$(session "$1")" || return 1
   if [ "$state" = running ]; then return 1; fi # another launcher was faster
+  if [ -f "$dir/dispatch.claim" ]; then
+    log "#$1 dispatch consumed; coordinator must verify fresh authority before continuing"
+    return 1
+  fi
   if [ "${FLEET_RECOVER_ONCE:-0}" = 1 ] && [ "$1" != "$PARENT" ]; then
     runner=(python3 "$FLEET_DIR/recovery" "$dir" "$REPO")
   fi
