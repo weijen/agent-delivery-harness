@@ -76,6 +76,10 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         ]
         if node.status == "Done":
             node.waits = []
+    return dependency_order(nodes, mark_cycles=True)
+
+
+def dependency_order(nodes: dict[int, Node], *, mark_cycles: bool) -> dict[int, Node]:
     graph = {n: node.prerequisites for n, node in sorted(nodes.items())}
     while True:
         try:
@@ -83,7 +87,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             return {n: nodes[n] for n in order if n in nodes}
         except CycleError as exc:
             for n in exc.args[1]:
-                if nodes[n].status != "Done":
+                if mark_cycles and nodes[n].status != "Done":
                     nodes[n].status = "Dependency loop"
                 graph[n] = []
 
@@ -175,10 +179,10 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             )
         svg.append(
             f'<text class="state" x="{x + 16}" y="{y + height - 12}">{node.status}</text>'
-            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{n}</text></g>'
+            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{node.number}</text></g>'
         )
         graph.append(
-            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
+            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{node.number}'
             f'{("<br/>" + mermaid(note)) if note else ""}"]'
         )
         graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")

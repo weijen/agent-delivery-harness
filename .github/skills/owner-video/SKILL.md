@@ -102,6 +102,32 @@ python .github/skills/owner-video/build_video.py --self-test
 
 It uses no speech model and makes no network request.
 
+## Make local frames from a day of work
+
+Use the same `day_history.py` JSON file for the pictures and the summary.
+Keep it private: it contains repository names. The map uses P1, P2 and so on
+in `--repo` order. Titles are blank unless you supplied a safe replacement
+with `--name 'demo/one#1=Build'` during collection. Do not include paths.
+
+From the project root, choose a new output folder and one `--at` per picture.
+Use whole seconds with a time zone inside the collected interval.
+
+```sh
+python .github/skills/owner-video/day_frames.py .copilot-tracking/tmp/day.json \
+  --at 2025-01-01T02:00:00Z --at 2025-01-01T06:00:00Z \
+  --output .copilot-tracking/tmp/frames
+```
+
+The local browser writes `0000.png`, `0001.png`, and so on in request order
+at 1920 by 1080 pixels. Add `--html` to inspect pages instead of pictures.
+Check readability before assembly, especially for large maps. Keep both formats local.
+
+For a time-lapse, call `day_frames.render(history, times, output)` with the
+loaded JSON, a list of UTC timestamps and a new `Path`. Use `day_history.snapshot`
+at the same times for the numbers. New and finished are cumulative, not card
+counts. The map shows unfinished work, issues changed since the start and
+their linked parents and blockers. Missing status reads `not recorded`.
+
 ## Voice source and licence
 
 The builder downloads the Kokoro ONNX model and voice pack from the
