@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v0.66.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#688**: Separate interleaved dependency links
+  ([#700](https://github.com/weijen/agent-delivery-harness/pull/700),
+  [`1f973c2`](https://github.com/weijen/agent-delivery-harness/commit/1f973c27451a3c8b6f20abd8e32b9543aa3f7b33))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.65.0
+  ([`8c3e489`](https://github.com/weijen/agent-delivery-harness/commit/8c3e48923f92b3ed97a2a8d6d6f20de5c04cf93e))
+
+### Documentation
+
+- **#688**: Guide diagram-first updates
+  ([#700](https://github.com/weijen/agent-delivery-harness/pull/700),
+  [`1f973c2`](https://github.com/weijen/agent-delivery-harness/commit/1f973c27451a3c8b6f20abd8e32b9543aa3f7b33))
+
+### Features
+
+- **#688**: Generate local dependency reports
+  ([#700](https://github.com/weijen/agent-delivery-harness/pull/700),
+  [`1f973c2`](https://github.com/weijen/agent-delivery-harness/commit/1f973c27451a3c8b6f20abd8e32b9543aa3f7b33))
+
+- **#688**: Refresh the grouped owner report
+  ([#700](https://github.com/weijen/agent-delivery-harness/pull/700),
+  [`1f973c2`](https://github.com/weijen/agent-delivery-harness/commit/1f973c27451a3c8b6f20abd8e32b9543aa3f7b33))
+
+- **#688**: Render local dependency diagrams
+  ([#700](https://github.com/weijen/agent-delivery-harness/pull/700),
+  [`1f973c2`](https://github.com/weijen/agent-delivery-harness/commit/1f973c27451a3c8b6f20abd8e32b9543aa3f7b33))
+
+
 ## v0.65.0 (2026-12-26)
 
 ### Bug Fixes
