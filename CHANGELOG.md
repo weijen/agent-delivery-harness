@@ -2,6 +2,50 @@
 
 <!-- version list -->
 
+## v0.75.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#724**: Discover finished groups by default
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Protect the report template
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Separate phone arrow endpoints
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.74.0
+  ([`86bbe6b`](https://github.com/weijen/agent-delivery-harness/commit/86bbe6bee5aa2dd0363b4cc424d2b0458c118db8))
+
+### Features
+
+- **#724**: Fold finished families into history
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Frame parents and route part arrows
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Read short names from issues
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Show open groups with their finished parts
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+- **#724**: Show ready parents and open tasks
+  ([#731](https://github.com/weijen/agent-delivery-harness/pull/731),
+  [`a5cdca5`](https://github.com/weijen/agent-delivery-harness/commit/a5cdca59d290ceaa00a3094e8db06c13952df1ac))
+
+
 ## v0.74.0 (2026-12-26)
 
 ### Bug Fixes
