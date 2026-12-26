@@ -81,7 +81,14 @@ def test_loop_and_escaping(tmp_path: Path) -> None:
 
 
 def test_layout(tmp_path: Path) -> None:
-    page, _ = generate(fixture(tmp_path, 20), tmp_path)
+    command = fixture(tmp_path, 20)
+    path = tmp_path / "West"
+    data = json.loads(path.read_text())
+    for item in data["items"]:
+        item["status"] = "To do"
+        item["waits_for"] = {3: [1], 4: [2], 5: [3]}.get(item["number"], [])
+    path.write_text(json.dumps(data))
+    page, _ = generate(command, tmp_path)
     charts = re.findall(r"<svg .*?</svg>", page, re.S)
     assert len(charts) == 2
     for markup in charts:

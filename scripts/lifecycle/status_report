@@ -91,8 +91,18 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         'markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
         '<path d="M0 0L6 3L0 6Z"/></marker></defs>'
     ]
+    # Walk back from each outcome so independent chains occupy contiguous rows.
+    order: dict[int, None] = {}
+    for end in reversed(nodes):
+        stack = [end]
+        while stack:
+            current = stack.pop()
+            if current not in order:
+                order[current] = None
+                stack.extend(w for w in nodes[current].waits if w in nodes)
     y = 8
-    for n, node in nodes.items():
+    for n in reversed(order):
+        node = nodes[n]
         key = f"{prefix}n{n}"
         labels = textwrap.wrap(node.name, 28)
         note = node.action
@@ -133,6 +143,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
     # Separate ports and a dedicated outside lane per edge avoid shared line segments.
     edges.sort(key=lambda pair: abs(ports[pair[0]] - ports[pair[1]]))
     exits = {n: start + 16 * (degree[n] - 1) for n, start in ports.items()}
+    lanes: list[tuple[int, int, int]] = []
     for i, (source, target) in enumerate(edges):
         lane = 352 + 16 * i
         a = exits[source]
@@ -141,8 +152,21 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         ports[target] += 16
         edge = f"{prefix}n{source} --> {prefix}n{target}"
         graph.append(edge)
+        # Leave a small break where a horizontal run must cross an inner lane.
+        length = 2 * (lane - 328) + abs(a - b)
+        cuts = [x - 328 for x, low, high in lanes if low < a < high]
+        cuts.extend(
+            length - (x - 328) for x, low, high in reversed(lanes) if low < b < high
+        )
+        lanes.append((lane, min(a, b), max(a, b)))
+        pattern = ""
+        start = 0
+        for cut in cuts:
+            pattern += f"{cut - start - 4} 8 "
+            start = cut + 4
+        dash = f' stroke-dasharray="{pattern}{length} 0"' if cuts else ""
         svg.append(
-            f'<polyline aria-label="{escape(edge)}" marker-end="url(#{prefix}tip)" '
+            f'<polyline aria-label="{escape(edge)}" marker-end="url(#{prefix}tip)"{dash} '
             f'points="328,{a} {lane},{a} {lane},{b} 328,{b}"/>'
         )
     graph.append("end")
