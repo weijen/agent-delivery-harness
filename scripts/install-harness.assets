@@ -17,6 +17,7 @@ scripts/lifecycle/init.sh
 scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
+scripts/lifecycle/project_status
 scripts/fleet.sh
 scripts/fleet/fleet.sh
 scripts/fleet/processes.sh
@@ -95,6 +96,9 @@ schemas/trace-schema.v1.json
 .github/skills/find-duplicates/SKILL.md
 .github/skills/find-over-design/SKILL.md
 .github/skills/public-exposure-audit/SKILL.md
+.github/skills/project-status/SKILL.md
+.github/skills/project-status/references/github-projects.md
+.github/skills/project-status/references/text-file.md
 .github/skills/security-audit/SKILL.md
 .github/skills/sync-docs/SKILL.md
 

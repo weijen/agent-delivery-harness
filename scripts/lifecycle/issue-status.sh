@@ -14,10 +14,12 @@ case "$2" in
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="${SCRIPT_DIR}/.."
 if [ -f "${SCRIPT_DIR}/lib/github-identity-lib.sh" ]; then
   # shellcheck source=scripts/lib/github-identity-lib.sh
   source "${SCRIPT_DIR}/lib/github-identity-lib.sh"
-  harness_identity_activate "$(harness_identity_repo_root)"
+  root="$(harness_identity_repo_root)"
+  harness_identity_activate "$root"
 fi
 
 labels="$(gh issue view "$issue" --json labels --jq '.labels[].name')"
@@ -31,4 +33,12 @@ for name in todo in-progress in-review "done" blocked; do
   fi
 done
 gh issue edit "$issue" "${args[@]}" >/dev/null
+if [ -n "${FLEET_BOARD:-}" ]; then
+  if ! repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" ||
+    ! python3 "${SCRIPT_DIR}/lifecycle/project_status" sync --tool github \
+      --owner "${repo%%/*}" --repo "$repo" --project "$FLEET_BOARD" --issue "$issue" \
+      --state-dir "$root/.copilot-tracking/project-status" >/dev/null; then
+    echo "Label updated, but the board was not updated. Run sync to retry." >&2
+  fi
+fi
 echo "#${issue} ${want}"

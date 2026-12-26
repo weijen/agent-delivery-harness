@@ -124,19 +124,13 @@ last_message() { # <issue>
 }
 
 update_board() { # <changed children> — lines of: number, status, url
-  local owner="${REPO%%/*}" project field number status url item option
-  project="$(gh project view "$FLEET_BOARD" --owner "$owner" --format json --jq .id)" || return 1
-  field="$(gh project field-list "$FLEET_BOARD" --owner "$owner" --format json \
-    --jq '.fields[] | select(.name == "Status")')" || return 1
-  while IFS=$'\t' read -r number status url; do
-    # "in-progress" matches the option "In progress".
-    option="$(jq -er --arg status "$status" 'def plain: ascii_downcase | gsub("[^a-z]"; "");
-      .options[] | select((.name | plain) == ($status | plain)) | .id' <<<"$field")" \
-      || { log "The board has no status for: ${status}"; return 1; }
-    item="$(gh project item-add "$FLEET_BOARD" --owner "$owner" --url "$url" --format json --jq .id)" || return 1
-    gh project item-edit --id "$item" --project-id "$project" --field-id "$(jq -r .id <<<"$field")" \
-      --single-select-option-id "$option" >/dev/null || return 1
+  local number
+  local -a args=(sync --tool github --owner "${REPO%%/*}" --repo "$REPO" --project "$FLEET_BOARD")
+  while IFS=$'\t' read -r number _; do
+    [[ "$number" =~ ^[1-9][0-9]*$ ]] || return 1
+    args+=(--issue "$number")
   done <<<"$1"
+  python3 "${FLEET_DIR}/../lifecycle/project_status" "${args[@]}" >/dev/null
 }
 
 waiting_children() { # <children JSON>

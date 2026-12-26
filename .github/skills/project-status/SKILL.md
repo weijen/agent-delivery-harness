@@ -1,0 +1,37 @@
+---
+name: project-status
+description: 'Sync GitHub issue status and relationships to a GitHub Project or a local JSON file.'
+---
+
+# Project status
+
+Use this skill when the owner asks to sync harness issues to a project board.
+GitHub remains the source of truth. A board change does not change an issue or
+start an agent.
+
+## Before sync
+
+- Confirm the repository, issue numbers, target project, and authorization.
+- Use the existing GitHub CLI identity. Do not copy issue bodies, comments,
+  assignees, credentials, or private project details to another service.
+- Syncing a private source repository to any target requires the owner's
+  explicit approval. After approval, pass `--allow-private-repo`.
+- Without a configured board, do not make project changes.
+
+## Run
+
+Run from the repository root. Set `FLEET_BOARD` to keep using the existing
+fleet board number, or pass `--project`. Use `--issue` once for each issue:
+
+```sh
+python3 scripts/lifecycle/project_status sync --tool github \
+  --owner example --repo example/work --project 12 --issue 7
+```
+
+For project setup and ownership behavior, read
+[GitHub Projects](references/github-projects.md). For the local JSON adapter,
+read [Text file](references/text-file.md).
+
+Sync reads status labels, closed state, blockers, parent and linked pull
+requests from GitHub. It reports errors instead of guessing. It does not delete
+items or change items that it did not create.
