@@ -55,7 +55,9 @@ def test_same_graph(tmp_path: Path) -> None:
     for i, project in enumerate(("East", "West")):
         svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[i])
         assert project in "".join(svg.itertext())
-        for n, status in enumerate([*STATES[:4], "Waiting"], 1):
+        for n, status in enumerate(
+            ["Being built", "In review", "Needs you", "Done", "Waiting"], 1
+        ):
             key = f"p{i}n{n}"
             node = svg.find(f".//g[@id='{key}']")
             assert node is not None
@@ -181,8 +183,15 @@ def test_preserve_other_files(tmp_path: Path) -> None:
 def test_owner_groups(tmp_path: Path) -> None:
     page, graph = generate(fixture(tmp_path), tmp_path)
     chart, owner, active, waiting, done = re.split(
-        r"<h2>(?:Needs the owner|Being built|Waiting, and for what|Done)</h2>", page
+        r"<h2>(?:Needs you|Being built|Waiting, and for what|Done)</h2>", page
     )
+    header = chart.split("<main>")[0]
+    for status in ("Done", "Being built", "In review", "Waiting", "Needs you"):
+        assert f"{status} 2" in header
+    updated = max(
+        (tmp_path / file).stat().st_mtime for file in ("East", "West", "projects.json")
+    )
+    assert time.strftime("%Y-%m-%d %H:%M", time.localtime(updated)) in header
     assert "<svg " in chart and "Choose a scale" in owner and "Choose a scale" in graph
     assert "Task 3 (outcome name missing)" in owner and "Review maps" in active
     assert "Task 5" in waiting and "Read maps" in waiting and "Review maps" in waiting

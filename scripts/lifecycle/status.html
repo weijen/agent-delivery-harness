@@ -82,18 +82,31 @@ line { stroke:var(--ink); stroke-width:7; stroke-linecap:round }
 .number,.state { font-size:15px; fill:var(--cp-text-soft) }
 .number { text-anchor:end; font-weight:400 }
 .done { color:var(--cp-success) }
-.open { color:var(--cp-border-strong) }
+.open { color:var(--cp-text-soft) }
 polyline { stroke:currentColor; stroke-width:2; fill:none; stroke-linejoin:round }
 path { fill:currentColor }
 .bridge { fill:none; stroke:var(--cp-surface-soft); stroke-width:6 }
-ul { list-style:none; padding:0; display:grid; gap:12px;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
-li { padding:16px; line-height:1.6; background:var(--cp-surface); border-radius:16px; overflow-wrap:anywhere }
+header,aside { display:flex; gap:8px; flex-wrap:wrap; align-items:end }
+header { justify-content:space-between; margin-bottom:16px }
+p { color:var(--cp-text-soft); margin:6px 0 0 }
+span { padding:8px 12px; background:var(--cp-surface); border:1px solid var(--cp-border);
+  border-left:7px solid var(--ink); border-radius:10px; font-weight:600 }
+footer { display:grid; gap:16px; margin-top:16px;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)) }
+article { padding:16px; border-top:6px solid var(--ink); background:var(--cp-surface);
+  border-radius:16px; overflow-wrap:anywhere }
+article h2 { font-size:20px }
+ul { list-style:none; padding:0; margin:0 }
+li { padding:12px 0; line-height:1.5 }
+li + li { border-top:1px solid var(--cp-border) }
 a { color:var(--cp-accent); margin-right:8px }
 g:target rect { stroke-width:5 }
 </style>
-<h1>Work and dependencies</h1>
-<p>Arrows point to the work that waits.</p>
+<header>
+<div><h1>Work and dependencies</h1>
+<p>Updated <!--updated--> · Arrows point to the work that waits.</p></div>
+<aside><!--totals--></aside>
+</header>
 <main><!--charts--></main>
 <script>
   for (const label of document.querySelectorAll(".name")) {
@@ -101,5 +114,5 @@ g:target rect { stroke-width:5 }
     if (width > 150) label.style.fontSize = `${17 * 150 / width}px`;
   }
 </script>
-<!--summary-->
+<footer><!--summary--></footer>
 </html>
