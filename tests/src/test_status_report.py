@@ -258,6 +258,28 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
 
 
+def test_blocked_question_from_issue(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    question = "Print <maps> & routes?"
+    extract = runpy.run_path(str(SCRIPT)).get("owner_question")
+    assert callable(extract)
+    assert extract("Owner question: Print now?", []) == "Print now?"
+    comments = [{"body": "Old choice?"}, {"body": f"On hold. {question}\nDetails."}]
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    data["items"][2].update(
+        owner_question=extract("Print now?", comments), waits_for=[1]
+    )
+    data["items"][4].update(status="Blocked")
+    path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "Print &lt;maps&gt; &amp; routes?" in owner
+    assert "Waits for Read maps (#1)" in owner and "East #5" not in owner
+    assert "Print #60;maps#62; #38; routes#63;" in graph
+    assert "Choose a scale" not in graph.split("subgraph p1")[0]
+
+
 def test_owner_action_with_open_dependency(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     path = tmp_path / "East"

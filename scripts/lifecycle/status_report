@@ -20,7 +20,7 @@ from uuid import UUID
 
 STATUSES = {
     "In progress": "Being built",
-    "Blocked": "Needs you",
+    "Blocked": "Blocked",
     "In review": "In review",
     "Done": "Done",
     "To do": "To do",
@@ -30,6 +30,7 @@ COLORS = {
     "Being built": "warning",
     "In review": "link",
     "Waiting": "border-strong",
+    "Blocked": "border-strong",
     "Needs you": "accent",
     "To do": "text-soft",
     "Dependency loop": "danger",
@@ -44,6 +45,27 @@ class Node:
     prerequisites: list[int]
     waits: list[int]
     action: str = ""
+
+
+def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
+    for text in [*(comment.get("body") for comment in reversed(comments)), body]:
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise ValueError("Invalid issue or comment body")
+        for line in reversed(text.splitlines()):
+            if line.lstrip().startswith(">"):
+                continue
+            question = re.sub(
+                r"^(?:owner question|question for (?:the )?owner|needs you):\s*",
+                "",
+                line.strip(),
+                flags=re.I,
+            )
+            for sentence in reversed(re.split(r"(?<=[.!?。！？])\s+", question)):
+                if sentence.endswith(("?", "？")):
+                    return sentence
+    return ""
 
 
 def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
@@ -65,12 +87,16 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         name = (
             names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
         )
+        action = item.get("owner_question", "") if status == "Blocked" else ""
+        if not isinstance(action, str):
+            raise ValueError(f"Invalid owner question for #{n}")
         nodes[n] = Node(
             n,
             " ".join(name.split()),
-            STATUSES[status],
+            "Needs you" if action.strip() else STATUSES[status],
             sorted(set(waits + completed)),
             sorted(set(waits)),
+            action.strip(),
         )
     for node in nodes.values():
         node.waits = [
@@ -269,41 +295,32 @@ def render(config: Path) -> None:
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
         for n, node in nodes.items():
-            if node.status in ("Needs you", "Dependency loop"):
+            if node.status == "Blocked":
                 node.action = settings.get("actions", {}).get(str(n), "").strip()
+                if node.action:
+                    node.status = "Needs you"
             if (
-                node.status == "To do"
+                node.status in ("To do", "Blocked")
                 and "fleet" in settings
                 and running_worker(config.parent / settings["fleet"], n)
             ):
                 node.status = "Being built"
-            if (
-                node.waits
-                and not node.action
-                and node.status
-                not in (
-                    "Dependency loop",
-                    "Being built",
-                )
-            ):
+            if node.waits and node.status in ("To do", "Blocked", "In review"):
                 node.status = "Waiting"
             counts[node.status] += 1
             group = "Being built"
             detail = node.status
             if node.status == "Done":
                 group = "Done"
-            elif node.status in ("Needs you", "Dependency loop"):
+            elif node.status == "Needs you":
                 group = "Needs you"
-                fallback = (
-                    f"Remove the circular dependency on #{n}."
-                    if node.status == "Dependency loop"
-                    else f"Open #{n} and specify the decision needed to unblock it."
-                )
-                node.action = node.action or fallback
                 detail = node.action
-            elif node.status in ("Waiting", "To do"):
+            elif node.status in ("Waiting", "To do", "Blocked", "Dependency loop"):
                 group = "Waiting"
-                detail = "To do · ready to start"
+                if node.status == "To do":
+                    detail = "To do · ready to start"
+                elif node.status == "Dependency loop":
+                    node.action = f"Remove the circular dependency on #{n}."
             if node.waits:
                 detail = (
                     (node.action + " · " if node.action else "")
@@ -324,7 +341,7 @@ def render(config: Path) -> None:
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
-        if counts[status] or status not in ("To do", "Dependency loop")
+        if counts[status] or status not in ("To do", "Dependency loop", "Blocked")
     )
     summary = "".join(
         f'<article style="--ink:var(--cp-{COLORS[heading]})">'
