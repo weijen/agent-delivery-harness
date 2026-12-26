@@ -233,6 +233,19 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
 
 
+def test_owner_action_with_open_dependency(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    data["items"][2]["waits_for"] = [1]
+    path.write_text(json.dumps(data))
+    page, _ = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "East #3" in owner and owner.count("Choose a scale") == 2
+    assert "Needs you 2" in page and "p0n1 --&gt; p0n3" in page
+    assert "Waits for Read maps (#1)" in owner
+
+
 def test_watch(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     snapshot = tmp_path / "East"

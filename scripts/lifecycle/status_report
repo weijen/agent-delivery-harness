@@ -76,8 +76,6 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         ]
         if node.status == "Done":
             node.waits = []
-        elif node.waits:
-            node.status = "Waiting"
     graph = {n: node.prerequisites for n, node in sorted(nodes.items())}
     while True:
         try:
@@ -252,6 +250,10 @@ def render(config: Path) -> None:
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
         for n, node in nodes.items():
+            if node.status in ("Needs you", "Dependency loop"):
+                node.action = settings.get("actions", {}).get(str(n), "").strip()
+            if node.waits and not node.action and node.status != "Dependency loop":
+                node.status = "Waiting"
             counts[node.status] += 1
             group = "Being built"
             detail = node.status
@@ -264,20 +266,22 @@ def render(config: Path) -> None:
                     if node.status == "Dependency loop"
                     else f"Open #{n} and specify the decision needed to unblock it."
                 )
-                node.action = (
-                    settings.get("actions", {}).get(str(n), "").strip() or fallback
-                )
+                node.action = node.action or fallback
                 detail = node.action
             elif node.status in ("Waiting", "To do"):
                 group = "Waiting"
                 detail = "To do · ready to start"
-                if node.waits:
-                    detail = "Waits for " + ", ".join(
+            if node.waits:
+                detail = (
+                    (node.action + " · " if node.action else "")
+                    + "Waits for "
+                    + ", ".join(
                         f"{nodes[w].name} (#{w})"
                         if w in nodes
                         else f"#{w} (not in snapshot)"
                         for w in node.waits
                     )
+                )
             extra = f"<br>{escape(detail)}" if detail != group else ""
             groups[group].append(
                 f'<li><a href="#p{i}n{n}">{escape(project)} #{n}</a> '
