@@ -23,3 +23,17 @@ fresh board for migration: the sync does not take over existing cards. Group
 the view by `Harness status`. Run manual sync from the main checkout to share
 the ownership record. For a private repository, use manual sync with explicit
 approval instead. A board outage does not stop issue delivery.
+
+## GraphQL budget
+
+On a temporary private board with one issue and one blocker, GitHub's
+`rateLimit.remaining` fell by **252 points on the first sync** and **234 on
+an unchanged sync**. The full test, including repairs and cleanup, used
+1,194 points by the same measure. These are shared-account observations:
+they include the measurement queries and can include other clients. An
+unchanged board avoids writes, not reads. Check the remaining quota before
+running a large sync or repeating the live test:
+
+```sh
+gh api graphql -f query='query { rateLimit { remaining resetAt } }'
+```
