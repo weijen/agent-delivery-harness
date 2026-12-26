@@ -29,6 +29,7 @@ After any context compaction, re-read this block before any other action.
 
 ## Safety and delivery invariants
 
+- For “show me the status”, run `./scripts/status.sh` and give the printed local link.
 - Start reports on more than two related issues with the [generated dependency
   diagram](.github/skills/project-status/references/text-file.md#local-report).
   Link the local report in chat updates. If you cannot attach the page, use

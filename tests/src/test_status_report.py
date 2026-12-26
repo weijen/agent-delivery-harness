@@ -37,6 +37,7 @@ def test_status_command(tmp_path: Path, multiple: bool) -> None:
         "lifecycle/status.html",
         "lifecycle/project_status",
         "status.sh",
+        "lifecycle/status.sh",
         "lifecycle/status",
     ):
         src = SCRIPT.parents[1] / name
@@ -91,6 +92,8 @@ esac
         assert run("configure", str(other)) == str(config)
         assert set(json.loads(config.read_text())) == {"east/maps", "east/routes"}
     try:
+        if multiple:
+            assert run("--no-open") == page.as_uri() and not opened.exists()
         assert run() == page.as_uri() == opened.read_text().strip()
         assert "east map" in page.read_text() and "To do 1" in page.read_text()
         if multiple:
