@@ -57,7 +57,10 @@ def authority(repo, parent, number):
             or labels & {"status:blocked", "status:done", "paused", "cancelled"}
         ):
             raise Hold("issue no longer eligible")
-        if item["issue_dependencies_summary"]["blocked_by"]:
+        blockers = item["issue_dependencies_summary"]["blocked_by"]
+        if type(blockers) is not int or blockers < 0:
+            raise Hold("dependency state unavailable")
+        if blockers:
             raise Hold("dependency still open")
         comments = github(
             "api", f"{path}/comments?per_page=100", "--paginate", "--slurp"

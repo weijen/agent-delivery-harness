@@ -154,6 +154,7 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "pending-ci",
         "green-ci",
         "dependency",
+        "missing-count",
         "handoff",
         "reviewer",
         "live-peer",
@@ -193,13 +194,15 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), body="Pause"))
                 )
-            elif scenario == "dependency":
+            elif scenario in ("dependency", "missing-count"):
                 path = launcher / "2"
                 path.write_text(
                     json.dumps(
                         dict(
                             json.loads(path.read_text()),
-                            issue_dependencies_summary={"blocked_by": 1},
+                            issue_dependencies_summary={
+                                "blocked_by": 1 if scenario == "dependency" else None
+                            },
                         )
                     )
                 )
