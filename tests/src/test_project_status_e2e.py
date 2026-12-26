@@ -461,23 +461,47 @@ def journey(
     assert elapsed <= 120
     print(f"{target}: five cards, two children; status observed in {elapsed:.1f}s")
 
-    _gh(
-        "api",
-        f"repos/{repo}/issues/{second.number}/dependencies/blocked_by",
-        "-F",
-        f"issue_id={first.id}",
-    )
     sync(issues, "text-file")
+    check_loop(snapshot, first.number, second.number)
+
+
+def check_loop(snapshot: Path, first: int, second: int) -> None:
+    # GitHub refuses circular dependencies (422). Keep the observed edge
+    # and add only the reverse edge to a separate local report fixture.
+    data = json.loads(snapshot.read_text())
+    rows = {row["number"]: row for row in data["items"]}
+    assert rows[first]["waits_for"] == [second] and not rows[second]["waits_for"]
+    rows[second]["waits_for"] = [first]
+    root = snapshot.parent
+    fixture = root / "cycle.json"
+    fixture.write_text(json.dumps(data))
     config = root / "projects.json"
-    config.write_text(json.dumps({"Trial": {"file": snapshot.name}}))
+    config.write_text(json.dumps({"Trial": {"file": fixture.name}}))
     subprocess.run(
         [sys.executable, str(SCRIPT.with_name("status_report")), str(config)],
         check=True,
     )
     graph = (root / "status.mmd").read_text()
     for child in (first, second):
-        assert f"Dependency loop · #{child.number}" in graph
-    print("Reported both members of the dependency loop")
+        assert f"Dependency loop · #{child}" in graph
+    print(
+        "Local snapshot: reported both members of the dependency loop (synthetic reverse edge)"
+    )
+
+
+def test_loop_fixture_preserves_one_way_source(tmp_path: Path) -> None:
+    snapshot = tmp_path / "source.json"
+    items = [
+        dict(
+            number=n, title=f"Part {n}", status="To do", waits_for=[2] if n == 1 else []
+        )
+        for n in (1, 2)
+    ]
+    snapshot.write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": items})
+    )
+    check_loop(snapshot, 1, 2)
+    assert json.loads(snapshot.read_text())["items"] == items
 
 
 @pytest.mark.parametrize("target", ["azure", "jira"])

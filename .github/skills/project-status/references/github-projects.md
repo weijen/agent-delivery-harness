@@ -72,8 +72,10 @@ tests/scripts/test_project_status_github_e2e.sh github
 ```
 
 The test creates five marked issues and a private board. It checks card
-repair, both children, a batch, a separate issue, the two-minute update and
-a dependency loop. It deletes the board and its own issues. If GitHub refuses
+repair, both children, a batch, a separate issue and the two-minute update.
+GitHub rejects circular dependencies. The test checks the loop report on a
+local copy of the snapshot with one real dependency and one invented reverse
+dependency. It deletes the board and its own issues. If GitHub refuses
 issue deletion, it closes the matching issue and reports why. It never deletes
 the repository. Unset `PROJECT_STATUS_E2E` after the test.
 
