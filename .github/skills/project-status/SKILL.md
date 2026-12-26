@@ -47,3 +47,25 @@ read [Text file](references/text-file.md).
 Sync reads status labels, closed state, blockers, parent and linked pull
 requests from GitHub. It reports errors instead of guessing. It does not delete
 items or change items that it did not create.
+
+## Add a tool
+
+Put one trusted Python file in `scripts/lifecycle/boards/`. Use a lowercase
+name such as `pebble`, without an extension. Select it with `--source pebble`
+to read or `--tool pebble` to write. Both default to GitHub unless you set
+`HARNESS_BOARD` for the writer. No registry change is necessary.
+
+- `read(args)` returns a list of `shared.Issue` values for `args.issue`.
+  Map states to `shared.OPTIONS`. Supply open dependencies as `shared.Blocker`
+  values and finished dependency numbers in `completed`. For report refresh,
+  set `"source": "pebble"` in the project settings. The reader gets
+  `args.settings` and can reuse `args.client` for the same source and account.
+  Keep owner questions local. Reject unsafe exports before returning issues.
+- `write(args, issues)` returns the number of changes. Repeat the same input
+  without changing the board. Use `shared.issue_record(issue)` for the public
+  fields. A writer can add options with `configure(parser)` and check settings
+  with `enabled(args)` before the reader runs.
+
+GitHub implements both operations. `text-file`, `azure` and `jira` implement
+only `write`. A future reader must supply the same snapshot fields. See
+`tests/src/fixtures/boards/pebble` in the harness source for a complete example.

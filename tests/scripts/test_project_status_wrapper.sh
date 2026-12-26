@@ -57,17 +57,28 @@ grep -q 'PROJECT_STATUS_E2E=1' <<<"$output" || {
 }
 
 cd "$ROOT"
+if output="$(env -u PROJECT_STATUS_REPOSITORY PROJECT_STATUS_E2E=1 \
+  UV_LOG="$UV_LOG" PATH="${TMP_DIR}:${PATH}" \
+  tests/scripts/test_project_status_github_e2e.sh 2>&1)" || \
+  [ -e "$UV_LOG" ] || ! grep -q PROJECT_STATUS_REPOSITORY <<<"$output"; then
+  echo "FAIL: missing private fixture repository must stop before authentication: $output" >&2
+  exit 1
+fi
 live=tests/scripts/test_project_status_github_e2e.sh
-unrelated="$(scripts/validation/affected-sensors.sh --gate pre-pr README.md)"
+unrelated="$(scripts/validation/affected-sensors.sh --gate pre-pr README.md \
+  scripts/lifecycle/status_report scripts/lifecycle/status.html \
+  scripts/lifecycle/project_status scripts/lifecycle/status_core scripts/lifecycle/boards/text-file)"
 if grep -Fxq "$live" <<<"$unrelated"; then
   echo "FAIL: unrelated changes require project credentials" >&2
   exit 1
 fi
-related="$(scripts/validation/affected-sensors.sh --gate pre-pr scripts/lifecycle/project_status)"
-grep -Fxq "$live" <<<"$related" || {
-  echo "FAIL: project sync changes must select the live boundary" >&2
-  exit 1
-}
+for path in scripts/lifecycle/boards/github tests/src/test_project_status_e2e.py; do
+  related="$(scripts/validation/affected-sensors.sh --gate pre-pr "$path")"
+  grep -Fxq "$live" <<<"$related" || {
+    echo "FAIL: $path must select the live boundary" >&2
+    exit 1
+  }
+done
 echo "project-status E2E wrapper skips unconfigured CI safely"
 
 # Exercise the profile and the actual sensor with a tiny, observable pytest suite.

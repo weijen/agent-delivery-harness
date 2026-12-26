@@ -18,6 +18,11 @@ scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
 scripts/lifecycle/project_status
+scripts/lifecycle/status_core
+scripts/lifecycle/boards/github
+scripts/lifecycle/boards/text-file
+scripts/lifecycle/boards/azure
+scripts/lifecycle/boards/jira
 scripts/lifecycle/azure_boards
 scripts/lifecycle/project_status_jira
 scripts/lifecycle/status_report

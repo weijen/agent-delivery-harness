@@ -32,7 +32,7 @@ echo "file:///synthetic/status.html"
 SH
 chmod +x "${TMP_DIR}/repo/scripts/status.sh"
 mkdir -p "${TMP_DIR}/repo/scripts/lifecycle"
-cp "${ROOT}/scripts/lifecycle/project_status" "${TMP_DIR}/repo/scripts/lifecycle/"
+cp -R "${ROOT}/scripts/lifecycle/"{project_status,status_core,boards} "${TMP_DIR}/repo/scripts/lifecycle/"
 git -C "${TMP_DIR}/repo" init -q
 git -C "${TMP_DIR}/repo" config user.name 'Harness Test'
 git -C "${TMP_DIR}/repo" config user.email 'harness-test@example.invalid'
