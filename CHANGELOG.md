@@ -2,6 +2,38 @@
 
 <!-- version list -->
 
+## v0.71.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#718**: Retain owner questions in loops
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.70.0
+  ([`c8ec9c0`](https://github.com/weijen/agent-delivery-harness/commit/c8ec9c0ad3bd2864f45107a414fee55632cbd91a))
+
+### Features
+
+- **#718**: Derive status boxes from issues and workers
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Fit fallback titles to two lines
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Show running fleet workers
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+- **#718**: Show the blocked issue question
+  ([#721](https://github.com/weijen/agent-delivery-harness/pull/721),
+  [`8be43f9`](https://github.com/weijen/agent-delivery-harness/commit/8be43f9d0b6d3e79cb21fa11ef81de519b97bb57))
+
+
 ## v0.70.0 (2026-12-26)
 
 ### Bug Fixes
