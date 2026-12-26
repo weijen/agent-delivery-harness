@@ -10,7 +10,10 @@ python3 scripts/lifecycle/project_status sync --tool text-file \
 
 The file is JSON. It has a `managed_by` marker and an `items` array. Each item
 contains the issue number, title and URL, written status, blocker numbers,
-parent URL and pull-request URL. Repeating a sync with unchanged GitHub data
+parent URL and pull-request URL. `waits_for` lists open blockers. When a
+prerequisite closes, `completed_prerequisites` keeps its number for the
+diagram. Sync older snapshots again to recover these links.
+Repeating a sync with unchanged GitHub data
 does not rewrite the file.
 
 The adapter refuses to replace an existing file without its ownership marker.
