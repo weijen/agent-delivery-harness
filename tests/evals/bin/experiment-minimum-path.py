@@ -123,39 +123,46 @@ def save(output: Path, runs: list[Run]) -> None:
     (output / "results.json").write_text(json.dumps(records, indent=2) + "\n")
 
 
-def interrupt(signum: int, _frame: object) -> None:
-    print(
-        f"Experiment interrupted by signal {signum}; retaining incomplete trials.",
-        file=sys.stderr,
-    )
-    raise SystemExit(128 + signum)
-
-
 def stop_active(runs: list[Run]) -> None:
     active = [run for run in runs if run.record["status"] == "running"]
     for run in active:
         assert run.process is not None
-        try:
-            os.killpg(run.process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    deadline = time.monotonic() + 0.5
-    for run in active:
-        assert run.process is not None
-        try:
-            run.process.wait(timeout=max(0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            pass
-        try:
-            os.killpg(run.process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop_process_group(run.process)
         run.record.update(status="interrupted", exit_code=run.process.wait())
     for run in runs:
         if run.stdout is not None:
             run.stdout.close()
         if run.stderr is not None:
             run.stderr.close()
+
+
+def process_group_alive(pid: int) -> bool:
+    try:
+        os.killpg(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def stop_process_group(process: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError, PermissionError:
+        pass
+    deadline = time.monotonic() + 0.5
+    while process_group_alive(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError, PermissionError:
+        pass
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def main() -> None:
@@ -279,6 +286,20 @@ def main() -> None:
     }
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     save(output, runs)
+    launching = False
+    pending_signal: int | None = None
+
+    def interrupt(signum: int, _frame: object) -> None:
+        nonlocal pending_signal
+        if launching:
+            pending_signal = signum
+            return
+        print(
+            f"Experiment interrupted by signal {signum}; retaining incomplete trials.",
+            file=sys.stderr,
+        )
+        raise SystemExit(128 + signum)
+
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, interrupt)
     pending = iter(runs)
@@ -309,6 +330,8 @@ def main() -> None:
                 run.stdout = (run.directory / "events.jsonl").open("w")
                 run.stderr = (run.directory / "stderr.log").open("w")
                 run.start = time.monotonic()
+                # A child can signal us before Popen returns its process group ID.
+                launching = True
                 try:
                     run.process = subprocess.Popen(
                         [
@@ -331,6 +354,9 @@ def main() -> None:
                     run.record.update(status="launch_failed", error=str(error))
                     raise
                 run.record.update(status="running", pid=run.process.pid)
+                launching = False
+                if pending_signal is not None:
+                    interrupt(pending_signal, None)
                 active.append(run)
                 save(output, runs)
             for run in active[:]:
@@ -352,6 +378,7 @@ def main() -> None:
                     run.last_digest = current
                     if finished:
                         assert run.stdout is not None and run.stderr is not None
+                        stop_process_group(run.process)
                         run.stdout.close()
                         run.stderr.close()
                         decision = initial_decision(run.directory / "events.jsonl")
@@ -382,6 +409,8 @@ def main() -> None:
             if active:
                 time.sleep(0.1)
     finally:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(signum, signal.SIG_IGN)
         stop_active(runs)
         save(output, runs)
     if not all(run.record["acceptance_passed"] for run in runs):

@@ -34,6 +34,8 @@ command -v jq >/dev/null 2>&1 || fail "jq is required for this sensor"
 FIX="${TMP_DIR}/fixture-repo"
 mkdir -p "${FIX}/scripts/lib" "${FIX}/scripts/validation" "${FIX}/tests/scripts" "${FIX}/tests/scripts/validation" "${FIX}/tests/meta"
 cp "${ROOT}/scripts/run-sensors.sh" "${FIX}/scripts/"
+printf '#!/usr/bin/env bash\nbash -n scripts/run-sensors.sh\n' >"$FIX/scripts/validation/check-shell.sh"
+chmod +x "$FIX/scripts/validation/check-shell.sh"
 cp "${ROOT}/scripts/lib/test-budget-lib.sh" "${FIX}/scripts/lib/"
 cp "${ROOT}/scripts/validation/run-sensors.sh" \
   "${ROOT}/scripts/validation/affected-sensors.sh" "${FIX}/scripts/validation/"

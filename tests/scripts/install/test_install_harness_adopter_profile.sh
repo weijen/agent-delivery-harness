@@ -21,8 +21,7 @@ managed_cleanup_paths="$(awk '
 ' "${ROOT}/scripts/install/install-harness.sh")"
 [ -n "$managed_cleanup_paths" ] \
 	|| fail "cannot read managed cleanup paths from the canonical installer"
-if printf '%s\n' "$managed_cleanup_paths" \
-	| grep -Eq '(^|[[:space:]])\.env\.example([[:space:]]|$)'; then
+if grep -Eq '(^|[[:space:]])\.env\.example([[:space:]]|$)' <<<"$managed_cleanup_paths"; then
 	fail "project-owned environment example must not be a managed cleanup path"
 fi
 
@@ -121,7 +120,7 @@ cmp -s "${ROOT}/profiles/adopter-smoke.yml" \
 	echo "default install shipped the harness-dev symlinked-parent sensor"
 	exit 1
 }
-if find "${default_target}/tests/meta" -type f -name 'test_*.sh' 2>/dev/null | grep -q .; then
+if [ -n "$(find "${default_target}/tests/meta" -type f -name 'test_*.sh' -print -quit 2>/dev/null)" ]; then
 	echo "default install shipped harness-dev meta sensors"
 	exit 1
 fi

@@ -148,10 +148,10 @@ for tool in uv az; do
   fi
 done
 
-shellcheck_pin_file="${SCRIPT_DIR}/../.github/workflows/harness-smoke.yml"
+shellcheck_pin_file="${SCRIPT_DIR}/install/install-ci-tool.sh"
 shellcheck_ci_version=""
 if [ -f "$shellcheck_pin_file" ]; then
-  shellcheck_ci_version="$(awk '$1 == "SHELLCHECK_VERSION:" { print $2; exit }' "$shellcheck_pin_file")"
+  shellcheck_ci_version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' "$shellcheck_pin_file")"
 fi
 if [ -n "$shellcheck_ci_version" ]; then
   if command -v shellcheck >/dev/null 2>&1; then
@@ -300,6 +300,26 @@ if declare -F ci_coverage_uncovered_surfaces >/dev/null 2>&1; then
   fi
 fi
 
+if [ -f .github/workflows/python-ci.yml ] && grep -Fq 'uv lock --check' .github/workflows/python-ci.yml; then
+  if [ "$fail" -ne 0 ]; then
+    yellow "  ! skipping gates until earlier preflight failures are fixed"
+    exit 1
+  fi
+  if ! command -v uv >/dev/null 2>&1; then
+    note_fail "uv lock --check unavailable: uv is not installed" "$PROFILE_TOOL_MISSING_FIX"
+    exit 1
+  # Local tool sync verifies the portable lock before installing any wheels.
+  elif [ "${PROFILE_LOCAL_TOOLS:-0}" = 1 ]; then
+    if [ "$has_python" != 1 ] && ! profile_export_tools >/dev/null; then
+      note_fail "Portable uv.lock verification failed" "check the lock against pyproject.toml"
+      exit 1
+    fi
+  elif ! uv lock --check; then
+    note_fail "uv lock --check failed" "verify uv.lock before dependency sync"
+    exit 1
+  fi
+fi
+
 if [ "$has_python" = "1" ]; then
   if ! command -v "$PROFILE_TOOL_REQUIREMENTS" >/dev/null 2>&1; then
     note_fail "$PROFILE_TOOL_MISSING" "$PROFILE_TOOL_MISSING_FIX"
@@ -318,7 +338,11 @@ if [ "$fail" -ne 0 ]; then
   yellow "  ! skipping gates until earlier preflight failures are fixed"
 else
   if [ "$has_python" = "1" ]; then
-    run_gate_loop
+    if [ "${PROFILE_LOCAL_TOOLS:-0}" = 1 ]; then
+      UV_PROJECT_ENVIRONMENT=.venv UV_FROZEN=1 UV_OFFLINE=1 run_gate_loop
+    else
+      run_gate_loop
+    fi
   fi
 
   if [ "$has_go" = "1" ]; then

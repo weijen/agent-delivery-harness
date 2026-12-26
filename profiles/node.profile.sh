@@ -52,10 +52,10 @@ PROFILE_SURFACE_LABEL="Node surface detected (package.json, ${PROFILE_PM})"
 # (empty-slot rule).
 PROFILE_NODE_TS=0
 if [ -f "$PWD/tsconfig.json" ] || node_has_script typecheck ||
-	find "$PWD" -maxdepth 3 -name '*.ts' \
+	[ -n "$(find "$PWD" -maxdepth 3 -name '*.ts' \
 		-not -path '*/node_modules/*' -not -path '*/dist/*' \
 		-not -path '*/build/*' -not -path '*/.next/*' \
-		-print -quit 2>/dev/null | grep -q .; then
+		-print -quit 2>/dev/null)" ]; then
 	PROFILE_NODE_TS=1
 fi
 if [ "$PROFILE_NODE_TS" = "1" ]; then

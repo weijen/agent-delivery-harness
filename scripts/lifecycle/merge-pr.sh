@@ -194,7 +194,7 @@ if [ "$checks_rc" -ne 0 ] && [[ "$checks_out" == *"Resource not accessible by pe
       elif .state == "PENDING" or .state == "EXPECTED" or .state == "MISSING" then "pending"
       elif .link == "" then "not green" else "fail" end), .link] | @tsv' <<<"$checks_out")"
   checks_rc=0
-  if cut -f2 <<<"$checks_out" | grep -Eqv '^(pass|skipping)$'; then checks_rc=1; fi
+  if grep -Eqv '^(pass|skipping)$' <<< "$(cut -f2 <<<"$checks_out")"; then checks_rc=1; fi
 fi
 if [ "$checks_rc" -ne 0 ]; then
   printf '%s\n' "$checks_out"

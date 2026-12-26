@@ -40,16 +40,16 @@ set -euo pipefail
 # rejection (issue #326 security follow-up).
 _force_push_policy_blocked() {
   local text="$1"
-  if printf '%s' "$text" | grep -Eiq \
-    'authentication failed|permission denied|could not read (username|password)|could not resolve host|connection (timed out|refused)|does not appear to be a git repository|could not read from remote repository|push protection|secret scanning|push cannot contain secrets'; then
+  if grep -Eiq \
+    'authentication failed|permission denied|could not read (username|password)|could not resolve host|connection (timed out|refused)|does not appear to be a git repository|could not read from remote repository|push protection|secret scanning|push cannot contain secrets' <<<"$text"; then
     return 1
   fi
-  if printf '%s' "$text" | grep -Eiq '(GH013|repository rule violations?)' \
-    && printf '%s' "$text" | grep -Eiq 'cannot update this protected ref'; then
+  if grep -Eiq '(GH013|repository rule violations?)' <<<"$text" \
+    && grep -Eiq 'cannot update this protected ref' <<<"$text"; then
     return 0
   fi
-  printf '%s' "$text" | grep -Eiq \
-    'protected branch|cannot force-push|force push(es)? (is|are) not allowed|force-push.*(blocked|declined|disabled)|GH006'
+  grep -Eiq \
+    'protected branch|cannot force-push|force push(es)? (is|are) not allowed|force-push.*(blocked|declined|disabled)|GH006' <<<"$text"
 }
 
 # _merge_base_or_die — merge the base branch into the current HEAD, aborting

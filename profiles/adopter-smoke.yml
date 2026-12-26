@@ -7,8 +7,7 @@ permissions:
   contents: read
 
 env:
-  SHELLCHECK_VERSION: 0.11.0
-  SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+  SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
 
 jobs:
   smoke:
@@ -19,6 +18,13 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
+
+      - name: Resolve ShellCheck version from installer
+        shell: bash
+        run: |
+          version="$(awk -F= '$1 == "SHELLCHECK_VERSION_PIN" { print $2; exit }' scripts/install/install-ci-tool.sh)"
+          [ -n "$version" ] || { printf 'ShellCheck version pin missing from installer\n' >&2; exit 1; }
+          printf 'SHELLCHECK_VERSION=%s\n' "$version" >>"$GITHUB_ENV"
 
       - name: Cache verified ShellCheck archive
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -32,23 +38,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/install-ci-tool.sh shellcheck
 
-      - id: shell_syntax
-        name: Check installed shell syntax
+      - id: static_checks
+        name: Run installed static shell and frontmatter checks
         shell: bash
         run: |
-          ./scripts/validation/check-shell.sh syntax
-
-      - id: shell_lint
-        name: Run shellcheck
-        shell: bash
-        run: |
-          ./scripts/validation/check-shell.sh lint
-
-      - id: frontmatter
-        name: Validate customization frontmatter
-        shell: bash
-        run: |
-          bash tests/evals/bin/validate-customization-frontmatter.sh
+          ./scripts/validation/check-shell.sh all
 
       - id: core_sensors
         name: Run installed harness sensors
@@ -64,22 +58,34 @@ jobs:
             echo "No harness sensor scripts found." >&2
             exit 1
           fi
-          # .harness-lock names every file the installer owns, including this workflow.
-          owned="$(cut -f2 .harness-lock)" || owned=""
-          if ! grep -Fxq .github/workflows/harness-smoke.yml <<< "$owned" \
+          owned=""
+          lock_valid=0
+          if [ -f .harness-lock ] && [ -r .harness-lock ] && [ ! -L .harness-lock ] \
+            && [ "$(sed -n '1p' .harness-lock)" = "$(printf '# harness-lock-v1\tsha256\tpath')" ] \
+            && awk -F '\t' '
+              NR == 1 { next }
+              $1 ~ /^#/ { next }
+              $1 != "deleted" && (length($1) != 64 || $1 !~ /^[0-9a-f]+$/) { exit 1 }
+              $2 == "" || $3 != "" { exit 1 }
+              $2 ~ /^\// || $2 == "." || $2 == ".." { exit 1 }
+            ' .harness-lock; then
+            lock_valid=1
+            owned="$(cut -f2 .harness-lock 2>/dev/null)" || owned=""
+          fi
+          if [ "$lock_valid" -ne 1 ] || [ -z "$owned" ] \
             || ! git merge-base --is-ancestor "${SENSOR_DIFF_BASE:-}" HEAD \
             || ! changed="$(git diff --no-renames --name-only "$SENSOR_DIFF_BASE" HEAD)"; then
             echo "Cannot determine the changed files: running all tests."
+            selected="$discovered"
           elif grep -Fxq -e .harness-lock -f <(printf '%s\n' "$owned") <<< "$changed"; then
-            echo "Harness files changed: running all tests."
+            echo "Harness files changed: running selected applicable harness tests."
+            selected="$(./scripts/validation/affected-sensors.sh --adopter-lock .harness-lock --diff "$SENSOR_DIFF_BASE")" || selected="$discovered"
           else
             echo "No harness file changed: skipping the harness's own tests."
-            # Skip only exact installed copies; project and customised tests still run.
-            installed="$(sed $'s/\t/  /' .harness-lock | shasum -a 256 -c 2>/dev/null | sed -n 's/: OK$//p')" || true
-            discovered="$(grep -Fxv -f <(printf '%s\n' "$installed") <<< "$discovered")" || [ "$?" -eq 1 ] || exit 1
-            [ -n "$discovered" ] || return 0
+            selected="$(./scripts/validation/affected-sensors.sh --adopter-lock .harness-lock --diff "$SENSOR_DIFF_BASE")" || selected="$discovered"
           fi
-          mapfile -t tests <<< "$discovered"
+          [ -n "$selected" ] || return 0
+          mapfile -t tests <<< "$selected"
           rc=0
           for test in "${tests[@]}"; do
             budget_phase "$test"

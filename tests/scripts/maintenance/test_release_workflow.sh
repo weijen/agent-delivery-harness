@@ -110,18 +110,18 @@ grep -qE '^\s*push:' "$WF" \
 top_level_permissions="$(extract_top_level_block permissions)"
 [ -n "$top_level_permissions" ] \
   || fail "release.yml must declare top-level permissions"
-printf '%s\n' "$top_level_permissions" | grep -qE '^[[:space:]]+contents:[[:space:]]*read([[:space:]]*(#.*)?)?$' \
+grep -qE '^[[:space:]]+contents:[[:space:]]*read([[:space:]]*(#.*)?)?$' <<< "$(printf '%s\n' "$top_level_permissions")" \
   || fail "release.yml must keep top-level permissions at contents: read"
-if printf '%s\n' "$top_level_permissions" | grep -qE '^[[:space:]]+contents:[[:space:]]*write([[:space:]]*(#.*)?)?$'; then
+if grep -qE '^[[:space:]]+contents:[[:space:]]*write([[:space:]]*(#.*)?)?$' <<< "$(printf '%s\n' "$top_level_permissions")"; then
   fail "release.yml top-level permissions must not grant contents: write"
 fi
 
 release_job_block="$(extract_release_job_block)"
 [ -n "$release_job_block" ] \
   || fail "release.yml must define the release job"
-printf '%s\n' "$release_job_block" | grep -qE '^[[:space:]]{4}permissions:[[:space:]]*$' \
+grep -qE '^[[:space:]]{4}permissions:[[:space:]]*$' <<< "$(printf '%s\n' "$release_job_block")" \
   || fail "release.yml must declare job-scoped permissions for the release job"
-printf '%s\n' "$release_job_block" | grep -qE '^[[:space:]]{6}contents:[[:space:]]*write([[:space:]]*(#.*)?)?$' \
+grep -qE '^[[:space:]]{6}contents:[[:space:]]*write([[:space:]]*(#.*)?)?$' <<< "$(printf '%s\n' "$release_job_block")" \
   || fail "release.yml must grant the release job contents: write"
 
 # concurrency guard
@@ -165,7 +165,7 @@ grep -qiF 'python-semantic-release' "$DOC" \
 
 lock_notes="$(sed -n '/^## Lock integrity/,/^## /p' "$DOC")"
 for authority in scripts/maintenance/sync-version.sh release.yml python-ci.yml 'uv lock --check'; do
-  printf '%s\n' "$lock_notes" | grep -qF "$authority" \
+  grep -qF "$authority" <<< "$(printf '%s\n' "$lock_notes")" \
     || fail "release lock guidance must reference ${authority}"
 done
 for owner in scripts/maintenance/sync-version.sh .github/workflows/release.yml .github/workflows/python-ci.yml; do
@@ -207,9 +207,9 @@ section="$(awk '
 
 [ -n "$section" ] \
   || fail "pyproject.toml must carry a [tool.semantic_release] section"
-printf '%s\n' "$section" | grep -qE '^[[:space:]]*allow_zero_version[[:space:]]*=[[:space:]]*true[[:space:]]*$' \
+grep -qE '^[[:space:]]*allow_zero_version[[:space:]]*=[[:space:]]*true[[:space:]]*$' <<< "$(printf '%s\n' "$section")" \
   || fail "PSR must set allow_zero_version = true (stay on 0.x; do not auto-jump to 1.0.0)"
-printf '%s\n' "$section" | grep -qE '^[[:space:]]*major_on_zero[[:space:]]*=[[:space:]]*false[[:space:]]*$' \
+grep -qE '^[[:space:]]*major_on_zero[[:space:]]*=[[:space:]]*false[[:space:]]*$' <<< "$(printf '%s\n' "$section")" \
   || fail "PSR must set major_on_zero = false (1.0.0 is a manual decision, not a mechanical major bump on 0.x)"
 
 if [ "$fails" -ne 0 ]; then
