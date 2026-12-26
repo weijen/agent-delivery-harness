@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
 
@@ -86,6 +88,34 @@ def test_account_isolation(tmp_path: Path, capsys) -> None:
         )
     assert "synthetic-" not in str(capsys.readouterr())
     assert all("synthetic-" not in p.read_text() for p in tmp_path.iterdir())
+
+
+def test_live_refresh(tmp_path: Path) -> None:
+    cycle = 0
+
+    def api(name, path):
+        return dict(issue(name), state="closed" if cycle else "open")
+
+    def tick(seconds):
+        nonlocal cycle
+        page = (tmp_path / "status.html").read_text()
+        if cycle:
+            assert "Done 2" in page
+            assert (
+                json.loads((tmp_path / "east").read_text())["items"][0]["status"]
+                == "Done"
+            )
+            raise StopIteration
+        assert "To do 2" in page
+        assert 65 + seconds + 30 <= 120
+        cycle += 1
+
+    with (
+        patch.object(time, "monotonic", side_effect=[0, 65, 80, 81]),
+        patch.object(time, "sleep", tick),
+        pytest.raises(StopIteration),
+    ):
+        live_run(tmp_path, api, watch=True)
 
 
 def fixture(root: Path, size: int = 5) -> list[str]:
