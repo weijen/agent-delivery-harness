@@ -57,3 +57,40 @@ quota and reset time before each run:
 ```sh
 gh api graphql -f query='query { rateLimit { remaining resetAt } }'
 ```
+
+## Run the live board test
+
+From the harness source checkout, select an **approved private test repository**
+with invented data only. The account needs repository admin access, Issues
+and Projects. Prepare the `batch`, `status:todo` and `status:in-progress`
+labels. Do not use a production repository.
+
+```sh
+export PROJECT_STATUS_REPOSITORY=example/private-trials
+export PROJECT_STATUS_E2E=1
+tests/scripts/test_project_status_github_e2e.sh github
+```
+
+The test creates five marked issues and a private board. It checks card
+repair, both children, a batch, a separate issue, the two-minute update and
+a dependency loop. It deletes the board and its own issues. If GitHub refuses
+issue deletion, it closes the matching issue and reports why. It never deletes
+the repository. Unset `PROJECT_STATUS_E2E` after the test.
+
+**Azure Boards and Jira are not verified with real projects.** The same
+command accepts `azure` or `jira` instead of `github`. This exports the private
+test issues and creates and deletes cards. Obtain explicit approval for the
+export, the workflow mapping, preview and writes, and deletion first. Use a
+dedicated temporary project. Set `PROJECT_STATUS_PROJECT` to its name or key.
+
+- For [Azure Boards](azure-boards.md), set the documented credentials,
+  `PROJECT_STATUS_TYPE` and `PROJECT_STATUS_CONFIRMED_MAP` (approved JSON).
+  Set `PROJECT_STATUS_TEMPORARY_PROJECT="$ADO_ORGANIZATION/$PROJECT_STATUS_PROJECT"`.
+- For [Jira](jira.md), set the documented credentials and `JIRA_WORKFLOW`.
+  Set `PROJECT_STATUS_SAMPLE` and `PROJECT_STATUS_CHILD_SAMPLE` to initial
+  issue keys with compatible parent and child types. Set
+  `PROJECT_STATUS_TEMPORARY_PROJECT="$JIRA_HOST/$PROJECT_STATUS_PROJECT"`.
+
+Export these settings before you run the command. The test reads the saved
+cards before cleanup. If a write has an unknown outcome, check the temporary
+project for the run marker before you retry.

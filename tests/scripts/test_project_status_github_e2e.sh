@@ -10,12 +10,17 @@ if [ "${PROJECT_STATUS_E2E:-}" != "1" ]; then
     echo "SKIP: project-status E2E needs explicit GitHub project credentials" >&2
     exit 0
   fi
-  echo "set PROJECT_STATUS_E2E=1 and the issue variables to run the real-project test" >&2
+  echo "set PROJECT_STATUS_E2E=1 and PROJECT_STATUS_REPOSITORY to run the real-project test" >&2
   exit 2
 fi
+: "${PROJECT_STATUS_REPOSITORY:?Set PROJECT_STATUS_REPOSITORY to a private synthetic repository}"
+case "${1:-github}" in
+  github|azure|jira) export PROJECT_STATUS_LIVE_TARGET="${1:-github}" ;;
+  *) echo "Expected github, azure or jira" >&2; exit 2 ;;
+esac
 
 cd "$ROOT"
 # shellcheck source=scripts/lib/github-identity-lib.sh
 source scripts/lib/github-identity-lib.sh
 harness_identity_activate "$ROOT"
-exec uv run pytest -q tests/src/test_project_status_e2e.py
+exec uv run pytest -qs tests/src/test_project_status_e2e.py

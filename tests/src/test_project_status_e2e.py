@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import runpy
 import subprocess
 import sys
 import time
+from argparse import Namespace
+from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeGuard
+from typing import Any, TypeGuard
 from uuid import uuid4
 
 import pytest
@@ -25,7 +30,9 @@ SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 
 
 def _gh(*args: str) -> str:
-    result = subprocess.run(["gh", *args], check=False, capture_output=True, text=True)
+    result = subprocess.run(
+        ["gh", *args], check=False, capture_output=True, text=True, timeout=30
+    )
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -138,14 +145,410 @@ def test_deleted_card_waits_for_complete_inventory(
         _project_items("7", "example")
 
 
+@dataclass(frozen=True)
+class Created:
+    number: int
+    id: int
+    node: str
+    title: str
+    url: str
+
+
+def remove_issue(repo: str, issue: Created) -> None:
+    try:
+        _gh(
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($id:ID!){deleteIssue(input:{issueId:$id}){clientMutationId}}",
+            "-f",
+            f"id={issue.node}",
+        )
+    except AssertionError as error:
+        path = f"repos/{repo}/issues/{issue.number}"
+        current = json.loads(_gh("api", path))
+        assert current["node_id"] == issue.node and current["title"] == issue.title
+        closed = json.loads(_gh("api", "-X", "PATCH", path, "-f", "state=closed"))
+        assert closed["state"] == "closed"
+        print(f"Deletion refused; closed test issue #{issue.number}: {error}")
+
+
+def create_issues(repo: str, cleanup: ExitStack) -> list[Created]:
+    assert re.fullmatch(r"[\w-]+/[\w.-]+", repo)
+    metadata = json.loads(_gh("api", f"repos/{repo}"))
+    assert metadata["full_name"] == repo and metadata["private"] is True
+    assert metadata["permissions"]["admin"] is True and metadata["has_issues"] is True
+    marker = f"[board-test-{uuid4().hex[:12]}]"
+    issues = []
+    for name in ("Parent", "First", "Second", "Batch", "Single"):
+        title = f"{marker} {name}"
+        labels = ["status:todo"] + (["batch"] if name == "Batch" else [])
+        data = json.loads(
+            _gh(
+                "api",
+                f"repos/{repo}/issues",
+                "-f",
+                f"title={title}",
+                *(arg for label in labels for arg in ("-f", f"labels[]={label}")),
+            )
+        )
+        issue = Created(
+            data["number"], data["id"], data["node_id"], title, data["html_url"]
+        )
+        assert (
+            data["title"] == title
+            and issue.url == f"https://github.com/{repo}/issues/{issue.number}"
+        )
+        assert (
+            type(issue.number) is int
+            and issue.number > 0
+            and isinstance(issue.node, str)
+            and issue.node
+        )
+        cleanup.callback(remove_issue, repo, issue)
+        assert {label["name"] for label in data["labels"]} == set(labels)
+        issues.append(issue)
+    parent, first, second, _, _ = issues
+    for child in (first, second):
+        _gh(
+            "api",
+            f"repos/{repo}/issues/{parent.number}/sub_issues",
+            "-F",
+            f"sub_issue_id={child.id}",
+        )
+    _gh(
+        "api",
+        f"repos/{repo}/issues/{first.number}/dependencies/blocked_by",
+        "-F",
+        f"issue_id={second.id}",
+    )
+    return issues
+
+
+def test_partial_setup_cleans_only_created_issues(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = "example/maps"
+    deleted = []
+
+    def fake(*args: str) -> str:
+        if args[1] == "graphql":
+            deleted.append(args[-1])
+            return "{}"
+        if args[1].endswith("/issues"):
+            title = args[3].removeprefix("title=")
+            if title.endswith(" First"):
+                raise AssertionError("creation denied")
+            return json.dumps(
+                dict(
+                    title=title,
+                    number=42,
+                    id=55,
+                    node_id="owned",
+                    html_url=f"https://github.com/{repo}/issues/42",
+                    labels=[{"name": "status:todo"}],
+                )
+            )
+        return json.dumps(
+            dict(
+                full_name=repo,
+                private=True,
+                permissions={"admin": True},
+                has_issues=True,
+            )
+        )
+
+    monkeypatch.setattr(sys.modules[__name__], "_gh", fake)
+    with pytest.raises(AssertionError, match="creation denied"), ExitStack() as stack:
+        create_issues(repo, stack)
+    assert deleted == ["id=owned"]
+
+
+def optional_board(
+    target: str,
+    repo: str,
+    project: str,
+    root: Path,
+) -> Any:
+    core = runpy.run_path(str(SCRIPT))["core"]
+    module = core["adapter"](target)
+    args = Namespace(repo=repo, project=project, state_dir=root, apply=False)
+    if target == "azure":
+        args.type = os.environ["PROJECT_STATUS_TYPE"]
+        args.confirm_map = None
+        board = module.Boards(args, os.environ["ADO_TOKEN"])
+    else:
+        args.sample = os.environ["PROJECT_STATUS_SAMPLE"]
+        board = module.JiraTranslator(args)
+    return board
+
+
+def remove_cards(
+    target: str, repo: str, project: str, root: Path, issues: list[Created]
+) -> None:
+    # Only IDs recorded by this run, in a new pytest directory, are eligible.
+    if not any(root.glob("*.json")):
+        return
+    board = optional_board(target, repo, project, root)
+    ids = board.ids if target == "azure" else board.items
+    with ExitStack() as pending:
+        for issue in issues:
+            if issue.url not in ids:
+                continue
+            pending.callback(remove_card, target, board, ids[issue.url], issue)
+
+
+def remove_card(target: str, board: Any, key: int | str, issue: Created) -> None:
+    if target == "azure":
+        item = board.read([key])[key]
+        assert item.fields["System.Title"].endswith(f"] {issue.title}")
+        assert any(
+            link["rel"] == "Hyperlink" and link["url"] == issue.url
+            for link in item.links
+        )
+        board.request("DELETE", f"workitems/{key}")
+    else:
+        fields = board.read(key)
+        assert fields["summary"] == issue.title
+        assert fields["description"]["content"][0]["content"][0]["text"] == issue.url
+        board.request("DELETE", f"issue/{key}")
+
+
+def verify_optional(target: str, board: Any, rows: list[dict[str, Any]]) -> None:
+    ids = board.ids if target == "azure" else board.items
+    for row in rows:
+        key = ids[row["url"]]
+        parent = ids[row["parent"]] if row["parent"] else None
+        blockers = {
+            ids[f"{row['url'].rsplit('/', 1)[0]}/{n}"] for n in row["waits_for"]
+        }
+        if target == "azure":
+            item = board.read([key])[key]
+            assert item.fields["System.Title"] == f"[{row['status']}] {row['title']}"
+            assert item.fields["System.State"] == board.mapping[row["status"]]
+            assert any(
+                link["rel"] == "Hyperlink" and link["url"] == row["url"]
+                for link in item.links
+            )
+            for kind, expected in (
+                ("Hierarchy", {parent} if parent else set()),
+                ("Dependency", blockers),
+            ):
+                assert {
+                    int(link["url"].rsplit("/", 1)[1])
+                    for link in item.links
+                    if link["rel"] == f"System.LinkTypes.{kind}-Reverse"
+                } == expected
+        else:
+            fields = board.read(key)
+            assert fields["summary"] == row["title"]
+            assert fields["status"]["name"] == board.mapping[row["status"]]
+            assert (fields.get("parent") or {}).get("id") == parent
+            assert set(board.blockers(fields)) == blockers
+            assert (
+                fields["description"]["content"][0]["content"][0]["text"] == row["url"]
+            )
+
+
+def journey(
+    root: Path,
+    repo: str,
+    issues: list[Created],
+    target: str,
+    project: str,
+    cleanup: ExitStack,
+) -> None:
+    owner = repo.split("/")[0]
+    parent, first, second, batch, single = issues
+    if target != "github":
+        cleanup.callback(remove_cards, target, repo, project, root, issues)
+    command = [
+        sys.executable,
+        str(SCRIPT),
+        "sync",
+        "--repo",
+        repo,
+        "--allow-private-repo",
+        "--state-dir",
+        str(root),
+        "--format",
+        "json",
+    ]
+    snapshot = root / "journey.json"
+
+    def sync(selected: list[Created], tool: str, *options: str) -> list[dict[str, Any]]:
+        args = [
+            *command,
+            "--tool",
+            tool,
+            "--owner",
+            owner,
+            "--project",
+            project,
+            "--file",
+            str(snapshot),
+            *options,
+        ]
+        for issue in selected:
+            args.extend(["--issue", str(issue.number)])
+        result = subprocess.run(
+            args, check=True, text=True, stdout=subprocess.PIPE, timeout=180
+        )
+        rows: list[dict[str, Any]] = json.loads(result.stdout)["items"]
+        assert [row["url"] for row in rows] == [i.url for i in selected]
+        return rows
+
+    def publish(selected: list[Created], status: str) -> None:
+        if target == "github":
+            rows = sync(selected, target)
+            data = json.loads(
+                _gh(
+                    "project",
+                    "item-list",
+                    project,
+                    "--owner",
+                    owner,
+                    "--format",
+                    "json",
+                    "--limit",
+                    str(len(issues)),
+                )
+            )
+            cards = {card["content"]["url"]: card for card in data["items"]}
+            assert set(cards) == {issue.url for issue in issues}
+            for row in rows:
+                assert_card(cards[row["url"]], row)
+        else:
+            if target == "azure":
+                kind = os.environ["PROJECT_STATUS_TYPE"]
+                sync(
+                    selected,
+                    target,
+                    "--type",
+                    kind,
+                    "--confirm-map",
+                    os.environ["PROJECT_STATUS_CONFIRMED_MAP"],
+                )
+                rows = sync(selected, target, "--type", kind, "--apply")
+            else:
+                rows = []
+                for issue in selected:
+                    sample = os.environ[
+                        "PROJECT_STATUS_CHILD_SAMPLE"
+                        if issue in (first, second)
+                        else "PROJECT_STATUS_SAMPLE"
+                    ]
+                    sync([issue], target, "--sample", sample)
+                    rows.extend(sync([issue], target, "--sample", sample, "--apply"))
+            verify_optional(target, optional_board(target, repo, project, root), rows)
+        assert all(row["status"] == status for row in rows)
+        if len(selected) > 1:
+            assert [r["parent"] for r in rows] == ["", "", parent.url, parent.url, ""]
+            assert [r["waits_for"] for r in rows] == [[], [], [], [second.number], []]
+
+    publish([parent, batch, second, first, single], "To do")
+    start = time.monotonic()
+    _gh(
+        "api",
+        "-X",
+        "PATCH",
+        f"repos/{repo}/issues/{single.number}",
+        "-f",
+        "labels[]=status:in-progress",
+    )
+    publish([single], "In progress")
+    elapsed = time.monotonic() - start
+    assert elapsed <= 120
+    print(f"{target}: five cards, two children; status observed in {elapsed:.1f}s")
+
+    _gh(
+        "api",
+        f"repos/{repo}/issues/{second.number}/dependencies/blocked_by",
+        "-F",
+        f"issue_id={first.id}",
+    )
+    sync(issues, "text-file")
+    config = root / "projects.json"
+    config.write_text(json.dumps({"Trial": {"file": snapshot.name}}))
+    subprocess.run(
+        [sys.executable, str(SCRIPT.with_name("status_report")), str(config)],
+        check=True,
+    )
+    graph = (root / "status.mmd").read_text()
+    for child in (first, second):
+        assert f"Dependency loop · #{child.number}" in graph
+    print("Reported both members of the dependency loop")
+
+
+@pytest.mark.parametrize("target", ["azure", "jira"])
+def test_optional_readback_and_cleanup(target: str) -> None:
+    from unittest.mock import Mock
+
+    issue = Created(42, 1, "owned", "Trial", "example/issues/42")
+    board = Mock()
+    board.ids = board.items = {issue.url: 7}
+    board.mapping = {"To do": "New"}
+    if target == "azure":
+        board.read.return_value = {
+            7: Namespace(
+                fields={"System.Title": "[To do] Trial", "System.State": "New"},
+                links=[{"rel": "Hyperlink", "url": issue.url}],
+            )
+        }
+        route = "workitems/7"
+    else:
+        board.read.return_value = {
+            "summary": issue.title,
+            "status": {"name": "New"},
+            "description": {"content": [{"content": [{"text": issue.url}]}]},
+        }
+        board.blockers.return_value = {}
+        route = "issue/7"
+    row = dict(
+        url=issue.url, status="To do", title=issue.title, parent="", waits_for=[]
+    )
+    verify_optional(target, board, [row])
+    with pytest.raises(AssertionError):
+        remove_card(target, board, 7, Created(42, 1, "other", "Different", issue.url))
+    board.request.assert_not_called()
+    remove_card(target, board, 7, issue)
+    board.request.assert_called_once_with("DELETE", route)
+
+
 @pytest.mark.skipif(
-    os.environ.get("PROJECT_STATUS_E2E") != "1",
-    reason="set PROJECT_STATUS_E2E=1 to create and delete a temporary private project",
+    os.environ.get("PROJECT_STATUS_E2E") != "1"
+    or not os.environ.get("PROJECT_STATUS_LIVE_TARGET"),
+    reason="use the opt-in live board wrapper",
 )
 def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -> None:
     repository = os.environ["PROJECT_STATUS_REPOSITORY"]
-    issue_number = int(os.environ["PROJECT_STATUS_E2E_ISSUE"])
-    blocker_number = int(os.environ["PROJECT_STATUS_E2E_BLOCKER"])
+    target = os.environ["PROJECT_STATUS_LIVE_TARGET"]
+    assert target in ("github", "azure", "jira")
+    assert __debug__
+    if target != "github":
+        site = os.environ["ADO_ORGANIZATION" if target == "azure" else "JIRA_HOST"]
+        assert (
+            os.environ["PROJECT_STATUS_TEMPORARY_PROJECT"]
+            == f"{site}/{os.environ['PROJECT_STATUS_PROJECT']}"
+        )
+    with ExitStack() as cleanup:
+        issues = create_issues(repository, cleanup)
+        if target == "github":
+            github_journey(tmp_path, repository, issues)
+        else:
+            journey(
+                tmp_path,
+                repository,
+                issues,
+                target,
+                os.environ["PROJECT_STATUS_PROJECT"],
+                cleanup,
+            )
+    print(f"{target}: cleaned up temporary board fixtures")
+
+
+def github_journey(tmp_path: Path, repository: str, issues: list[Created]) -> None:
+    issue_number, blocker_number = issues[1].number, issues[2].number
     owner = repository.split("/", maxsplit=1)[0]
 
     issue = json.loads(_gh("api", f"repos/{repository}/issues/{issue_number}"))
@@ -199,6 +602,7 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
             sys.executable,
             str(SCRIPT),
             "sync",
+            "--allow-private-repo",
             "--tool",
             "github",
             "--owner",
@@ -288,6 +692,7 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
                 sys.executable,
                 str(SCRIPT),
                 "sync",
+                "--allow-private-repo",
                 "--tool",
                 "text-file",
                 "--repo",
@@ -349,6 +754,8 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert second.returncode == 0, second.stderr
         assert json.loads(second.stdout)["changed"] == 0
         assert _wait_for_item(project_number, owner, issue["html_url"]) == board_item
+        with ExitStack() as cleanup:
+            journey(tmp_path, repository, issues, "github", project_number, cleanup)
     finally:
         _gh(
             "api",
