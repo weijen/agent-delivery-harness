@@ -29,6 +29,10 @@ After any context compaction, re-read this block before any other action.
 
 ## Safety and delivery invariants
 
+- Start reports on more than two related issues with the [generated dependency
+  diagram](.github/skills/project-status/references/text-file.md#local-report).
+  Link the local report in chat updates. If you cannot attach the page, use
+  the generated Mermaid. Never draw dependencies from memory or publish private data.
 - Never commit customer/confidential material, raw media, screenshots, decks,
   exports, secrets or local environment files. Use explicitly sanitised fixtures.
   Follow [publication exposure protection](.github/instructions/harness.instructions.md#publication-exposure-protection)

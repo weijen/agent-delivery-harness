@@ -19,6 +19,8 @@ scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
 scripts/lifecycle/project_status
 scripts/lifecycle/azure_boards
+scripts/lifecycle/status_report
+scripts/lifecycle/status.html
 scripts/fleet.sh
 scripts/fleet/fleet.sh
 scripts/fleet/processes.sh
