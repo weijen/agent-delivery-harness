@@ -28,13 +28,23 @@ that project. Save `projects.json` beside the snapshots, for example:
 ```json
 {
   "Maps": {"file": "status.json", "names": {"7": "Print a map"},
-           "actions": {"7": "Choose the print size"}},
+           "fleet": "../maps/.copilot-tracking/fleet"},
   "Routes": {"file": "routes.json", "names": {"7": "Save a route"}}
 }
 ```
 
-Give each issue a short outcome name and each blocked issue an exact owner
-action. Missing names fall back to marked titles. From the repository root:
+`names` is optional. Without a name, the box shows up to two lines of the
+issue title. For process workers, set `fleet` to the fleet directory in the
+project's main checkout. Relative paths start at `projects.json`. A running
+session can show **Being built** before the `status:in-progress` label arrives.
+
+For a blocked issue, **Needs you** shows the snapshot's `owner_question`.
+Put the question on its own line ending in `?`. The reader checks the newest
+comments first, then the issue description. A dependency alone is a wait,
+not a question. For older snapshots without a question, you can still set
+`"actions": {"7": "Which print size?"}` in the project configuration.
+
+From the repository root:
 
 ```sh
 python3 scripts/lifecycle/status_report /path/to/projects.json --watch

@@ -18,6 +18,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import UUID
 
+NAME_WIDTH = 20
 STATUSES = {
     "In progress": "Being built",
     "Blocked": "Blocked",
@@ -84,9 +85,13 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             or any(type(w) is not int or w < 1 for w in waits + completed)
         ):
             raise ValueError(f"Invalid dependencies for #{n}")
-        name = (
-            names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
-        )
+        name = names.get(str(n), "").strip()
+        if not name:
+            name = " ".join(item["title"].split())
+            lines = textwrap.wrap(name, NAME_WIDTH)
+            if len(lines) > 2:
+                second = name.index(lines[1], len(lines[0]))
+                name = name[: second + min(len(lines[1]), NAME_WIDTH - 3)] + "..."
         action = item.get("owner_question", "") if status == "Blocked" else ""
         if not isinstance(action, str):
             raise ValueError(f"Invalid owner question for #{n}")
@@ -148,7 +153,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             rank[n] = col
 
     width = 176
-    labels = {n: textwrap.wrap(node.name, 20) for n, node in nodes.items()}
+    labels = {n: textwrap.wrap(node.name, NAME_WIDTH) for n, node in nodes.items()}
     heights = {
         n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * max(incoming[n], outgoing[n]))
         for n in nodes

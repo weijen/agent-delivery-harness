@@ -218,10 +218,24 @@ def test_owner_groups(tmp_path: Path) -> None:
     )
     assert time.strftime("%Y-%m-%d %H:%M", time.localtime(updated)) in header
     assert "<svg " in chart and "Choose a scale" in owner and "Choose a scale" in graph
-    assert "Task 3 (outcome name missing)" in owner and "Review maps" in active
+    assert "<strong>Task 3</strong>" in owner and "Review maps" in active
     assert "Task 5" in waiting and "Read maps" in waiting and "Review maps" in waiting
     assert "Task 4" in done and "Task 5" not in owner
     assert "prefers-color-scheme: dark" in page and 'html[data-theme="dark"]' in page
+
+
+def test_title_fits_two_lines_unless_named(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    for item in data["items"]:
+        item["title"] = "Show road closures along the route before starting navigation"
+    path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+    lines = svg.findall(".//g[@id='p0n3']/text[@class='name']")
+    assert len(lines) == 2 and (lines[0].text or "").startswith("Show road")
+    assert "navigation" not in page + graph and "Read maps" in graph
 
 
 def test_synced_completed_dependency(tmp_path: Path) -> None:
