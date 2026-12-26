@@ -623,6 +623,8 @@ if __name__ == "__main__":
         help="refresh GitHub projects every 75 seconds or local files every 30 seconds",
     )
     args = parser.parse_args()
+    if args.config.parent.samefile(Path(__file__).resolve().parent):
+        parser.error("Keep the configuration and output outside the tool directory")
     clients: dict[str, GitHub] = {}
     resets: dict[str, int] = {}
     while True:

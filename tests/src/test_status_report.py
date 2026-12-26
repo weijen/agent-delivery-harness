@@ -4,6 +4,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import time
@@ -424,6 +425,19 @@ def test_forks_and_joins(tmp_path: Path) -> None:
         for edge in svg.findall("polyline"):
             source, target = edge.attrib["aria-label"].split(" --> ")
             assert positions[source] < positions[target]
+
+
+def test_preserve_report_template(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    for name in ("status_report", "project_status", "status.html"):
+        shutil.copy(SCRIPT.with_name(name), tmp_path)
+    command[1] = str(tmp_path / SCRIPT.name)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode and "tool directory" in result.stderr
+    assert not (tmp_path / "status.mmd").exists()
+    assert (tmp_path / "status.html").read_bytes() == SCRIPT.with_name(
+        "status.html"
+    ).read_bytes()
 
 
 def test_preserve_other_files(tmp_path: Path) -> None:

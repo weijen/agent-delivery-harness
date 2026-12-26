@@ -50,6 +50,7 @@ From the repository root:
 python3 scripts/lifecycle/status_report /path/to/projects.json --watch
 ```
 
+Keep `projects.json` outside the tool directory (`scripts/lifecycle`).
 Open `status.html` beside the configuration. Use `status.mmd` in a Mermaid
 code block only if the audience can see all the project data. The page reloads
 every 30 seconds. Omit `--watch` to generate both files once. With only `file`
