@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta http-equiv="refresh" content="30">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="status_report">
 <title>Work and dependencies</title>
@@ -78,8 +79,14 @@ text { fill:var(--cp-text); font-weight:600 }
 .state { font-size:14px; text-decoration:underline 3px var(--ink); text-underline-offset:4px }
 polyline { stroke:var(--cp-text-soft); stroke-width:2; fill:none; stroke-linejoin:round }
 path { fill:var(--cp-text-soft) }
+ul { list-style:none; padding:0; display:grid; gap:12px;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
+li { padding:16px; line-height:1.6; background:var(--cp-surface); border-radius:16px; overflow-wrap:anywhere }
+a { color:var(--cp-accent); margin-right:8px }
+g:target rect { stroke-width:5 }
 </style>
 <h1>Work and dependencies</h1>
 <p>Arrows point to the work that waits.</p>
 <main><!--charts--></main>
+<!--summary-->
 </html>

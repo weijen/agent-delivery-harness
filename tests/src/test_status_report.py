@@ -2,9 +2,12 @@
 
 import json
 import re
+import runpy
 import subprocess
 import sys
+import time
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
@@ -111,3 +114,45 @@ def test_preserve_other_files(tmp_path: Path) -> None:
     existing.write_text("Other report")
     assert subprocess.run(command, check=False).returncode != 0
     assert existing.read_text() == "Other report"
+
+
+def test_owner_groups(tmp_path: Path) -> None:
+    page, graph = generate(fixture(tmp_path), tmp_path)
+    chart, owner, active, waiting, done = re.split(
+        r"<h2>(?:Needs the owner|Being built|Waiting, and for what|Done)</h2>", page
+    )
+    assert "<svg " in chart and "Choose a scale" in owner and "Choose a scale" in graph
+    assert "Task 3 (outcome name missing)" in owner and "Review maps" in active
+    assert "Task 5" in waiting and "Read maps" in waiting and "Review maps" in waiting
+    assert "Task 4" in done and "Task 5" not in owner
+    assert "prefers-color-scheme: dark" in page and 'html[data-theme="dark"]' in page
+
+
+def test_watch(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    snapshot = tmp_path / "East"
+    calls: list[int] = []
+
+    def tick(seconds: int) -> None:
+        page = (tmp_path / "status.html").read_text()
+        graph = (tmp_path / "status.mmd").read_text()
+        refresh = re.search(r'http-equiv="refresh" content="(\d+)"', page)
+        assert refresh and 0 < seconds <= 120 - int(refresh[1])
+        if calls:
+            assert "p0n1 --> p0n5" not in graph and "p0n1 --&gt; p0n5" not in page
+            assert "Read maps<br/>Done" in graph
+            raise StopIteration
+        calls.append(seconds)
+        data = json.loads(snapshot.read_text())
+        data["items"][0]["status"] = "Done"
+        snapshot.write_text(json.dumps(data))
+
+    with (
+        patch.object(sys, "argv", [*command[1:], "--watch"]),
+        patch.object(time, "sleep", tick),
+    ):
+        try:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        except StopIteration:
+            return
+    raise AssertionError("watch stopped before the next snapshot")
