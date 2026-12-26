@@ -66,21 +66,26 @@ html[data-theme="dark"] {
   --cp-sheen: rgba(255, 255, 255, 0.04);
   --cp-highlight: rgba(253, 142, 161, 0.12);
 }
-body { background:var(--cp-bg); color:var(--cp-text); margin:32px auto; padding:0 20px;
-  max-width:1200px; font:16px "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif }
-main { display:flex; gap:32px; flex-wrap:wrap }
-section { max-width:100%; overflow:auto; overflow-wrap:anywhere }
+body { background:var(--cp-bg); color:var(--cp-text); margin:24px auto; padding:0 24px;
+  max-width:1600px; font:16px "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif }
+main { display:grid; gap:12px; padding:12px; border-radius:16px; background:var(--cp-surface) }
+section { min-width:0; overflow:auto; overflow-wrap:anywhere; padding:12px;
+  background:var(--cp-surface-soft); border:1px solid var(--cp-border); border-radius:12px }
+svg { display:block; margin:auto; max-width:100%; height:auto }
+@media (max-width:900px) { svg { max-width:none } }
 h1 { margin:0; letter-spacing:-.04em }
-h2 { color:var(--cp-accent); font-size:20px; margin-bottom:8px }
+h2 { font-size:16px; margin:0 0 4px }
 rect { fill:var(--cp-surface); stroke:var(--ink); stroke-width:2 }
 text { fill:var(--cp-text); font-weight:600 }
-.note,.number { font-size:13px; font-weight:400; fill:var(--cp-text-muted) }
-.number { text-anchor:end }
-.state { font-size:14px; text-decoration:underline 3px var(--ink); text-underline-offset:4px }
+line { stroke:var(--ink); stroke-width:7; stroke-linecap:round }
+.name { font-size:17px }
+.number,.state { font-size:15px; fill:var(--cp-text-soft) }
+.number { text-anchor:end; font-weight:400 }
 .done { color:var(--cp-success) }
 .open { color:var(--cp-border-strong) }
 polyline { stroke:currentColor; stroke-width:2; fill:none; stroke-linejoin:round }
 path { fill:currentColor }
+.bridge { fill:none; stroke:var(--cp-surface-soft); stroke-width:6 }
 ul { list-style:none; padding:0; display:grid; gap:12px;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
 li { padding:16px; line-height:1.6; background:var(--cp-surface); border-radius:16px; overflow-wrap:anywhere }
@@ -90,5 +95,11 @@ g:target rect { stroke-width:5 }
 <h1>Work and dependencies</h1>
 <p>Arrows point to the work that waits.</p>
 <main><!--charts--></main>
+<script>
+  for (const label of document.querySelectorAll(".name")) {
+    const width = label.getComputedTextLength();
+    if (width > 150) label.style.fontSize = `${17 * 150 / width}px`;
+  }
+</script>
 <!--summary-->
 </html>

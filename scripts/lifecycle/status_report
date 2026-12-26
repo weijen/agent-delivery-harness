@@ -9,7 +9,7 @@ import re
 import sys
 import textwrap
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from html import escape
@@ -88,8 +88,50 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
     edges = [
         (w, n) for n, node in nodes.items() for w in node.prerequisites if w in nodes
     ]
-    degree = Counter(n for edge in edges for n in edge)
-    ports: dict[int, int] = {}
+    incoming = Counter(t for _, t in edges)
+    outgoing = Counter(s for s, _ in edges)
+    rank: dict[int, int] = {}
+    columns: dict[int, list[int]] = defaultdict(list)
+    for n, node in nodes.items():
+        if incoming[n] or outgoing[n]:
+            rank[n] = max(
+                (rank[p] + 1 for p in node.prerequisites if p in rank), default=0
+            )
+            columns[rank[n]].append(n)
+    # Pack unrelated work below the shortest stacks, not in a tall first column.
+    count = max(len(columns), 1)
+    if len(rank) < len(nodes):
+        count = max(count, min(6, len(nodes)))
+    for n in nodes:
+        if n not in rank:
+            col = min(range(count), key=lambda i: len(columns[i]))
+            columns[col].append(n)
+            rank[n] = col
+
+    width = 176
+    labels = {n: textwrap.wrap(node.name, 20) for n, node in nodes.items()}
+    heights = {
+        n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * max(incoming[n], outgoing[n]))
+        for n in nodes
+    }
+    stacks = {i: sum(heights[n] + 14 for n in group) for i, group in columns.items()}
+    bottom = max(stacks.values(), default=0)
+    # Each bend has a separate track. Skipped columns and cycle returns go underneath.
+    tracks: Counter[int] = Counter()
+    for s, t in edges:
+        tracks[rank[s]] += 1
+        if rank[t] != rank[s] + 1:
+            tracks[rank[t] - 1] += 1
+    x = 4 + 8 * tracks[-1] + (14 if tracks[-1] else 0)
+    left: dict[int, int] = {}
+    middle: dict[int, int] = {}
+    for i in range(count):
+        y = 7 + (bottom - stacks.get(i, 0)) // 2
+        for n in columns[i]:
+            left[n], middle[n] = x, y + heights[n] // 2
+            y += heights[n] + 14
+        x += width + 26 + 8 * tracks[i]
+    canvas = x - (8 if tracks[count - 1] else 22)
     svg = [f"<title>{escape(project)}</title>"]
     svg.extend(
         f'<defs><marker id="{prefix}{state}" class="{state}" '
@@ -97,20 +139,8 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         '<path d="M0 0L6 3L0 6Z"/></marker></defs>'
         for state in ("done", "open")
     )
-    # Walk back from each outcome so independent chains occupy contiguous rows.
-    order: dict[int, None] = {}
-    for end in reversed(nodes):
-        stack = [end]
-        while stack:
-            current = stack.pop()
-            if current not in order:
-                order[current] = None
-                stack.extend(w for w in nodes[current].prerequisites if w in nodes)
-    y = 8
-    for n in reversed(order):
-        node = nodes[n]
+    for n, node in nodes.items():
         key = f"{prefix}n{n}"
-        labels = textwrap.wrap(node.name, 28)
         note = node.action
         if node.waits:
             note = (
@@ -118,68 +148,71 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
                 + "Waits for "
                 + ", ".join(f"#{w}" for w in node.waits)
             )
-        lines = labels + textwrap.wrap(note, 28)
-        height = max(52 + 22 * len(lines), 24 + 16 * degree[n])
-        ports[n] = y + (height - 16 * (degree[n] - 1)) // 2
+        height = heights[n]
+        x, y = left[n], middle[n] - height // 2
         color = COLORS[node.status]
         svg.append(
             f'<g id="{key}" style="--ink:var(--cp-{color})">'
-            f'<rect x="4" y="{y}" width="324" height="{height}" rx="16"/>'
+            f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="10"/>'
+            f"<title>{escape(node.name)} · {escape(note)}</title>"
+            f'<line x1="{x + 4}" x2="{x + 4}" y1="{y + 6}" y2="{y + height - 6}"/>'
         )
-        for i, line in enumerate(lines):
-            kind = "name" if i < len(labels) else "note"
-            fit = (
-                ' textLength="288" lengthAdjust="spacingAndGlyphs"'
-                if len(line) > 18
-                else ""
-            )
+        for i, line in enumerate(labels[n]):
+            baseline = y + (36 if len(labels[n]) == 1 else 25) + i * 20
             svg.append(
-                f'<text class="{kind}" x="20" y="{y + 26 + i * 22}"{fit}>{escape(line)}</text>'
+                f'<text class="name" x="{x + 16}" y="{baseline}">{escape(line)}</text>'
             )
         svg.append(
-            f'<text class="state" x="20" y="{y + height - 16}">{node.status}</text>'
-            f'<text class="number" x="312" y="{y + height - 16}">#{n}</text></g>'
+            f'<text class="state" x="{x + 16}" y="{y + height - 12}">{node.status}</text>'
+            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{n}</text></g>'
         )
-        y += height + 16
         graph.append(
             f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
             f'{("<br/>" + mermaid(note)) if note else ""}"]'
         )
         graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")
-    # Separate ports and a dedicated outside lane per edge avoid shared line segments.
-    edges.sort(key=lambda pair: abs(ports[pair[0]] - ports[pair[1]]))
-    exits = {n: start + 16 * (degree[n] - 1) for n, start in ports.items()}
-    lanes: list[tuple[int, int, int]] = []
-    for i, (source, target) in enumerate(edges):
-        lane = 352 + 16 * i
-        a = exits[source]
-        exits[source] -= 16
-        b = ports[target]
-        ports[target] += 16
+    exits = {n: middle[n] - 7 * (outgoing[n] - 1) for n in nodes}
+    entries = {n: middle[n] - 7 * (incoming[n] - 1) for n in nodes}
+    upward: Counter[int] = Counter()
+    downward: Counter[int] = Counter()
+    edges.sort(
+        key=lambda pair: (
+            rank[pair[1]] != rank[pair[0]] + 1,
+            middle[pair[0]],
+            middle[pair[1]],
+        )
+    )
+    for source, target in edges:
+        start, end = left[source] + width, left[target]
+        a, b = exits[source], entries[target]
+        exits[source] += 14
+        entries[target] += 14
+        col, dest = rank[source], rank[target] - 1
+        if col == dest and b < a:
+            lane = start + 10 + 8 * upward[col]
+            upward[col] += 1
+        else:
+            downward[col] += 1
+            lane = start + 10 + 8 * (tracks[col] - downward[col])
+        if col == dest:
+            bends = f"{lane},{a} {lane},{b}"
+        else:
+            bottom += 10
+            other = end - 24 - 8 * (tracks[dest] - upward[dest] - 1)
+            upward[dest] += 1
+            bends = f"{lane},{a} {lane},{bottom} {other},{bottom} {other},{b}"
         edge = f"{prefix}n{source} --> {prefix}n{target}"
         graph.append(edge)
-        # Leave a small break where a horizontal run must cross an inner lane.
-        length = 2 * (lane - 328) + abs(a - b)
-        cuts = [x - 328 for x, low, high in lanes if low < a < high]
-        cuts.extend(
-            length - (x - 328) for x, low, high in reversed(lanes) if low < b < high
-        )
-        lanes.append((lane, min(a, b), max(a, b)))
-        pattern = ""
-        start = 0
-        for cut in cuts:
-            pattern += f"{cut - start - 4} 8 "
-            start = cut + 4
-        dash = f' stroke-dasharray="{pattern}{length} 0"' if cuts else ""
         state = "done" if nodes[source].status == "Done" else "open"
         svg.append(
-            f'<polyline aria-label="{escape(edge)}" class="{state}" marker-end="url(#{prefix}{state})"{dash} '
-            f'points="328,{a} {lane},{a} {lane},{b} 328,{b}"/>'
+            f'<path class="bridge" d="M{start},{a} L{bends} {end},{b}"/>'
+            f'<polyline aria-label="{escape(edge)}" class="{state}" marker-end="url(#{prefix}{state})" '
+            f'points="{start},{a} {bends} {end},{b}"/>'
         )
     graph.append("end")
     return (
-        f'<section><h2>{escape(project)}</h2><svg width="{352 + 16 * len(edges)}" '
-        f'height="{y}" role="img">{"".join(svg)}</svg></section>'
+        f'<section><h2>{escape(project)}</h2><svg width="{canvas}" '
+        f'height="{bottom + 4}" viewBox="0 0 {canvas} {bottom + 4}" role="img">{"".join(svg)}</svg></section>'
     )
 
 
