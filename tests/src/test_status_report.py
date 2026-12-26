@@ -65,7 +65,11 @@ def live_run(root, api=github, watch=False):
             name = env["GH_TOKEN"].removeprefix("synthetic-")
             path = args[4]
             assert path == "/user" or path.startswith(f"/repos/{name}/maps/issues/")
-            output = json.dumps({"login": name} if path == "/user" else api(name, path))
+            data = {"login": name} if path == "/user" else api(name, path)
+            output = json.dumps(data)
+            if "--include" in args:
+                headers = data.get("headers", "") if isinstance(data, dict) else ""
+                output = f"HTTP/2.0 200 OK\r\n{headers}\r\n\r\n{output}"
         return subprocess.CompletedProcess(
             args, 0, output.encode(), b"synthetic-diagnostic"
         )
@@ -140,6 +144,34 @@ def test_discover_members(tmp_path: Path) -> None:
     assert [item["number"] for item in items] == [1, 2, 3]
     assert items[2]["waits_for"] == [2] and items[2]["completed_prerequisites"] == [4]
     assert "p1n2 --> p1n3" in (tmp_path / "status.mmd").read_text()
+
+
+def test_stale_and_recovery(tmp_path: Path, capsys) -> None:
+    cycle = 0
+
+    def api(name, path):
+        if cycle == 1:
+            if name == "east":
+                raise subprocess.TimeoutExpired("gh", 10, stderr=b"synthetic-private")
+            return dict(
+                issue(name), headers="X-RateLimit-Remaining: 2", title="partial"
+            )
+        return dict(issue(name), state="closed" if cycle else "open")
+
+    def tick(seconds):
+        nonlocal cycle
+        page = (tmp_path / "status.html").read_text()
+        if cycle == 1:
+            assert page.count("seconds old") == 2 and "partial" not in page
+            assert "To do 2" in page
+        if cycle == 2:
+            assert "seconds old" not in page and "Done 2" in page
+            raise StopIteration
+        cycle += 1
+
+    with patch.object(time, "sleep", tick), pytest.raises(StopIteration):
+        live_run(tmp_path, api, watch=True)
+    assert "synthetic-" not in str(capsys.readouterr())
 
 
 def fixture(root: Path, size: int = 5) -> list[str]:
