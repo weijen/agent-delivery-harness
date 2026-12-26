@@ -203,6 +203,9 @@ layout_moves:
   - from: scripts/issue-status.sh
     to: scripts/lifecycle/issue-status.sh
     public_entrypoint: scripts/issue-status.sh
+  - from: scripts/status.sh
+    to: scripts/lifecycle/status.sh
+    public_entrypoint: scripts/status.sh
   - from: scripts/fleet.sh
     to: scripts/fleet/fleet.sh
     public_entrypoint: scripts/fleet.sh
@@ -335,6 +338,12 @@ scripts:
   - id: issue-status-implementation
     path: scripts/lifecycle/issue-status.sh
     role: Give an issue exactly one status label.
+  - id: status
+    path: scripts/status.sh
+    role: Stable public local report entrypoint.
+  - id: status-implementation
+    path: scripts/lifecycle/status.sh
+    role: Resolve the checkout and bound account for the private status page.
   - id: fleet
     path: scripts/fleet.sh
     role: Stable public fleet entrypoint.
