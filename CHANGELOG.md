@@ -2,6 +2,38 @@
 
 <!-- version list -->
 
+## v0.68.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#683**: Check linked repository privacy
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Verify the initial work item state
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.67.1
+  ([`ff91ac2`](https://github.com/weijen/agent-delivery-harness/commit/ff91ac214fb0d5cb820c99a3dec735e8ef8cc3fe))
+
+### Features
+
+- **#683**: Add opt-in Azure Boards sync
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Preview Azure Boards mappings
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Reconcile Azure Boards work items
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+
 ## v0.67.1 (2026-12-26)
 
 ### Bug Fixes
