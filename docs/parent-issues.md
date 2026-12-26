@@ -50,9 +50,10 @@ tells its orchestrator and workers to start from `main`, without a parent branch
    Confirm that every issue exists in this repository and is open. Report any
    closed, missing or other-repository issue, and start nothing until the list is
    valid.
-2. Read each issue and its comments. Keep its text unchanged. Find duplicates,
-   dependencies and overlapping files. Use GitHub's **blocked by** links for
-   dependencies and report cycles before starting work. Leave an issue under its
+2. Read each issue and its comments. Keep its text unchanged. Find duplicates.
+   Before making one issue wait for another, compare the files each will change
+   and link the prerequisite with GitHub's **blocked by** relation.
+   Report cycles before starting work. Leave an issue under its
    existing parent unless the owner agrees to move it; link to it instead.
 3. Put issues that change the same files in one delivery issue or make them run
    one after another. Record evidence for each original issue. Start only
@@ -160,7 +161,7 @@ protection, use containers.
 | Setting | Meaning |
 | --- | --- |
 | `FLEET_BOARD` | GitHub Project number under the repository owner. Your `gh` login needs the `project` scope. The launcher and `issue-status.sh` use the [same sync command](../.github/skills/project-status/SKILL.md) and its `Harness status` field, not the built-in `Status` field. |
-| `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
+| `FLEET_MAX_WORKERS` | Default: `5` workers, with the brief exception for simultaneous checks described above. Set a lower limit if the computer runs low on memory. |
 | `FLEET_WAIT_MINUTES` | Report a wait after this many minutes (positive integer, default `20`). |
 | `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
 | `FLEET_REVIEW_MODEL` | Initial and repair reviews use Claude Opus 5.6 by default. Set another model or leave the value empty to use the worker's model. If the requested model is unavailable, the reviewer uses the worker's model and records the fallback. |
