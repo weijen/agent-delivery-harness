@@ -158,7 +158,7 @@ def test_worker_exit_and_monitoring_gap(tmp_path: Path) -> None:
         '{"type":"session.start","timestamp":"2026-01-01T00:00:00Z","data":{}}\n'
     )
     observe = ACTIVITY["observe"]
-    sessions: dict = {}
+    sessions: dict[str, object] = {}
     start = ACTIVITY["stamp"]("2026-01-01T00:00:00Z")
     with patch("subprocess.run") as probe:
         probe.return_value.returncode = 0
