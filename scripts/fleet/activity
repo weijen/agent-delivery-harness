@@ -155,6 +155,8 @@ class Session:
         )
         if self.stopped and self.stopped >= self.started and self.stop == "cancelled":
             state = "cancelled"
+        elif not running and not self.stopped:
+            state = "exited"
         elif (
             self.call
             and not handed_back
@@ -163,8 +165,6 @@ class Session:
             state = result
         elif self.stopped:
             state = self.stop
-        elif not running:
-            state = "exited"
         elif not self.last:
             state = "unknown"
         elif self.waits:
@@ -177,7 +177,13 @@ class Session:
             else f"{self.session}:{self.resumed}"
         )
         attempt = hashlib.sha256(identity.encode()).hexdigest()[:16]
-        return dict(state=state, last=self.last, revision=revision, attempt=attempt)
+        return dict(
+            state=state,
+            last=self.last,
+            revision=revision,
+            attempt=attempt,
+            handback_pending=result == "returned" and not handed_back,
+        )
 
 
 LABELS = {
@@ -198,6 +204,8 @@ LABELS = {
 def describe(item, now):
     state = item["state"] if 0 <= now - item["observed"] <= STALE else "unknown"
     text = LABELS[state]
+    if state == "exited" and item.get("handback_pending"):
+        text += " · review returned before handback"
     if item.get("revision"):
         text += f" · {item['revision']}"
     if item.get("last"):

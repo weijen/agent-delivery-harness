@@ -9,6 +9,43 @@ from unittest.mock import patch
 ACTIVITY = runpy.run_path(str(Path(__file__).parents[2] / "scripts/fleet/activity"))
 
 
+def review_event(second: int, kind: str, call: str | None) -> str:
+    return (
+        json.dumps(
+            {
+                "timestamp": f"2026-01-01T00:00:{second:02d}Z",
+                "type": f"subagent.{kind}",
+                "data": {"agentName": "code-review-subagent", "toolCallId": call},
+            }
+        )
+        + "\n"
+    )
+
+
+def review_log(root: Path, events: str) -> None:
+    worker = root / "42"
+    worker.mkdir(parents=True)
+    (worker / "id").write_text(str(uuid.uuid4()))
+    (worker / "log.jsonl").write_text(events)
+
+
+def test_worker_dies_before_handback(tmp_path: Path) -> None:
+    root = tmp_path / "fleet/10"
+    review_log(
+        root, review_event(1, "started", "a") + review_event(2, "completed", "a")
+    )
+    with patch("subprocess.run") as probe:
+        probe.return_value.returncode = 0
+        live = ACTIVITY["observe"](root, {}, {}, 10)
+        assert live["42"]["state"] == "returned"
+        probe.return_value.returncode = 1
+        stopped = ACTIVITY["observe"](root, {}, live, 20)
+        ACTIVITY["observe"](root, {}, stopped, 30)
+    assert stopped["42"]["state"] == "exited"
+    alerts = (root / "events.log").read_text().splitlines()
+    assert len(alerts) == 1 and "review returned before handback" in alerts[0]
+
+
 def test_review_wait_and_delayed_handback(tmp_path: Path) -> None:
     trace = tmp_path / "trace.jsonl"
     trace.write_text(
