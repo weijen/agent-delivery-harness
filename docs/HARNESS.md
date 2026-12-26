@@ -676,6 +676,11 @@ the same limit. Selection and assertions are not reduced to fit the deadline.
 exceed that target while retaining all required coverage; the hard limit remains
 900 seconds.
 
+The final gate sets the parallel test limit to half the online processor count,
+rounded down and limited to 1–8 (1 if the count is unavailable).
+Set `HARNESS_SENSOR_CONCURRENCY` to a positive integer to change the limit
+or to `1` to run tests sequentially.
+
 When shell checks apply, include them in the same validation session.
 This example adds syntax and lint to [final validation](#workflow-stages):
 
