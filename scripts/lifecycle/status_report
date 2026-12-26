@@ -519,18 +519,22 @@ def render(
     counts: Counter[str] = Counter()
     updated = config.stat().st_mtime
     for i, (project, settings) in enumerate(projects.items()):
-        if project in unavailable:
-            continue
-        snapshot = config.parent / settings["file"]
-        updated = max(updated, snapshot.stat().st_mtime)
-        nodes = load(snapshot, settings.get("names", {}))
-        visible = visible_work(nodes)
-        parents = {node.parent for node in visible.values()}
+        nodes = {}
+        if project not in unavailable:
+            snapshot = config.parent / settings["file"]
+            updated = max(updated, snapshot.stat().st_mtime)
+            nodes = load(snapshot, settings.get("names", {}))
         activity = (
             fleet_activity(config.parent / settings["fleet"])
             if "fleet" in settings
             else {}
         )
+        # A new incident can precede its issue snapshot or arrive during an outage.
+        for n, (_, attention) in activity.items():
+            if attention and n not in nodes:
+                nodes[n] = Node(n, "Stage unavailable", "Check handoff", [], [])
+        visible = visible_work(nodes)
+        parents = {node.parent for node in visible.values()}
         for n, node in nodes.items():
             stage = node.status
             if node.status in ("Blocked", "Dependency loop"):
@@ -602,7 +606,7 @@ def render(
             )
         if visible:
             charts.append(diagram(project, f"p{i}", visible, graph))
-        elif not nodes:
+        elif not nodes and project not in unavailable:
             charts.append(f"<section><h2>{escape(project)}</h2>No open work</section>")
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'

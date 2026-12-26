@@ -449,6 +449,36 @@ def test_fleet_review_interruption_and_stale_evidence(tmp_path: Path) -> None:
     assert "Activity unknown" in page and "Review interrupted" not in page
 
 
+@pytest.mark.parametrize("cached", [False, True])
+def test_local_alert_without_remote_node(tmp_path: Path, cached: bool) -> None:
+    config = tmp_path / "projects.json"
+    identity = {"repo": "example/maps", "issues": "auto"}
+    config.write_text(
+        json.dumps({"East": dict(identity, file="issues.json", fleet="fleet")})
+    )
+    if cached:
+        (tmp_path / "issues.json").write_text(
+            json.dumps(
+                {
+                    "managed_by": "agent-delivery-harness",
+                    "items": [],
+                    "source": identity,
+                }
+            )
+        )
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    (folder / "activity.json").write_text(
+        json.dumps({"42": dict(state="interrupted", observed=time.time())})
+    )
+    report = runpy.run_path(str(SCRIPT))
+    with patch.object(report["source"], "read", side_effect=OSError("offline")):
+        report["render"](config, *report["refresh"](config, {}, {}, True))
+    page = (tmp_path / "status.html").read_text()
+    assert "Review interrupted" in page and "East #42" in page
+    assert "No open work" not in page and "Stage unavailable" in page
+
+
 def test_fleet_refreshes_before_next_remote_poll(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     settings = {"East": {"file": "East", "fleet": "fleet"}}
