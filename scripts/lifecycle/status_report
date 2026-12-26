@@ -49,6 +49,27 @@ class Node:
     action: str = ""
 
 
+def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
+    for text in [*(comment.get("body") for comment in reversed(comments)), body]:
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise ValueError("Invalid issue or comment body")
+        for line in reversed(text.splitlines()):
+            if line.lstrip().startswith(">"):
+                continue
+            question = re.sub(
+                r"^(?:owner question|question for (?:the )?owner|needs you):\s*",
+                "",
+                line.strip(),
+                flags=re.I,
+            )
+            for sentence in reversed(re.split(r"(?<=[.!?。！？])\s+", question)):
+                if sentence.endswith(("?", "？")):
+                    return sentence
+    return ""
+
+
 def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data["managed_by"] != "agent-delivery-harness":
@@ -267,12 +288,18 @@ class GitHub:
         self.env = dict(
             env, GH_TOKEN=result.stdout.strip().decode("ascii"), GH_HOST="github.com"
         )
+        self.cache: dict[str, tuple[str, dict | list]] = {}
+        self.questions: dict[str, tuple[str, str]] = {}
         if self.get("/user")["login"] != account:
             raise ValueError("GitHub login mismatch")
 
     def get(self, path: str) -> dict | list:
+        args = ["gh", "api", "--hostname", "github.com", path, "--include"]
+        cached = self.cache.get(path)
+        if cached:
+            args.extend(["-H", f"If-None-Match: {cached[0]}"])
         result = subprocess.run(
-            ["gh", "api", "--hostname", "github.com", path, "--include"],
+            args,
             env=self.env,
             capture_output=True,
             timeout=10,
@@ -281,11 +308,18 @@ class GitHub:
         headers = BytesHeaderParser().parsebytes(head.partition(b"\n")[2])
         if int(headers.get("X-RateLimit-Remaining", "5000")) < 100:
             raise RateLimit(int(headers.get("X-RateLimit-Reset", "0")))
+        # gh exits nonzero for HTTP 304 even though the cached page is current.
+        if cached and re.match(rb"HTTP/\S+ 304\b", head):
+            return cached[1]
         if result.returncode or not separator:
             raise ValueError("GitHub request failed")
         data = json.loads(body)
         if not isinstance(data, (dict, list)):
             raise ValueError("Invalid GitHub response")
+        if etag := headers.get("ETag"):
+            self.cache[path] = (etag, data)
+        else:
+            self.cache.pop(path, None)
         return data
 
     def pages(self, path: str) -> list[dict]:
@@ -302,6 +336,16 @@ class GitHub:
                 return rows
             page += 1
 
+    def question(self, endpoint: str, issue: dict) -> str:
+        updated = issue["updated_at"]
+        previous = self.questions.get(endpoint)
+        if previous and previous[0] == updated:
+            return previous[1]
+        comments = self.pages(f"{endpoint}/comments") if issue["comments"] else []
+        question = owner_question(issue.get("body"), comments)
+        self.questions[endpoint] = (updated, question)
+        return question
+
 
 def check_issue(data: dict, repo: str) -> int:
     n = data["number"]
@@ -309,6 +353,7 @@ def check_issue(data: dict, repo: str) -> int:
         type(n) is not int
         or n < 1
         or data["state"] not in ("open", "closed")
+        or not isinstance(data["html_url"], str)
         or data["html_url"].lower() != f"https://github.com/{repo}/issues/{n}".lower()
     ):
         raise ValueError("Expected an issue in the configured repository")
@@ -358,12 +403,19 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
             blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
             for blocker in blockers:
                 check_issue(blocker, repo)
+        if not isinstance(data["labels"], list) or not all(
+            isinstance(label, dict) and isinstance(label.get("name"), str)
+            for label in data["labels"]
+        ):
+            raise ValueError("Invalid GitHub issue labels")
         if not any(label["name"].startswith("status:") for label in data["labels"]):
             data = dict(data, labels=[{"name": "status:todo"}])
         parsed = source.parse_issue(data, blockers)
         item = source.issue_record(parsed)
         if parsed.completed:
             item["completed_prerequisites"] = list(parsed.completed)
+        if parsed.status == "Blocked" and (question := client.question(endpoint, data)):
+            item["owner_question"] = question
         items.append(item)
     with NamedTemporaryFile(
         "w", dir=path.parent, encoding="utf-8", delete=False
