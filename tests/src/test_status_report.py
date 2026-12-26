@@ -294,6 +294,23 @@ def test_blocked_question_from_issue(tmp_path: Path) -> None:
     assert "Choose a scale" not in graph.split("subgraph p1")[0]
 
 
+def test_loop_preserves_owner_questions(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    for project in ("East", "West"):
+        path = tmp_path / project
+        data = json.loads(path.read_text())
+        data["items"][2]["waits_for"] = [5]
+        data["items"][4]["waits_for"] = [3]
+        if project == "East":
+            data["items"][2]["owner_question"] = "Print now?"
+        path.write_text(json.dumps(data))
+    page, graph = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "Print now?" in owner and "Choose a scale" in owner
+    assert "Print now#63;" in graph and "Choose a scale" in graph
+    assert "Dependency loop" in graph and "Needs you 2" in page
+
+
 def test_owner_action_with_open_dependency(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     path = tmp_path / "East"

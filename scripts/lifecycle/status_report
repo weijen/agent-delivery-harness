@@ -300,9 +300,12 @@ def render(config: Path) -> None:
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
         for n, node in nodes.items():
-            if node.status == "Blocked":
-                node.action = settings.get("actions", {}).get(str(n), "").strip()
+            if node.status in ("Blocked", "Dependency loop"):
+                if not node.action:
+                    node.action = settings.get("actions", {}).get(str(n), "").strip()
                 if node.action:
+                    if node.status == "Dependency loop":
+                        node.action += " · Dependency loop"
                     node.status = "Needs you"
             if (
                 node.status in ("To do", "Blocked")
