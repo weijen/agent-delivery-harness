@@ -350,6 +350,72 @@ def verify_optional(target: str, board: Any, rows: list[dict[str, Any]]) -> None
             )
 
 
+def wait_for_cards(
+    project: str,
+    owner: str,
+    urls: set[str],
+    rows: list[dict[str, Any]],
+    deadline: float,
+) -> None:
+    # The item index and field values can lag successful writes independently.
+    while time.monotonic() < deadline:
+        data = json.loads(
+            _gh(
+                "project",
+                "item-list",
+                project,
+                "--owner",
+                owner,
+                "--format",
+                "json",
+                "--limit",
+                str(len(urls)),
+            )
+        )
+        cards = {card["content"]["url"]: card for card in data["items"]}
+        if (
+            set(cards) == urls
+            and data["totalCount"] == len(urls)
+            and all(
+                cards[row["url"]].get("harness status") == row["status"] for row in rows
+            )
+        ):
+            for row in rows:
+                assert_card(cards[row["url"]], row)
+            assert time.monotonic() <= deadline, "Board read exceeded deadline"
+            return
+        time.sleep(2)
+    raise AssertionError("Board inventory or status incomplete at deadline")
+
+
+def test_board_waits_for_parent_and_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = dict(
+        number=1,
+        title="Parent",
+        url="local/1",
+        status="In progress",
+        parent="",
+        pull_request="",
+        waits_for=[],
+    )
+    card = {
+        "content": {"url": "local/1", "title": "Parent"},
+        "harness status": "In progress",
+    }
+    replies = iter([[], [{**card, "harness status": "To do"}], [card]])
+
+    def replay(*args: str) -> str:
+        assert args[:2] == ("project", "item-list")
+        return json.dumps({"items": next(replies), "totalCount": 1})
+
+    monkeypatch.setattr(sys.modules[__name__], "_gh", replay)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    wait_for_cards("7", "example", {"local/1"}, [expected], time.monotonic() + 120)
+    assert next(replies, None) is None
+    with pytest.raises(AssertionError, match="deadline"):
+        wait_for_cards("7", "example", {"local/1"}, [expected], time.monotonic() - 1)
+
+
 def journey(
     root: Path,
     repo: str,
@@ -398,26 +464,12 @@ def journey(
         assert [row["url"] for row in rows] == [i.url for i in selected]
         return rows
 
-    def publish(selected: list[Created], status: str) -> None:
+    def publish(selected: list[Created], status: str, deadline: float) -> None:
         if target == "github":
             rows = sync(selected, target)
-            data = json.loads(
-                _gh(
-                    "project",
-                    "item-list",
-                    project,
-                    "--owner",
-                    owner,
-                    "--format",
-                    "json",
-                    "--limit",
-                    str(len(issues)),
-                )
+            wait_for_cards(
+                project, owner, {issue.url for issue in issues}, rows, deadline
             )
-            cards = {card["content"]["url"]: card for card in data["items"]}
-            assert set(cards) == {issue.url for issue in issues}
-            for row in rows:
-                assert_card(cards[row["url"]], row)
         else:
             if target == "azure":
                 kind = os.environ["PROJECT_STATUS_TYPE"]
@@ -446,7 +498,7 @@ def journey(
             assert [r["parent"] for r in rows] == ["", "", parent.url, parent.url, ""]
             assert [r["waits_for"] for r in rows] == [[], [], [], [second.number], []]
 
-    publish([parent, batch, second, first, single], "To do")
+    publish([parent, batch, second, first, single], "To do", time.monotonic() + 120)
     start = time.monotonic()
     _gh(
         "api",
@@ -456,7 +508,7 @@ def journey(
         "-f",
         "labels[]=status:in-progress",
     )
-    publish([single], "In progress")
+    publish([single], "In progress", start + 120)
     elapsed = time.monotonic() - start
     assert elapsed <= 120
     print(f"{target}: five cards, two children; status observed in {elapsed:.1f}s")
