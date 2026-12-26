@@ -261,8 +261,9 @@ validation, CI or merge blocks. This page owns setup, not a second delivery proc
 ### Show the status
 
 Ask your agent “show me the status” or run `./scripts/status.sh` from the
-project root. It uses the project's GitHub account to find open parents,
-batches and issues labelled `large`. It opens the page and prints a private
+project root. It uses the project's GitHub account to find parents,
+batches and issues labelled `large`. Open groups appear on the map. Expand
+**finished** for links to completed groups and their parts. The command opens the page and prints a private
 `file://` link. The fleet launcher prints the same link. No web server runs.
 
 In this example, the team must finish the map before it can print the guide.

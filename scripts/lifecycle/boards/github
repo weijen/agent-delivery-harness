@@ -561,11 +561,12 @@ class GitHub:
             self.cache.pop(path, None)
         return data
 
-    def pages(self, path: str) -> list[dict]:
+    def pages(self, path: str, *, all_states: bool = False) -> list[dict]:
         rows = []
         page = 1
+        query = "state=all&" if all_states else ""
         while True:
-            data = self.get(f"{path}?per_page=100&page={page}")
+            data = self.get(f"{path}?{query}per_page=100&page={page}")
             if not isinstance(data, list) or not all(
                 isinstance(row, dict) for row in data
             ):
@@ -609,13 +610,12 @@ def read_report(client, settings):
         raise ValueError("Expected owner/repository and issue numbers")
     base = f"/repos/{repo}/issues"
     pending = []
-    if numbers == "auto":
-        # The issues endpoint defaults to open and also returns pull requests.
+    automatic = numbers == "auto"
+    if automatic:
         pending = [
             row
-            for row in client.pages(base)
+            for row in client.pages(base, all_states=True)
             if "pull_request" not in row
-            and row["state"] == "open"
             and (
                 row["sub_issues_summary"]["total"]
                 or any(label["name"] in ("large", "batch") for label in row["labels"])
@@ -631,20 +631,29 @@ def read_report(client, settings):
         pending.append(data)
     items = []
     parents = {}
-    seen = set()
+    discovered = {}
     while pending:
         data = pending.pop(0)
         n = check_issue(data, repo)
-        if n in seen:
+        if n in discovered:
             continue
-        seen.add(n)
+        discovered[n] = data
         endpoint = f"{base}/{n}"
         if data["sub_issues_summary"]["total"]:
             for child in client.pages(f"{endpoint}/sub_issues"):
-                parents[child["number"]] = data["html_url"]
+                parents[child["number"]] = n
                 pending.append(child)
+    # Only visible groups need blocker arrows. A nested parent can be listed
+    # before its batch, so resolve membership after collecting all the parts.
+    roots = {}
+    for n in TopologicalSorter({n: [p] for n, p in parents.items()}).static_order():
+        roots[n] = roots[parents[n]] if n in parents else n
+    active = {roots.get(n, n) for n, row in discovered.items() if row["state"] == "open"}
+    for n, data in discovered.items():
+        endpoint = f"{base}/{n}"
         blockers = []
-        if data["issue_dependencies_summary"]["total_blocked_by"]:
+        archived = automatic and roots.get(n, n) not in active
+        if not archived and data["issue_dependencies_summary"]["total_blocked_by"]:
             blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
             for blocker in blockers:
                 check_issue(blocker, repo)
@@ -653,13 +662,15 @@ def read_report(client, settings):
             for label in data["labels"]
         ):
             raise ValueError("Invalid GitHub issue labels")
-        if not any(label["name"].startswith("status:") for label in data["labels"]):
+        if data["state"] == "closed":
+            data = dict(data, labels=[])
+        elif not any(label["name"].startswith("status:") for label in data["labels"]):
             data = dict(data, labels=[{"name": "status:todo"}])
         parsed = parse_issue(data, blockers)
         question = client.question(endpoint, data) if parsed.status == "Blocked" else ""
-        items.append(replace(parsed, owner_question=question))
-    # Automatic discovery can encounter a nested parent before its batch.
-    return [replace(item, parent=parents.get(item.number, item.parent)) for item in items]
+        parent = discovered[parents[n]]["html_url"] if n in parents else parsed.parent
+        items.append(replace(parsed, parent=parent, owner_question=question))
+    return items
 
 
 def require_public(repository: str) -> None:

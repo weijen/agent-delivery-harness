@@ -36,6 +36,13 @@ def test_status_command(tmp_path: Path, multiple: bool) -> None:
     )
     command = repo / "scripts/status.sh"
     parent = dict(issue("east"), labels=[{"name": "batch"}])
+    archived = dict(
+        issue("east", 3),
+        state="closed",
+        sub_issues_summary={"total": 1},
+        labels=[{"name": "status:done"}, {"name": "status:todo"}],
+    )
+    part = dict(issue("east", 4), state="closed")
     gh = tmp_path / "gh"
     gh.write_text(f"""#!/bin/sh
 case "$*" in
@@ -47,7 +54,9 @@ test "$GH_TOKEN" = synthetic-login || exit 2
 printf 'HTTP/2 200 OK\\r\\n\\r\\n'
 case "$4" in
   /user) echo '{{"login":"east"}}';;
+  /repos/east/maps/issues\\?*state=all*) echo '{json.dumps([issue("east", 2), parent, archived])}';;
   /repos/east/maps/issues\\?*) echo '{json.dumps([issue("east", 2), parent])}';;
+  /repos/east/maps/issues/3/sub_issues\\?*) echo '{json.dumps([part])}';;
   /repos/east/routes/issues\\?*) echo '[]';;
   *) exit 3;;
 esac
@@ -86,6 +95,10 @@ esac
             assert run("--no-open") == page.as_uri() and not opened.exists()
         assert run() == page.as_uri() == opened.read_text().strip()
         assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        chart, history = page.read_text().split("<summary>2 finished</summary>")
+        for n in (3, 4):
+            assert f"p0n{n}" not in chart
+            assert f'href="https://github.com/east/maps/issues/{n}"' in history
         if multiple:
             assert (
                 "east/routes" in page.read_text() and "retrying" not in page.read_text()
