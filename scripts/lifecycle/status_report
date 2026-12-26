@@ -5,17 +5,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import runpy
 import subprocess
 import sys
 import textwrap
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from email.parser import BytesHeaderParser
 from graphlib import CycleError, TopologicalSorter
 from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from types import SimpleNamespace
 from uuid import UUID
 
 NAME_WIDTH = 20
@@ -270,6 +274,188 @@ MERMAID_COLORS = dict(
 )
 
 
+source = SimpleNamespace(
+    **runpy.run_path(str(Path(__file__).with_name("project_status")))
+)
+
+
+class RateLimit(ValueError):
+    def __init__(self, reset: int):
+        super().__init__("GitHub rate limit low")
+        self.reset = reset
+
+
+class GitHub:
+    def __init__(self, account: str) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*", account):
+            raise ValueError("Invalid GitHub account")
+        env = os.environ.copy()
+        for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+            env.pop(key, None)
+        result = subprocess.run(
+            ["gh", "auth", "token", "--hostname", "github.com", "--user", account],
+            env=env,
+            capture_output=True,
+            timeout=10,
+        )
+        if result.returncode or not result.stdout.strip():
+            raise ValueError("Cannot read the configured GitHub login")
+        self.env = dict(
+            env, GH_TOKEN=result.stdout.strip().decode("ascii"), GH_HOST="github.com"
+        )
+        self.cache: dict[str, tuple[str, dict | list]] = {}
+        self.questions: dict[str, tuple[str, str]] = {}
+        if self.get("/user")["login"] != account:
+            raise ValueError("GitHub login mismatch")
+
+    def get(self, path: str) -> dict | list:
+        args = ["gh", "api", "--hostname", "github.com", path, "--include"]
+        cached = self.cache.get(path)
+        if cached:
+            args.extend(["-H", f"If-None-Match: {cached[0]}"])
+        result = subprocess.run(
+            args,
+            env=self.env,
+            capture_output=True,
+            timeout=10,
+        )
+        head, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+        headers = BytesHeaderParser().parsebytes(head.partition(b"\n")[2])
+        if int(headers.get("X-RateLimit-Remaining", "5000")) < 100:
+            raise RateLimit(int(headers.get("X-RateLimit-Reset", "0")))
+        # gh exits nonzero for HTTP 304 even though the cached page is current.
+        if cached and re.match(rb"HTTP/\S+ 304\b", head):
+            return cached[1]
+        if result.returncode or not separator:
+            raise ValueError("GitHub request failed")
+        data = json.loads(body)
+        if not isinstance(data, (dict, list)):
+            raise ValueError("Invalid GitHub response")
+        if etag := headers.get("ETag"):
+            self.cache[path] = (etag, data)
+        else:
+            self.cache.pop(path, None)
+        return data
+
+    def pages(self, path: str) -> list[dict]:
+        rows = []
+        page = 1
+        while True:
+            data = self.get(f"{path}?per_page=100&page={page}")
+            if not isinstance(data, list) or not all(
+                isinstance(row, dict) for row in data
+            ):
+                raise ValueError("Invalid GitHub list")
+            rows.extend(data)
+            if len(data) < 100:
+                return rows
+            page += 1
+
+    def question(self, endpoint: str, issue: dict) -> str:
+        updated = issue["updated_at"]
+        previous = self.questions.get(endpoint)
+        if previous and previous[0] == updated:
+            return previous[1]
+        comments = self.pages(f"{endpoint}/comments") if issue["comments"] else []
+        question = owner_question(issue.get("body"), comments)
+        self.questions[endpoint] = (updated, question)
+        return question
+
+
+def check_issue(data: dict, repo: str) -> int:
+    n = data["number"]
+    if (
+        type(n) is not int
+        or n < 1
+        or data["state"] not in ("open", "closed")
+        or not isinstance(data["html_url"], str)
+        or data["html_url"].lower() != f"https://github.com/{repo}/issues/{n}".lower()
+    ):
+        raise ValueError("Expected an issue in the configured repository")
+    return n
+
+
+def identity(settings: dict) -> dict:
+    return {key: settings[key] for key in ("repo", "account", "issues")}
+
+
+def sync(client: GitHub, settings: dict, path: Path) -> None:
+    repo, numbers = settings["repo"], settings["issues"]
+    if (
+        not re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
+        or not isinstance(numbers, list)
+        or not numbers
+    ):
+        raise ValueError("Expected owner/repository and issue numbers")
+    if (
+        path.exists()
+        and json.loads(path.read_text()).get("managed_by") != source.MANAGED_VALUE
+    ):
+        raise ValueError("Refusing to replace unrelated snapshot")
+    base = f"/repos/{repo}/issues"
+    pending = []
+    for n in numbers:
+        if type(n) is not int or n < 1:
+            raise ValueError("Invalid issue number")
+        data = client.get(f"{base}/{n}")
+        if not isinstance(data, dict) or data["number"] != n:
+            raise ValueError("Expected configured issue")
+        pending.append(data)
+    items = []
+    seen = set()
+    while pending:
+        data = pending.pop(0)
+        n = check_issue(data, repo)
+        if n in seen:
+            continue
+        seen.add(n)
+        endpoint = f"{base}/{n}"
+        if data["sub_issues_summary"]["total"]:
+            for child in client.pages(f"{endpoint}/sub_issues"):
+                pending.append(dict(child, parent=data))
+        blockers = []
+        if data["issue_dependencies_summary"]["total_blocked_by"]:
+            blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
+            for blocker in blockers:
+                check_issue(blocker, repo)
+        if not isinstance(data["labels"], list) or not all(
+            isinstance(label, dict) and isinstance(label.get("name"), str)
+            for label in data["labels"]
+        ):
+            raise ValueError("Invalid GitHub issue labels")
+        if not any(label["name"].startswith("status:") for label in data["labels"]):
+            data = dict(data, labels=[{"name": "status:todo"}])
+        parsed = source.parse_issue(data, blockers)
+        item = source.issue_record(parsed)
+        if parsed.completed:
+            item["completed_prerequisites"] = list(parsed.completed)
+        if parsed.status == "Blocked" and (question := client.question(endpoint, data)):
+            item["owner_question"] = question
+        items.append(item)
+    with NamedTemporaryFile(
+        "w", dir=path.parent, encoding="utf-8", delete=False
+    ) as stream:
+        json.dump(
+            {
+                "managed_by": source.MANAGED_VALUE,
+                "source": identity(settings),
+                "items": items,
+            },
+            stream,
+        )
+    Path(stream.name).replace(path)
+
+
+ERRORS = (
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    subprocess.TimeoutExpired,
+    source.ProjectStatusError,
+)
+
+
 def running_worker(fleet: Path, number: int) -> bool:
     for path in fleet.glob(f"*/{number}/id"):
         parent = path.parents[1].name
@@ -287,8 +473,44 @@ def running_worker(fleet: Path, number: int) -> bool:
     return False
 
 
-def render(config: Path) -> None:
+def render(
+    config: Path, clients: dict[str, GitHub], resets: dict[str, int], watch: bool
+) -> None:
     projects = json.loads(config.read_text(encoding="utf-8"))
+    paths = [(config.parent / p["file"]).resolve() for p in projects.values()]
+    if len(set(paths)) != len(paths) or config.resolve() in paths:
+        raise ValueError("Use separate snapshot files")
+    warnings = []
+    unavailable = set()
+    for project, settings in projects.items():
+        if "repo" not in settings:
+            continue
+        account = settings["account"]
+        snapshot = config.parent / settings["file"]
+        try:
+            if resets.get(account, 0) > time.time():
+                raise RateLimit(resets[account])
+            if account not in clients:
+                clients[account] = GitHub(account)
+            sync(clients[account], settings, snapshot)
+        except ERRORS as error:
+            if not watch:
+                raise
+            if isinstance(error, RateLimit):
+                resets[account] = error.reset
+            else:
+                clients.pop(account, None)
+            reason = "low quota" if isinstance(error, RateLimit) else "refresh failed"
+            print(f"{project}: {reason}; retrying", file=sys.stderr)
+            if snapshot.exists() and json.loads(snapshot.read_text()).get(
+                "source"
+            ) == identity(settings):
+                age = max(0, int(time.time() - snapshot.stat().st_mtime))
+                detail = f"data {age} seconds old"
+            else:
+                unavailable.add(project)
+                detail = "no data yet"
+            warnings.append(f"{escape(project)}: {reason}, {detail}; retrying")
     graph = ["flowchart LR", "%% Generated by status_report"]
     charts = []
     groups: dict[str, list[str]] = {
@@ -300,6 +522,8 @@ def render(config: Path) -> None:
     counts: Counter[str] = Counter()
     updated = config.stat().st_mtime
     for i, (project, settings) in enumerate(projects.items()):
+        if project in unavailable:
+            continue
         snapshot = config.parent / settings["file"]
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
@@ -362,7 +586,10 @@ def render(config: Path) -> None:
         for heading, rows in groups.items()
     )
     page = TEMPLATE.replace(
-        "<!--updated-->", time.strftime("%Y-%m-%d %H:%M", time.localtime(updated))
+        "<!--updated-->",
+        "<br>".join(warnings)
+        if warnings
+        else time.strftime("%Y-%m-%d %H:%M", time.localtime(updated)),
     )
     page = (
         page.replace("<!--totals-->", totals)
@@ -391,16 +618,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     parser.add_argument(
-        "--watch", action="store_true", help="reread local snapshots every 30 seconds"
+        "--watch",
+        action="store_true",
+        help="refresh GitHub projects every 75 seconds or local files every 30 seconds",
     )
     args = parser.parse_args()
+    clients: dict[str, GitHub] = {}
+    resets: dict[str, int] = {}
     while True:
+        started = time.monotonic()
         try:
-            render(args.config)
-        except (OSError, ValueError, KeyError, TypeError) as error:
+            render(args.config, clients, resets, args.watch)
+        except ERRORS as error:
             if not args.watch:
                 parser.error(str(error))
             print(f"Report update failed: {error}", file=sys.stderr)
         if not args.watch:
             break
-        time.sleep(30)
+        interval = 75 if clients else 30
+        time.sleep(max(1, interval - (time.monotonic() - started)))

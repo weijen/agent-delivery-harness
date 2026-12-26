@@ -1,19 +1,248 @@
 """Exercise both local report formats without a board or network."""
 
 import json
+import os
 import re
 import runpy
 import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
+
+
+def live_config(root: Path) -> Path:
+    config = root / "projects.json"
+    config.write_text(
+        json.dumps(
+            {
+                name: {
+                    "repo": f"{name}/maps",
+                    "file": name,
+                    "account": name,
+                    "issues": [1],
+                }
+                for name in ("east", "west")
+            }
+        )
+    )
+    return config
+
+
+def issue(name: str, number: int = 1) -> dict[str, object]:
+    return dict(
+        number=number,
+        title=f"{name} map",
+        state="open",
+        labels=[],
+        sub_issues_summary={"total": 0},
+        issue_dependencies_summary={"total_blocked_by": 0},
+        html_url=f"https://github.com/{name}/maps/issues/{number}",
+    )
+
+
+def github(name: str, path: str) -> dict[str, object]:
+    return issue(name)
+
+
+def live_run(
+    root: Path,
+    api: Callable[[str, str], object] = github,
+    watch: bool = False,
+    login: str | None = None,
+) -> None:
+    config = live_config(root)
+
+    def gh(
+        args: list[str], env: dict[str, str], capture_output: bool, timeout: int
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert capture_output and timeout > 0 and "GITHUB_TOKEN" not in env
+        assert "synthetic-" not in str(args)
+        if args[1] == "auth":
+            assert "GH_TOKEN" not in env and args[-2] == "--user"
+            output = f"synthetic-{args[-1]}"
+        else:
+            name = env["GH_TOKEN"].removeprefix("synthetic-")
+            path = args[4]
+            assert path == "/user" or path.startswith(f"/repos/{name}/maps/issues/")
+            if f'If-None-Match: "{name}"' in args:
+                return subprocess.CompletedProcess(
+                    args, 1, b"HTTP/2.0 304 Not Modified\r\n\r\n"
+                )
+            data = {"login": login or name} if path == "/user" else api(name, path)
+            output = json.dumps(data)
+            if "--include" in args:
+                headers = data.get("headers", "") if isinstance(data, dict) else ""
+                output = f"HTTP/2.0 200 OK\r\n{headers}\r\n\r\n{output}"
+        return subprocess.CompletedProcess(
+            args, 0, output.encode(), b"synthetic-diagnostic"
+        )
+
+    with (
+        patch.dict(os.environ, GH_TOKEN="ambient", GITHUB_TOKEN="other"),
+        patch.object(subprocess, "run", gh),
+        patch.object(
+            sys, "argv", [str(SCRIPT), str(config)] + (["--watch"] if watch else [])
+        ),
+    ):
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+
+
+def test_account_isolation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    live_run(tmp_path)
+    assert (tmp_path / "status.html").exists()
+    for name in ("east", "west"):
+        assert (
+            json.loads((tmp_path / name).read_text())["items"][0]["title"]
+            == f"{name} map"
+        )
+    assert "synthetic-" not in str(capsys.readouterr())
+    assert all("synthetic-" not in p.read_text() for p in tmp_path.iterdir())
+
+
+def test_wrong_account(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        live_run(tmp_path, login="other")
+    assert not (tmp_path / "east").exists()
+    assert "synthetic-" not in str(capsys.readouterr())
+
+
+def test_live_refresh(tmp_path: Path) -> None:
+    cycle = 0
+
+    def api(name: str, path: str) -> dict[str, object]:
+        return dict(issue(name), state="closed" if cycle else "open")
+
+    def tick(seconds: float) -> None:
+        nonlocal cycle
+        page = (tmp_path / "status.html").read_text()
+        if cycle:
+            assert "Done 2" in page
+            assert (
+                json.loads((tmp_path / "east").read_text())["items"][0]["status"]
+                == "Done"
+            )
+            raise StopIteration
+        assert "To do 2" in page
+        assert 65 + seconds + 30 <= 120
+        cycle += 1
+
+    with (
+        patch.object(time, "monotonic", side_effect=[0, 65, 80, 81]),
+        patch.object(time, "sleep", tick),
+        pytest.raises(StopIteration),
+    ):
+        live_run(tmp_path, api, watch=True)
+
+
+def test_discover_members(tmp_path: Path) -> None:
+    live_run(tmp_path)
+
+    def api(name: str, path: str) -> object:
+        if "/sub_issues?" in path:
+            return [
+                issue(name, 2),
+                dict(
+                    issue(name, 3), issue_dependencies_summary={"total_blocked_by": 2}
+                ),
+            ]
+        if "/dependencies/blocked_by?" in path:
+            return [issue(name, 2), dict(issue(name, 4), state="closed")]
+        return dict(issue(name), sub_issues_summary={"total": 2})
+
+    live_run(tmp_path, api)
+    items = json.loads((tmp_path / "west").read_text())["items"]
+    assert [item["number"] for item in items] == [1, 2, 3]
+    assert items[2]["waits_for"] == [2] and items[2]["completed_prerequisites"] == [4]
+    assert "p1n2 --> p1n3" in (tmp_path / "status.mmd").read_text()
+
+
+def test_stale_and_recovery(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cycle = 0
+
+    def api(name: str, path: str) -> dict[str, object]:
+        if cycle == 1:
+            if name == "east":
+                raise subprocess.TimeoutExpired("gh", 10, stderr=b"synthetic-private")
+            return dict(
+                issue(name), headers="X-RateLimit-Remaining: 2", title="partial"
+            )
+        return dict(issue(name), state="closed" if cycle else "open")
+
+    def tick(seconds: float) -> None:
+        nonlocal cycle
+        page = (tmp_path / "status.html").read_text()
+        if cycle == 1:
+            assert page.count("seconds old") == 2 and "partial" not in page
+            assert "To do 2" in page
+        if cycle == 2:
+            assert "seconds old" not in page and "Done 2" in page
+            raise StopIteration
+        cycle += 1
+
+    with patch.object(time, "sleep", tick), pytest.raises(StopIteration):
+        live_run(tmp_path, api, watch=True)
+    assert "synthetic-" not in str(capsys.readouterr())
+
+
+def test_only_changed_blocked_comments(tmp_path: Path) -> None:
+    reads = 0
+    cycles = 0
+
+    def api(name: str, path: str) -> object:
+        nonlocal reads
+        if "/comments?" in path:
+            reads += 1
+            return [{"body": "Do not save this."}, {"body": "Which map?"}]
+        return dict(
+            issue(name),
+            labels=[{"name": "status:blocked"}],
+            comments=2,
+            updated_at="2026-01-01T00:00:00Z",
+        )
+
+    def tick(seconds: float) -> None:
+        nonlocal cycles
+        cycles += 1
+        if cycles == 2:
+            assert reads == 2
+            raw = (tmp_path / "west").read_text()
+            assert json.loads(raw)["items"][0]["owner_question"] == "Which map?"
+            assert "Do not save" not in raw
+            raise StopIteration
+
+    with patch.object(time, "sleep", tick), pytest.raises(StopIteration):
+        live_run(tmp_path, api, watch=True)
+
+
+def test_conditional_budget(tmp_path: Path) -> None:
+    charged = 0
+    elapsed = 0.0
+
+    def api(name: str, path: str) -> dict[str, object]:
+        nonlocal charged
+        charged += 1
+        return dict(issue(name), headers=f'Etag: "{name}"')
+
+    def tick(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+        if elapsed >= 600:
+            assert charged == 2
+            assert "To do 2" in (tmp_path / "status.html").read_text()
+            raise StopIteration
+
+    with patch.object(time, "sleep", tick), pytest.raises(StopIteration):
+        live_run(tmp_path, api, watch=True)
 
 
 def fixture(root: Path, size: int = 5) -> list[str]:

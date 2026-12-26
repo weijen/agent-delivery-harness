@@ -51,7 +51,35 @@ python3 scripts/lifecycle/status_report /path/to/projects.json --watch
 ```
 
 Open `status.html` beside the configuration. Use `status.mmd` in a Mermaid
-code block only if the audience can see all the project data. The command
-checks local files every 30 seconds. The page reloads every 30 seconds.
-Update the snapshots separately with `sync`; the report never contacts a
-board. Omit `--watch` to generate both files once.
+code block only if the audience can see all the project data. The page reloads
+every 30 seconds. Omit `--watch` to generate both files once. With only `file`
+entries, the command checks local files every 30 seconds. Update those
+snapshots separately with `sync`.
+
+### Read issues directly from GitHub
+
+To update the snapshots and page together, use the same command with this
+form of `projects.json`. Sign in to GitHub CLI for each account first.
+Use login names, never tokens. Keep the configuration and output private.
+
+```json
+{
+  "Maps": {"file": "maps.json", "repo": "example/maps",
+           "account": "map-reader", "issues": [7]},
+  "Routes": {"file": "routes.json", "repo": "example/routes",
+             "account": "route-reader", "issues": [12, 15]}
+}
+```
+
+List the issue numbers to show in `issues`. For a parent or batch, the
+command also follows its GitHub sub-issues. Use one repository per project.
+Include any prerequisites outside the group in `issues` to show their boxes.
+Each project needs a separate snapshot file. An open issue without a status
+label starts as **To do**.
+
+The command checks GitHub every 75 seconds. It uses conditional REST requests
+and keeps credentials and cached responses in memory. It does not contact a
+project board. If GitHub stops responding or fewer than 100 requests remain,
+the page shows the age of the last successful snapshot or says that no data
+is available. Leave the command running to retry after the outage or rate
+limit reset. Press Ctrl+C to stop.
