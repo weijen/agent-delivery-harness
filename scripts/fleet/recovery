@@ -216,11 +216,13 @@ def run(folder, repo, args):
         history = activity["Session"](sid)
         with log.open("rb") as stream:
             stream.seek(offset)
-            if not any(
-                row.get("type") in ("session.start", "session.resume")
-                and row.get("data", {}).get("sessionId") == sid
-                for _, row in activity["records"](stream)
-            ):
+            identified = False
+            for _, row in activity["records"](stream):
+                if row["type"] in ("abort", "subagent.cancelled"):
+                    raise Hold("cancellation observed; require fresh authorisation")
+                if row["type"] in ("session.start", "session.resume"):
+                    identified |= (row.get("data") or {}).get("sessionId") == sid
+            if not identified:
                 raise Hold("worker session identity not confirmed")
         history.read(log)
         observation = history.observation(target / "trace.jsonl", number, True)

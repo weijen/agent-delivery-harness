@@ -60,6 +60,11 @@ assert 'GH_TOKEN' not in os.environ
 record('session.resume' if resuming else 'session.start')
 while not (root/'end').exists():time.sleep(.02)
 if (root/'cancel').exists():record('abort')
+if (root/'ambiguous').exists():
+    record('abort')
+    record('user.message')
+if (root/'partial').exists():
+    print(json.dumps(dict(type='abort',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),data=None)),flush=True)
 if (root/'handoff').exists() or (root/'reviewer').exists():
     def reviewer(kind):
         print(json.dumps(dict(type='subagent.'+kind,timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -130,6 +135,8 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
     [
         "crash",
         "cancel",
+        "ambiguous",
+        "partial",
         "owner_change",
         "outage",
         "refuse",
