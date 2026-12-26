@@ -73,6 +73,8 @@ def test_closed_blocker_removes_only_owned_link(
     )
     assert run(command, env).returncode == 0
     command.append("--apply")
+    interrupted = run(command, dict(env, SIM_FAIL="readback"))
+    assert interrupted.returncode == 1 and "timeout" in interrupted.stderr
     assert run(command, env).returncode == 0
     path = Path(env["BOARD_STATE"])
     card = json.loads(path.read_text())

@@ -132,11 +132,26 @@ class JiraTranslator:
         links = fields["issuelinks"]
         if not isinstance(links, list):
             raise Error("Invalid Jira links.")
-        return {
-            identifier(link["inwardIssue"]["id"]): identifier(link["id"])
-            for link in links
-            if link["type"]["name"] == "Blocks" and "inwardIssue" in link
-        }
+        blockers: dict[str, str] = {}
+        for link in links:
+            if link["type"]["name"] != "Blocks" or "inwardIssue" not in link:
+                continue
+            other = identifier(link["inwardIssue"]["id"])
+            if other in blockers:
+                raise Error("Ambiguous Jira blocker links; check for duplicates.")
+            blockers[other] = identifier(link["id"])
+        return blockers
+
+    def resolve_pending(self, key: str, existing: dict[str, str]) -> None:
+        pending = self.state.setdefault("pending", {})
+        if key not in pending:
+            return
+        other = pending[key]
+        if other not in existing:
+            raise Error("Cannot confirm the created Jira blocker link; check visibility.")
+        self.state["links"][existing[other]] = [key, other]
+        del pending[key]
+        self.save()
 
     def sync(self, issue: shared.Issue) -> int:
         key = identifier(self.items[issue.url]) if issue.url in self.items else ""
@@ -176,6 +191,7 @@ class JiraTranslator:
         wanted = {self.related(blocker.url) for blocker in issue.blockers}
         existing = {} if new else self.blockers(fields)
         owned = self.state.setdefault("links", {})
+        self.resolve_pending(key, existing)
         add = sorted(wanted - existing.keys())
         remove = [
             link
@@ -223,9 +239,9 @@ class JiraTranslator:
                 },
             )
             # Jira returns no link ID on creation. Only remove links recorded here.
-            link = self.blockers(self.read(key))[other]
-            owned[link] = [key, other]
+            self.state["pending"][key] = other
             self.save()
+            self.resolve_pending(key, self.blockers(self.read(key)))
         for link in remove:
             self.request("DELETE", f"issueLink/{link}")
             del owned[link]

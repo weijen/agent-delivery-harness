@@ -143,6 +143,8 @@ def simulate() -> None:
                 ]
                 response.status = 204
             elif endpoint == "issue/101" and method == "GET":
+                if failure == "readback" and board["fields"]["issuelinks"]:
+                    raise TimeoutError
                 if not board:
                     response.status = 404
                 data = board
