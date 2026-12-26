@@ -26,26 +26,15 @@ STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
 def test_status_command(tmp_path: Path, multiple: bool) -> None:
     repo = tmp_path / "maps project"
     subprocess.run(["git", "init", "-q", repo], check=True)
-    (repo / ".github").mkdir()
+    subprocess.run(
+        [SCRIPT.parents[1] / "install-harness.sh", repo, "--write"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
     (repo / ".github/harness-identity.env").write_text(
         "HARNESS_GH_ACCOUNT=east\nHARNESS_GIT_EMAIL=test@example.invalid\n"
     )
-    scripts = repo / "scripts"
-    for name in (
-        "lib/github-identity-lib.sh",
-        "lifecycle/status_report",
-        "lifecycle/status.html",
-        "lifecycle/project_status",
-        "status.sh",
-        "lifecycle/status.sh",
-        "lifecycle/status",
-    ):
-        src = SCRIPT.parents[1] / name
-        if src.exists():
-            (scripts / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(src, scripts / name)
-    command = scripts / "status.sh"
-    assert command.is_file()
+    command = repo / "scripts/status.sh"
     parent = dict(issue("east"), labels=[{"name": "batch"}])
     gh = tmp_path / "gh"
     gh.write_text(f"""#!/bin/sh
@@ -86,7 +75,8 @@ esac
     if multiple:
         other = tmp_path / "routes"
         subprocess.run(["git", "init", "-q", other], check=True)
-        shutil.copytree(repo / ".github", other / ".github")
+        (other / ".github").mkdir()
+        shutil.copy(repo / ".github/harness-identity.env", other / ".github")
         (other / "project").write_text("routes")
         config = state / "projects.json"
         assert run("configure", str(other)) == str(config)
