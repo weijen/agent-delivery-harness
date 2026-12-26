@@ -26,13 +26,33 @@ approval instead. A board outage does not stop issue delivery.
 
 ## GraphQL budget
 
-On a temporary private board with one issue and one blocker, GitHub's
-`rateLimit.remaining` fell by **252 points on the first sync** and **234 on
-an unchanged sync**. The full test, including repairs and cleanup, used
-1,194 points by the same measure. These are shared-account observations:
-they include the measurement queries and can include other clients. An
-unchanged board avoids writes, not reads. Check the remaining quota before
-running a large sync or repeating the live test:
+Sync reads all fields and items, even when it makes no changes. It requests
+field names, IDs and options separately because `gh project field-list` also
+requests up to 100 items and their field values. Sync uses the board's item
+count to size the item request and checks the result before it edits cards.
+
+On a temporary private board with one issue and one blocker, the complete
+test, including repairs and cleanup, showed a **35-point drop** in GraphQL
+`rateLimit.remaining`. The earlier test showed a 1,194-point drop in a
+different rate window (252 for setup and 234 for an unchanged sync).
+
+The REST `rate_limit` GraphQL counter gave these separate observations:
+
+| Measurement | First sync | Status repair | Restore card | Unchanged sync | Whole test |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 117 | 104 | 7 | 103 | 430 |
+| After, same window | 16 | 1 | Not reached | Not reached | Incomplete |
+| After, next window | 14 | 2 | 7 | 3 | 38 |
+
+The first comparison stopped when the card count lagged behind deletion.
+Sync now retries that read twice and rejects a list that stays incomplete.
+These are shared quota changes, not exact costs. The counters can have
+different reset times, miss requests or include other clients. Do not add
+them together.
+
+Use recorded responses for development. Run the live test only with approval
+and sufficient quota, on a new temporary private board. Check the remaining
+quota and reset time before each run:
 
 ```sh
 gh api graphql -f query='query { rateLimit { remaining resetAt } }'
