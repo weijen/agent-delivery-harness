@@ -42,6 +42,8 @@ def issue(name: str, number: int = 1) -> dict:
         title=f"{name} map",
         state="open",
         labels=[],
+        sub_issues_summary={"total": 0},
+        issue_dependencies_summary={"total_blocked_by": 0},
         html_url=f"https://github.com/{name}/maps/issues/{number}",
     )
 
@@ -116,6 +118,28 @@ def test_live_refresh(tmp_path: Path) -> None:
         pytest.raises(StopIteration),
     ):
         live_run(tmp_path, api, watch=True)
+
+
+def test_discover_members(tmp_path: Path) -> None:
+    live_run(tmp_path)
+
+    def api(name, path):
+        if "/sub_issues?" in path:
+            return [
+                issue(name, 2),
+                dict(
+                    issue(name, 3), issue_dependencies_summary={"total_blocked_by": 2}
+                ),
+            ]
+        if "/dependencies/blocked_by?" in path:
+            return [issue(name, 2), dict(issue(name, 4), state="closed")]
+        return dict(issue(name), sub_issues_summary={"total": 2})
+
+    live_run(tmp_path, api)
+    items = json.loads((tmp_path / "west").read_text())["items"]
+    assert [item["number"] for item in items] == [1, 2, 3]
+    assert items[2]["waits_for"] == [2] and items[2]["completed_prerequisites"] == [4]
+    assert "p1n2 --> p1n3" in (tmp_path / "status.mmd").read_text()
 
 
 def fixture(root: Path, size: int = 5) -> list[str]:

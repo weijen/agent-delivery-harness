@@ -263,7 +263,7 @@ class GitHub:
         if self.get("/user")["login"] != account:
             raise ValueError("GitHub login mismatch")
 
-    def get(self, path: str) -> dict:
+    def get(self, path: str) -> dict | list:
         result = subprocess.run(
             ["gh", "api", "--hostname", "github.com", path],
             env=self.env,
@@ -273,9 +273,35 @@ class GitHub:
         if result.returncode:
             raise ValueError("GitHub request failed")
         data = json.loads(result.stdout)
-        if not isinstance(data, dict):
-            raise ValueError("Expected GitHub object")
+        if not isinstance(data, (dict, list)):
+            raise ValueError("Invalid GitHub response")
         return data
+
+    def pages(self, path: str) -> list[dict]:
+        rows = []
+        page = 1
+        while True:
+            data = self.get(f"{path}?per_page=100&page={page}")
+            if not isinstance(data, list) or not all(
+                isinstance(row, dict) for row in data
+            ):
+                raise ValueError("Invalid GitHub list")
+            rows.extend(data)
+            if len(data) < 100:
+                return rows
+            page += 1
+
+
+def check_issue(data: dict, repo: str) -> int:
+    n = data["number"]
+    if (
+        type(n) is not int
+        or n < 1
+        or data["state"] not in ("open", "closed")
+        or data["html_url"].lower() != f"https://github.com/{repo}/issues/{n}".lower()
+    ):
+        raise ValueError("Expected an issue in the configured repository")
+    return n
 
 
 def sync(client: GitHub, settings: dict, path: Path) -> None:
@@ -291,16 +317,39 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
         and json.loads(path.read_text()).get("managed_by") != source.MANAGED_VALUE
     ):
         raise ValueError("Refusing to replace unrelated snapshot")
-    items = []
+    base = f"/repos/{repo}/issues"
+    pending = []
     for n in numbers:
         if type(n) is not int or n < 1:
             raise ValueError("Invalid issue number")
-        data = client.get(f"/repos/{repo}/issues/{n}")
-        if data["number"] != n or "pull_request" in data:
+        data = client.get(f"{base}/{n}")
+        if not isinstance(data, dict) or data["number"] != n:
             raise ValueError("Expected configured issue")
+        pending.append(data)
+    items = []
+    seen = set()
+    while pending:
+        data = pending.pop(0)
+        n = check_issue(data, repo)
+        if n in seen:
+            continue
+        seen.add(n)
+        endpoint = f"{base}/{n}"
+        if data["sub_issues_summary"]["total"]:
+            for child in client.pages(f"{endpoint}/sub_issues"):
+                pending.append(dict(child, parent=data))
+        blockers = []
+        if data["issue_dependencies_summary"]["total_blocked_by"]:
+            blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
+            for blocker in blockers:
+                check_issue(blocker, repo)
         if not any(label["name"].startswith("status:") for label in data["labels"]):
             data = dict(data, labels=[{"name": "status:todo"}])
-        items.append(source.issue_record(source.parse_issue(data, [])))
+        parsed = source.parse_issue(data, blockers)
+        item = source.issue_record(parsed)
+        if parsed.completed:
+            item["completed_prerequisites"] = list(parsed.completed)
+        items.append(item)
     with NamedTemporaryFile(
         "w", dir=path.parent, encoding="utf-8", delete=False
     ) as stream:
