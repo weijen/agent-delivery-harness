@@ -16,8 +16,8 @@ def verify() -> None:
     if not __debug__ or len(sys.argv) < 2 or sys.argv[1] not in STATES:
         sys.exit("Specify the expected harness status and enable assertions.")
     status = sys.argv.pop(1)
-    module = runpy.run_path(str(SCRIPT))
-    parser = module["shared"].build_parser()
+    module = runpy.run_path(str(SCRIPT.with_name("project_status")))["core"]
+    parser = module["build_parser"]()
     parser.add_argument("--sample", required=True)
     parser.add_argument("--apply", action="store_true", required=True)
     args = parser.parse_args()
@@ -26,7 +26,7 @@ def verify() -> None:
         sys.exit("Set JIRA_TEMPORARY_PROJECT only for the authorized temporary target.")
     if len(args.issue) != 1 or args.format != "json" or args.allow_private_repo:
         sys.exit("Use one public test issue and --format json.")
-    translator = module["JiraTranslator"]
+    translator = module["adapter"]("jira").JiraTranslator
     if not translator(args).apply:
         sys.exit("Preview this configuration before verification.")
 

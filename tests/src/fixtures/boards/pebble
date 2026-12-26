@@ -1,0 +1,26 @@
+import json
+from pathlib import Path
+
+
+def read(args):
+    data = json.loads(Path(args.repo).read_text())
+    return [
+        shared.Issue(
+            n,
+            data["title"],
+            data["url"],
+            data["status"],
+            tuple(shared.Blocker(w, f"local/{w}", False) for w in data["waits_for"]),
+            data["parent"],
+            data["pull_request"],
+        )
+        for n in args.issue
+    ]
+
+
+def write(args, issues):
+    data = json.dumps({"items": [shared.issue_record(issue) for issue in issues]})
+    if args.file.exists() and args.file.read_text() == data:
+        return 0
+    args.file.write_text(data)
+    return len(issues)

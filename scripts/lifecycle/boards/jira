@@ -1,0 +1,292 @@
+from __future__ import annotations
+
+import argparse
+import base64
+import http.client
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass
+
+Error = shared.ProjectStatusError
+
+
+def text(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise Error("Missing or invalid Jira value.")
+    return value
+
+
+def identifier(value: object) -> str:
+    if not re.fullmatch("[0-9]+", text(value)):
+        raise Error("Invalid Jira ID.")
+    return text(value)
+
+
+@dataclass(frozen=True)
+class Transition:
+    id: str
+    destination: str
+
+
+class JiraTranslator:
+    def __init__(self, args: argparse.Namespace) -> None:
+        host = os.environ.get("JIRA_HOST", "")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.atlassian\.net", host):
+            raise Error("Set JIRA_HOST to the approved Jira Cloud host.")
+        self.project = args.project
+        if not self.project or not re.fullmatch(r"[A-Z][A-Z0-9]*", self.project):
+            raise Error("Specify a Jira project key.")
+        if not re.fullmatch(rf"{self.project}-[1-9][0-9]*", args.sample):
+            raise Error("Select a workflow sample in the target project.")
+        self.sample = args.sample
+        self.path = args.state_dir / f"jira-{host}-{self.project}.json"
+        self.state = (
+            json.loads(self.path.read_text()) if self.path.exists() else {"items": {}}
+        )
+        self.items = self.state["items"]
+        if not isinstance(self.items, dict):
+            raise Error("Invalid local Jira ownership records.")
+        email, token = os.getenv("JIRA_EMAIL"), os.getenv("JIRA_API_TOKEN")
+        if not email or not token:
+            raise Error("Set JIRA_EMAIL and JIRA_API_TOKEN from your secret store.")
+        self.auth = base64.b64encode(f"{email}:{token}".encode()).decode()
+        self.client = http.client.HTTPSConnection(host, timeout=shared.TIMEOUT_SECONDS)
+        self.mapping = json.loads(os.environ.get("JIRA_WORKFLOW", "{}"))
+        self.preview = [args.repo, self.sample, self.mapping]
+        self.apply = args.apply and self.state.get("preview") == self.preview
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        payload: dict | None = None,
+        *,
+        missing: bool = False,
+    ) -> dict:
+        headers = {
+            "Authorization": f"Basic {self.auth}",
+            "Content-Type": "application/json",
+        }
+        body = json.dumps(payload).encode() if payload else None
+        self.client.request(method, f"/rest/api/3/{path}", body, headers)
+        response = self.client.getresponse()
+        raw = response.read()
+        if missing and response.status == 404:
+            return {}
+        if response.status not in (200, 201, 204):
+            raise Error(
+                f"Jira {method} failed (HTTP {response.status}); check access and workflow."
+            )
+        result = json.loads(raw) if raw else {}
+        if not isinstance(result, dict) or (method == "GET" and not result):
+            raise Error("Invalid Jira response.")
+        return result
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(self.state))
+        temporary.replace(self.path)
+
+    def transition(self, key: str, current: str, status: str) -> str | None:
+        rows = self.request("GET", f"issue/{key}/transitions")["transitions"]
+        choices = [
+            Transition(identifier(row["id"]), text(row["to"]["name"])) for row in rows
+        ]
+        if (
+            not isinstance(self.mapping, dict)
+            or set(self.mapping) != set(shared.OPTIONS)
+            or len({text(name) for name in self.mapping.values()})
+            != len(shared.OPTIONS)
+        ):
+            available = [current, *(choice.destination for choice in choices)]
+            raise Error(
+                f"Confirm a five-state JIRA_WORKFLOW mapping. Available: {available}"
+            )
+        if current not in self.mapping.values():
+            raise Error(f"Unknown Jira state: {current}. Check the mapping.")
+        target = self.mapping[status]
+        if target == current:
+            return None
+        matches = [choice.id for choice in choices if choice.destination == target]
+        if len(matches) != 1:
+            raise Error(f"{key}: {target} unreachable or ambiguous from {current}.")
+        return matches[0]
+
+    def read(self, key: str, *, owned: bool = False) -> dict:
+        card = self.request(
+            "GET",
+            f"issue/{key}?fields=project,issuetype,summary,description,status,parent,issuelinks",
+            missing=owned,
+        )
+        if not card and owned:
+            return {}
+        fields = card["fields"]
+        if fields["project"]["key"] != self.project or (
+            key != self.sample and card["id"] != key
+        ):
+            raise Error("Jira issue identity or project changed; refusing to write.")
+        return fields
+
+    def related(self, url: str) -> str:
+        if url not in self.items:
+            raise Error(f"Sync the related issue first: {url}")
+        key = identifier(self.items[url])
+        self.read(key)
+        return key
+
+    @staticmethod
+    def blockers(fields: dict) -> dict[str, str]:
+        links = fields["issuelinks"]
+        if not isinstance(links, list):
+            raise Error("Invalid Jira links.")
+        blockers: dict[str, str] = {}
+        for link in links:
+            if link["type"]["name"] != "Blocks" or "inwardIssue" not in link:
+                continue
+            other = identifier(link["inwardIssue"]["id"])
+            if other in blockers:
+                raise Error("Ambiguous Jira blocker links; check for duplicates.")
+            blockers[other] = identifier(link["id"])
+        return blockers
+
+    def resolve_pending(self, key: str, existing: dict[str, str]) -> None:
+        pending = self.state.setdefault("pending", {})
+        if key not in pending:
+            return
+        other = pending[key]
+        if other not in existing:
+            raise Error(
+                "Cannot confirm the created Jira blocker link; check visibility."
+            )
+        self.state["links"][existing[other]] = [key, other]
+        del pending[key]
+        self.save()
+
+    def sync(self, issue: shared.Issue) -> int:
+        key = identifier(self.items[issue.url]) if issue.url in self.items else ""
+        fields = self.read(key, owned=True) if key else {}
+        new = not fields
+        if new:
+            fields = self.read(self.sample)
+        current = text(fields["status"]["name"])
+        transition = self.transition(self.sample if new else key, current, issue.status)
+        links = [issue.url] + ([issue.pull_request] if issue.pull_request else [])
+        description = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": url,
+                            "marks": [{"type": "link", "attrs": {"href": url}}],
+                        }
+                    ],
+                }
+                for url in links
+            ],
+        }
+        desired = {"summary": issue.title, "description": description}
+        changes = {k: v for k, v in desired.items() if new or fields.get(k) != v}
+        parent = self.related(issue.parent) if issue.parent else None
+        previous = None if new else (fields.get("parent") or {}).get("id")
+        parents = self.state.setdefault("parents", {})
+        if parent != previous:
+            if previous and previous != parents.get(key):
+                raise Error("Refusing to replace a parent set outside the harness.")
+            changes["parent"] = {"id": parent} if parent else None
+        wanted = {self.related(blocker.url) for blocker in issue.blockers}
+        existing = {} if new else self.blockers(fields)
+        owned = self.state.setdefault("links", {})
+        self.resolve_pending(key, existing)
+        add = sorted(wanted - existing.keys())
+        remove = [
+            link
+            for other, link in existing.items()
+            if other not in wanted and owned.get(link) == [key, other]
+        ]
+        if "parent" in changes or add or remove:
+            print(
+                f"{issue.url}: parent={parent}, add blockers={add}, remove links={remove}",
+                file=sys.stderr,
+            )
+        if changes or transition:
+            action = "create" if new else "update"
+            print(
+                f"{action} {issue.title} {links}: {current} -> {self.mapping[issue.status]}",
+                file=sys.stderr,
+            )
+        if not self.apply:
+            return 0
+        if new:
+            changes.update(
+                project={"key": self.project},
+                issuetype={"id": identifier(fields["issuetype"]["id"])},
+            )
+            created = self.request("POST", "issue", {"fields": changes})
+            key = identifier(created["id"])
+            self.items[issue.url] = key
+            parents[key] = parent
+            self.save()
+            actual = self.read(key)
+            transition = self.transition(
+                key, text(actual["status"]["name"]), issue.status
+            )
+        elif changes:
+            self.request("PUT", f"issue/{key}", {"fields": changes})
+            if "parent" in changes:
+                parents[key] = parent
+                self.save()
+        for other in add:
+            self.request(
+                "POST",
+                "issueLink",
+                {
+                    "type": {"name": "Blocks"},
+                    "inwardIssue": {"id": other},
+                    "outwardIssue": {"id": key},
+                },
+            )
+            # Jira returns no link ID on creation. Only remove links recorded here.
+            self.state["pending"][key] = other
+            self.save()
+            self.resolve_pending(key, self.blockers(self.read(key)))
+        for link in remove:
+            self.request("DELETE", f"issueLink/{link}")
+            del owned[link]
+            self.save()
+        if transition:
+            self.request(
+                "POST", f"issue/{key}/transitions", {"transition": {"id": transition}}
+            )
+        return int(bool(changes)) + int(bool(transition)) + len(add) + len(remove)
+
+
+def configure(parser):
+    print("Jira: not verified with a real Jira project.", file=sys.stderr)
+    parser.set_defaults(project=None)
+    parser.add_argument("--sample", required=True)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--allow-private-pr-repo", action="append", default=[])
+
+
+def enabled(args):
+    if not args.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo):
+        raise Error("Jira sync requires --repo OWNER/REPO and --issue.")
+    return True
+
+
+def write(args, issues):
+    jira = JiraTranslator(args)
+    if not jira.apply:
+        print("Dry run; no Jira writes.", file=sys.stderr)
+    changed = sum(jira.sync(issue) for issue in issues)
+    if not jira.apply:
+        jira.state["preview"] = jira.preview
+        jira.save()
+    return changed

@@ -1,0 +1,66 @@
+import json
+from pathlib import Path
+
+Issue = shared.Issue
+ProjectStatusError = shared.ProjectStatusError
+MANAGED_VALUE = shared.MANAGED_VALUE
+issue_record = shared.issue_record
+
+
+def _json_object(output: str, label: str) -> dict[str, object]:
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise ProjectStatusError(f"File returned invalid JSON for {label}.") from exc
+    if not isinstance(data, dict):
+        raise ProjectStatusError(f"File returned an invalid response for {label}.")
+    return data
+
+
+def _records(data: dict[str, object], key: str) -> list[dict[str, object]]:
+    records = data.get(key)
+    if not isinstance(records, list) or any(
+        not isinstance(item, dict) for item in records
+    ):
+        raise ProjectStatusError(f"File returned invalid {key} data.")
+    return records
+
+
+class TextFileTranslator:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def sync(self, issue: Issue) -> int:
+        if self.path.exists():
+            data = _json_object(self.path.read_text(), "text status file")
+            if data.get("managed_by") != MANAGED_VALUE:
+                raise ProjectStatusError("The text status file is not Harness-managed.")
+            items = _records(data, "items")
+        else:
+            items = []
+        desired = issue_record(issue)
+        if issue.completed:
+            desired["completed_prerequisites"] = list(issue.completed)
+        row = next((item for item in items if item.get("number") == issue.number), None)
+        if row == desired:
+            return 0
+        items = [item for item in items if item.get("number") != issue.number] + [
+            desired
+        ]
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        content = json.dumps(
+            {"managed_by": MANAGED_VALUE, "items": items}, indent=2, sort_keys=True
+        )
+        self.path.write_text(f"{content}\n")
+        return 1
+
+
+def enabled(args):
+    if not args.file:
+        raise ProjectStatusError("Text-file sync requires --file.")
+    return True
+
+
+def write(args, issues):
+    board = TextFileTranslator(args.file)
+    return sum(board.sync(issue) for issue in issues)

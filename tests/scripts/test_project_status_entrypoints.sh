@@ -14,7 +14,7 @@ make_issue_status_fixture() {
   local fixture="${TMP_DIR}/issue-${1}"
   mkdir -p "${fixture}/bin" "${fixture}/scripts/lifecycle"
   cp "${ROOT}/scripts/lifecycle/issue-status.sh" "${fixture}/scripts/lifecycle/"
-  cp "${ROOT}/scripts/lifecycle/project_status" "${fixture}/scripts/lifecycle/"
+  cp -R "${ROOT}/scripts/lifecycle/"{project_status,status_core,boards} "${fixture}/scripts/lifecycle/"
   cat >"${fixture}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -71,7 +71,7 @@ make_fleet_fixture() {
   cp "${ROOT}/scripts/fleet.sh" "${fixture}/repo/scripts/"
   cp -R "${ROOT}/scripts/fleet" "${fixture}/repo/scripts/"
   mkdir -p "${fixture}/repo/scripts/lifecycle"
-  cp "${ROOT}/scripts/lifecycle/project_status" "${fixture}/repo/scripts/lifecycle/"
+  cp -R "${ROOT}/scripts/lifecycle/"{project_status,status_core,boards} "${fixture}/repo/scripts/lifecycle/"
   git -C "${fixture}/repo" init -q
   cat >"${fixture}/bin/gh" <<'SH'
 #!/usr/bin/env bash
