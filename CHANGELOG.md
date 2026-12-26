@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.69.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#696**: Cut Projects inventory read costs
+  ([#716](https://github.com/weijen/agent-delivery-harness/pull/716),
+  [`8ccd491`](https://github.com/weijen/agent-delivery-harness/commit/8ccd4917a603c82046a43ffc87b8ef585720acd7))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.69.0
+  ([`2c674de`](https://github.com/weijen/agent-delivery-harness/commit/2c674dee32d20b73847d504968349371f9b002c6))
+
+
 ## v0.69.0 (2026-12-26)
 
 ### Bug Fixes
