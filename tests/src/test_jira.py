@@ -25,6 +25,16 @@ def run(command: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[
     return subprocess.run(command, env=env, text=True, capture_output=True)
 
 
+def test_temporary_contract_requires_exact_target(
+    jira: tuple[list[str], dict[str, str]],
+) -> None:
+    command, env = jira
+    env["JIRA_TEMPORARY_PROJECT"] = "example.atlassian.net/OTHER"
+    result = run([*command[:2], "verify", "In review", *command[2:], "--apply"], env)
+    assert result.returncode != 0 and "JIRA_TEMPORARY_PROJECT" in result.stderr
+    assert not Path(env["BOARD_STATE"]).exists()
+
+
 @pytest.mark.parametrize("private", [True, False])
 def test_cross_repository_pr_consent(
     tmp_path: Path, jira: tuple[list[str], dict[str, str]], private: bool

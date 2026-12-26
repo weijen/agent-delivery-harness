@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from jira_fixture import jira_command, jira_observation, seed_relations
+from jira_fixture import RELATIONS, jira_command, jira_observation, seed_relations
 
 from project_status_fixture import (
     assert_card,
@@ -208,7 +208,11 @@ def test_shared_status_and_relationship_contract(
     board_item = (
         saved["items"][0]
         if tool in ("github", "text-file")
-        else jira_observation(saved, tool)
+        else jira_observation(
+            saved["fields"],
+            json.loads(env["JIRA_WORKFLOW"]),
+            RELATIONS,
+        )
     )
     expected = {
         "number": 41,
@@ -231,6 +235,11 @@ def test_shared_status_and_relationship_contract(
     assert second.returncode == 0, second.stderr
     assert json.loads(second.stdout)["changed"] == 0
     assert json.loads(saved_path.read_text()) == saved
+    if tool in ("standard", "custom"):
+        verify = [*command[:2], "verify", expected_status, *command[2:]]
+        env["JIRA_TEMPORARY_PROJECT"] = "example.atlassian.net/EX"
+        checked = subprocess.run(verify, capture_output=True, text=True, env=env)
+        assert checked.returncode == 0, checked.stderr
 
 
 @pytest.mark.parametrize("tool", TOOLS)

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/project_status_jira"
 STATES = ["To do", "In progress", "In review", "Blocked", "Done"]
+RELATIONS = {str(n): f"https://github.com/example/project/issues/{n}" for n in (39, 40)}
 WORKFLOWS = {
     "standard": STATES,
     "custom": ["Queue", "Active", "Checking", "Waiting", "Released"],
@@ -46,23 +47,26 @@ def jira_command(tmp: Path, env: dict[str, str], workflow: str = "custom") -> li
 def seed_relations(tmp: Path) -> None:
     state = tmp / "ownership/jira-example.atlassian.net-EX.json"
     state.parent.mkdir()
-    items = {f"https://github.com/example/project/issues/{n}": str(n) for n in (39, 40)}
+    items = {url: key for key, url in RELATIONS.items()}
     state.write_text(json.dumps({"items": items}))
 
 
-def jira_observation(card: dict, workflow: str) -> dict:
-    fields = card["fields"]
+def jira_observation(
+    fields: dict, mapping: dict[str, str], urls: dict[str, str]
+) -> dict:
     source, pr = [
         p["content"][0]["marks"][0]["attrs"]["href"]
         for p in fields["description"]["content"]
     ]
     return {
         "content": {"title": fields["summary"], "url": source},
-        "harness status": STATES[WORKFLOWS[workflow].index(fields["status"]["name"])],
+        "harness status": {v: k for k, v in mapping.items()}[fields["status"]["name"]],
         "waits for": ", ".join(
-            "#" + link["inwardIssue"]["id"] for link in fields["issuelinks"]
+            "#" + urls[link["inwardIssue"]["id"]].rsplit("/", 1)[1]
+            for link in fields["issuelinks"]
+            if link["type"]["name"] == "Blocks" and "inwardIssue" in link
         ),
-        "parent": "https://github.com/example/project/issues/" + fields["parent"]["id"],
+        "parent": urls[fields["parent"]["id"]],
         "pull request": pr,
     }
 
@@ -158,7 +162,13 @@ def simulate() -> None:
             )
 
         client.request.side_effect = request
-        runpy.run_path(str(SCRIPT), run_name="__main__")
+        if sys.argv[1] == "verify":
+            sys.argv.pop(1)
+            runpy.run_path(
+                str(Path(__file__).with_name("verify_jira.py")), run_name="__main__"
+            )
+        else:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
 
 
 if __name__ == "__main__":

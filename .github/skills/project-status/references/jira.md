@@ -55,6 +55,28 @@ If a request fails, check access and the last change before retrying. Jira
 can hide issues with a 404, which the command treats as a missing card.
 Do not claim verification until the real run and all checks pass.
 
+### Run the shared checks on the temporary project
+
+Use the harness source checkout and five public synthetic issues in the
+status order below. Give each a synced parent, one synced open blocker and
+a linked PR. Preview each issue first with the same sample. Substitute the
+approved host, project, sample, repository and numbers. **This writes to Jira.**
+After owner approval, run in Bash:
+
+```bash
+export JIRA_TEMPORARY_PROJECT="$JIRA_HOST/EX"
+statuses=("To do" "In progress" "In review" "Blocked" "Done")
+for i in 0 1 2 3 4; do
+  uv run python tests/src/verify_jira.py "${statuses[i]}" sync \
+    --repo example/project --project EX --sample EX-1 --issue "$((41+i))" \
+    --format json --apply || break
+done
+```
+
+Expect five passes. Each case reads the saved card, checks the shared fields
+and relationships, then checks that the second sync makes no changes.
+Complete the manual checks above as well.
+
 Jira Cloud REST v3: [issues, parent and transitions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/),
 [issue links](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-links/),
 [link direction](https://developer.atlassian.com/cloud/jira/platform/issue-linking-model/).
