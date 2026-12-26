@@ -9,6 +9,9 @@ Use this skill only for the requested Azure DevOps task. Follow the project's
 delivery, security and approval rules, including any required wrappers. This
 skill does not replace the harness's GitHub issue or pull request workflow.
 
+The optional [Azure Boards translator](../project-status/references/azure-boards.md)
+is **not verified with a real Azure DevOps project**. Start with a dry run.
+
 ## Before acting
 
 1. Establish the owner's requested outcome and the operations they authorize.

@@ -1,6 +1,6 @@
 ---
 name: project-status
-description: 'Sync GitHub issue status and relationships to GitHub Projects, Jira Cloud or a local JSON file.'
+description: 'Sync GitHub issue status and relationships to GitHub Projects, Azure Boards, Jira Cloud or local JSON.'
 ---
 
 # Project status
@@ -23,6 +23,10 @@ Ask a person to confirm it. Preview changes before any authorized write.
 - Without a configured board, do not make project changes.
 
 ## Run
+
+[Azure Boards](references/azure-boards.md) is off by default and **not verified with a real Azure DevOps project**.
+Use the separate preview command in the guide. Propose a mapping from the
+available states and wait for a person to confirm it. Never confirm on their behalf.
 
 Run from the repository root. Set `FLEET_BOARD` to keep using the existing
 fleet board number, or pass `--project`. Use `--issue` once for each issue:

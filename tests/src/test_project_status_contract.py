@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from azure_fixture import PROCESSES, azure_command, confirmed, observed
 from jira_fixture import RELATIONS, jira_command, jira_observation, seed_relations
 
 from project_status_fixture import (
@@ -19,7 +20,7 @@ from project_status_fixture import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = ["github", "text-file", "standard", "custom"]
+TOOLS = ["github", "text-file", "standard", "custom", *PROCESSES]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 
 
@@ -174,7 +175,10 @@ def test_shared_status_and_relationship_contract(
         "--format",
         "json",
     ]
-    if tool == "github":
+    if tool in PROCESSES:
+        saved_path = Path(env["BOARD_STATE"])
+        command = confirmed(tmp_path, env, tool)
+    elif tool == "github":
         command.extend(
             [
                 "--owner",
@@ -205,15 +209,16 @@ def test_shared_status_and_relationship_contract(
     assert first.returncode == 0, first.stderr
     assert json.loads(first.stdout)["changed"] > 0
     saved = json.loads(saved_path.read_text())
-    board_item = (
-        saved["items"][0]
-        if tool in ("github", "text-file")
-        else jira_observation(
+    if tool in PROCESSES:
+        board_item = observed(saved, PROCESSES[tool])
+    elif tool in ("github", "text-file"):
+        board_item = saved["items"][0]
+    else:
+        board_item = jira_observation(
             saved["fields"],
             json.loads(env["JIRA_WORKFLOW"]),
             RELATIONS,
         )
-    )
     expected = {
         "number": 41,
         "title": issue["title"],
@@ -269,7 +274,9 @@ def test_unknown_status_fails_before_connecting_to_project(
 
     target = tmp_path / "status.json"
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
-    if tool not in ("github", "text-file"):
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
+    elif tool not in ("github", "text-file"):
         command = jira_command(tmp_path, env, tool)
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     assert result.returncode == 1
@@ -346,7 +353,9 @@ def test_source_failure_before_connecting(
 
     target = tmp_path / "status.json"
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
-    if tool not in ("github", "text-file"):
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
+    elif tool not in ("github", "text-file"):
         command = jira_command(tmp_path, env, tool)
     result = subprocess.run(command, capture_output=True, text=True, env=env)
 
@@ -383,7 +392,11 @@ def test_private_repo_requires_explicit_approval(
     )
     command = _github_command(tmp_path)
     target_path = Path(env["BOARD_STATE"])
-    if tool == "text-file":
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
+        if approved:
+            command = confirmed(tmp_path, env, tool)
+    elif tool == "text-file":
         command[command.index("--tool") + 1] = "text-file"
         target_path = tmp_path / "status.json"
         command.extend(["--file", str(target_path)])
