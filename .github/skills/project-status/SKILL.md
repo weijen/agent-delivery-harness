@@ -1,6 +1,6 @@
 ---
 name: project-status
-description: 'Sync GitHub issue status and relationships to GitHub Projects, Azure Boards or local JSON.'
+description: 'Sync GitHub issue status and relationships to GitHub Projects, Azure Boards, Jira Cloud or local JSON.'
 ---
 
 # Project status
@@ -10,6 +10,10 @@ GitHub remains the source of truth. A board change does not change an issue or
 start an agent.
 
 ## Before sync
+
+[Jira Cloud](references/jira.md) is **not verified with a real Jira project**.
+It is off by default. Read the available transitions before proposing a mapping.
+Ask a person to confirm it. Preview changes before any authorized write.
 
 - Confirm the repository, issue numbers, target project, and authorization.
 - Use the existing GitHub CLI identity. Do not copy issue bodies, comments,

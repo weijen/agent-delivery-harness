@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from azure_fixture import PROCESSES, azure_command, confirmed, observed
+from jira_fixture import RELATIONS, jira_command, jira_observation, seed_relations
 
 from project_status_fixture import (
     assert_card,
@@ -19,6 +20,7 @@ from project_status_fixture import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOLS = ["github", "text-file", "standard", "custom", *PROCESSES]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 
 
@@ -121,7 +123,7 @@ def test_text_file_translator_writes_normalized_issue_idempotently(
     assert json.loads(board_file.read_text()) == saved
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
+@pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize(
     ("label", "state", "expected_status"),
     [
@@ -188,9 +190,17 @@ def test_shared_status_and_relationship_contract(
             ]
         )
         saved_path = Path(env["BOARD_STATE"])
-    else:
+    elif tool == "text-file":
         command.extend(["--file", str(board_file)])
         saved_path = board_file
+    else:
+        command = jira_command(tmp_path, env, tool)
+        seed_relations(tmp_path)
+        preview = subprocess.run(command, capture_output=True, text=True, env=env)
+        assert preview.returncode == 0, preview.stderr
+        saved_path = Path(env["BOARD_STATE"])
+        assert not saved_path.exists()
+        command.append("--apply")
 
     first = subprocess.run(
         command, check=False, capture_output=True, text=True, env=env
@@ -199,7 +209,16 @@ def test_shared_status_and_relationship_contract(
     assert first.returncode == 0, first.stderr
     assert json.loads(first.stdout)["changed"] > 0
     saved = json.loads(saved_path.read_text())
-    board_item = saved["items"][0]
+    if tool in PROCESSES:
+        board_item = observed(saved, PROCESSES[tool])
+    elif tool in ("github", "text-file"):
+        board_item = saved["items"][0]
+    else:
+        board_item = jira_observation(
+            saved["fields"],
+            json.loads(env["JIRA_WORKFLOW"]),
+            RELATIONS,
+        )
     expected = {
         "number": 41,
         "title": issue["title"],
@@ -212,8 +231,6 @@ def test_shared_status_and_relationship_contract(
     if tool == "text-file":
         assert board_item == expected
     else:
-        if tool in PROCESSES:
-            board_item = observed(saved, PROCESSES[tool])
         assert_card(board_item, expected)
 
     second = subprocess.run(
@@ -223,9 +240,14 @@ def test_shared_status_and_relationship_contract(
     assert second.returncode == 0, second.stderr
     assert json.loads(second.stdout)["changed"] == 0
     assert json.loads(saved_path.read_text()) == saved
+    if tool in ("standard", "custom"):
+        verify = [*command[:2], "verify", expected_status, *command[2:]]
+        env["JIRA_TEMPORARY_PROJECT"] = "example.atlassian.net/EX"
+        checked = subprocess.run(verify, capture_output=True, text=True, env=env)
+        assert checked.returncode == 0, checked.stderr
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
+@pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("labels", [[], [{"name": "status:unrecognized"}]])
 def test_unknown_status_fails_before_connecting_to_project(
     tmp_path: Path, tool: str, labels: list[dict[str, str]]
@@ -254,6 +276,8 @@ def test_unknown_status_fails_before_connecting_to_project(
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
     if tool in PROCESSES:
         command = azure_command(tmp_path, env, PROCESSES[tool])
+    elif tool not in ("github", "text-file"):
+        command = jira_command(tmp_path, env, tool)
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     assert result.returncode == 1
     assert "unknown status" in result.stderr
@@ -306,7 +330,7 @@ def test_issue_without_parent_remains_syncable(tmp_path: Path) -> None:
     assert json.loads(board_file.read_text())["items"][0]["parent"] == ""
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
+@pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize(
     ("failure", "message"), [("GH_FAIL", "HTTP 403: Forbidden"), ("GH_SLOW", "timeout")]
 )
@@ -331,6 +355,8 @@ def test_source_failure_before_connecting(
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
     if tool in PROCESSES:
         command = azure_command(tmp_path, env, PROCESSES[tool])
+    elif tool not in ("github", "text-file"):
+        command = jira_command(tmp_path, env, tool)
     result = subprocess.run(command, capture_output=True, text=True, env=env)
 
     assert result.returncode == 1
@@ -339,7 +365,7 @@ def test_source_failure_before_connecting(
     assert not Path(env["BOARD_STATE"]).exists()
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
+@pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("approved", [False, True])
 def test_private_repo_requires_explicit_approval(
     tmp_path: Path, approved: bool, tool: str
@@ -370,10 +396,13 @@ def test_private_repo_requires_explicit_approval(
         command = azure_command(tmp_path, env, PROCESSES[tool])
         if approved:
             command = confirmed(tmp_path, env, tool)
-    if tool == "text-file":
+    elif tool == "text-file":
         command[command.index("--tool") + 1] = "text-file"
         target_path = tmp_path / "status.json"
         command.extend(["--file", str(target_path)])
+    elif tool != "github":
+        command = jira_command(tmp_path, env, tool)
+        target_path = tmp_path / "ownership/jira-example.atlassian.net-EX.json"
     if approved:
         command.append("--allow-private-repo")
 
