@@ -151,7 +151,9 @@ def test_discover_members(tmp_path: Path) -> None:
     def api(name: str, path: str) -> object:
         if "/sub_issues?" in path:
             return [
-                dict(issue(name, 2), body="Private notes\r\nShort name: Draw <road>\r\n"),
+                dict(
+                    issue(name, 2), body="Private notes\r\nShort name: Draw <road>\r\n"
+                ),
                 dict(
                     issue(name, 3), issue_dependencies_summary={"total_blocked_by": 2}
                 ),
@@ -305,6 +307,43 @@ def test_worker_status_is_live_and_project_local(tmp_path: Path) -> None:
     assert "Being built 2" in generate(command, tmp_path)[0]
 
 
+def families(root: Path) -> list[str]:
+    command = fixture(root)
+    config = root / "projects.json"
+    config.write_text(json.dumps({"Maps": {"file": "East"}}))
+    items = []
+    for n in range(1, 10):
+        parent = {2: 1, 3: 1, 5: 4, 6: 4, 8: 7, 9: 7}.get(n)
+        items.append(
+            dict(
+                number=n,
+                title=f"Route {n}",
+                url=f"https://example.org/issues/{n}",
+                parent=f"https://example.org/issues/{parent}" if parent else "",
+                status="To do" if n in (4, 6, 7) else "Done",
+                waits_for=[5] if n == 6 else [],
+                completed_prerequisites=[8] if n == 6 else [],
+            )
+        )
+    (root / "East").write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": items})
+    )
+    return command
+
+
+def test_active_families_and_archive(tmp_path: Path) -> None:
+    page, graph = generate(families(tmp_path), tmp_path)
+    chart, history = page.split("<details>")
+    assert "<summary>3 finished</summary>" in history
+    for n in range(1, 4):
+        assert f'href="https://example.org/issues/{n}"' in history
+        assert f"p0n{n}" not in chart + graph
+    for n in range(4, 10):
+        assert f'id="p0n{n}"' in chart and f"p0n{n}" in graph
+        assert f"Route {n}" not in history
+    assert 'id="p0n5" style="--ink:var(--cp-success)' in chart
+
+
 def test_same_graph(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     page, graph = generate(command, tmp_path)
@@ -317,6 +356,10 @@ def test_same_graph(tmp_path: Path) -> None:
         ):
             key = f"p{i}n{n}"
             node = svg.find(f".//g[@id='{key}']")
+            if status == "Done":
+                assert node is None and key not in graph
+                assert f'href="https://example.org/{project}/issues/{n}"' in page
+                continue
             assert node is not None
             line = next(line for line in graph.splitlines() if f'{key}["' in line)
             for label in (status, f"#{n}", "Read maps" if n == 1 else ""):
@@ -359,7 +402,7 @@ def test_layout(tmp_path: Path) -> None:
             )
             for g in svg.findall("g")
         }
-        assert len(boxes) == 20
+        assert len(boxes) == (16 if "East" in markup else 20)
         assert "textLength" not in markup and int(svg.attrib["height"]) < 600
         for (x, y, w, h), (a, b, c, d) in combinations(boxes.values(), 2):
             assert x + w < a or a + c < x or y + h < b or b + d < y
@@ -453,7 +496,8 @@ def test_preserve_other_files(tmp_path: Path) -> None:
 def test_owner_groups(tmp_path: Path) -> None:
     page, graph = generate(fixture(tmp_path), tmp_path)
     chart, owner, active, waiting, done = re.split(
-        r"<h2>(?:Needs you|Being built|Waiting, and for what|Done)</h2>", page
+        r"<h2>(?:Needs you|Being built|Waiting, and for what)</h2>|<summary>2 finished</summary>",
+        page,
     )
     header = chart.split("<main>")[0]
     for status in ("Done", "Being built", "In review", "Waiting", "Needs you"):

@@ -69,6 +69,9 @@ html[data-theme="dark"] {
 body { background:var(--cp-bg); color:var(--cp-text); margin:24px auto; padding:0 24px;
   max-width:1600px; font:16px "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif }
 main { display:grid; gap:12px; padding:12px; border-radius:16px; background:var(--cp-surface) }
+main:empty { display:none }
+details { grid-column:1/-1; overflow-wrap:anywhere }
+summary { cursor:pointer; font-weight:600; padding:10px 0 }
 section { min-width:0; overflow:auto; overflow-wrap:anywhere; padding:12px;
   background:var(--cp-surface-soft); border:1px solid var(--cp-border); border-radius:12px }
 svg { display:block; margin:auto; max-width:100%; height:auto }

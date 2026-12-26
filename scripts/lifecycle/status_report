@@ -50,6 +50,8 @@ class Node:
     prerequisites: list[int]
     waits: list[int]
     action: str = ""
+    url: str = ""
+    parent: int | None = None
 
 
 def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
@@ -78,6 +80,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
     if data["managed_by"] != "agent-delivery-harness":
         raise ValueError("Expected a project_status text file")
     nodes = {}
+    by_url = {item["url"]: item["number"] for item in data["items"] if item.get("url")}
     for item in data["items"]:
         n, status, waits = item["number"], item["status"], item["waits_for"]
         if type(n) is not int or n < 1 or n in nodes or status not in STATUSES:
@@ -106,6 +109,8 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             sorted(set(waits + completed)),
             sorted(set(waits)),
             action.strip(),
+            item.get("url", ""),
+            by_url.get(item.get("parent")),
         )
     for node in nodes.values():
         node.waits = [
@@ -114,6 +119,30 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         if node.status == "Done":
             node.waits = []
     return dependency_order(nodes, mark_cycles=True)
+
+
+def visible_work(nodes: dict[int, Node]) -> dict[int, Node]:
+    families = TopologicalSorter()
+    for n, node in nodes.items():
+        if node.parent:
+            families.add(n, node.parent)
+        else:
+            families.add(n)
+    roots: dict[int, int] = {}
+    for n in families.static_order():
+        parent = nodes[n].parent
+        roots[n] = roots[parent] if parent else n
+    active = {roots[n] for n, node in nodes.items() if node.status != "Done"}
+    visible = {n for n in nodes if roots[n] in active}
+    # Keep standalone prerequisites, but never reopen an archived family.
+    standalone = set(nodes) - {node.parent for node in nodes.values() if node.parent}
+    pending = list(visible)
+    while pending:
+        for p in nodes[pending.pop()].prerequisites:
+            if p in standalone and not nodes[p].parent and p not in visible:
+                visible.add(p)
+                pending.append(p)
+    return {n: node for n, node in nodes.items() if n in visible}
 
 
 def dependency_order(nodes: dict[int, Node], *, mark_cycles: bool) -> dict[int, Node]:
@@ -402,6 +431,7 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
             raise ValueError("Expected configured issue")
         pending.append(data)
     items = []
+    parents = {}
     seen = set()
     while pending:
         data = pending.pop(0)
@@ -412,7 +442,8 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
         endpoint = f"{base}/{n}"
         if data["sub_issues_summary"]["total"]:
             for child in client.pages(f"{endpoint}/sub_issues"):
-                pending.append(dict(child, parent=data))
+                parents[child["number"]] = data["html_url"]
+                pending.append(child)
         blockers = []
         if data["issue_dependencies_summary"]["total_blocked_by"]:
             blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
@@ -430,6 +461,9 @@ def sync(client: GitHub, settings: dict, path: Path) -> None:
         if parsed.status == "Blocked" and (question := client.question(endpoint, data)):
             item["owner_question"] = question
         items.append(item)
+    for item in items:
+        if item["number"] in parents:
+            item["parent"] = parents[item["number"]]
     with NamedTemporaryFile(
         "w", dir=path.parent, encoding="utf-8", delete=False
     ) as stream:
@@ -515,8 +549,8 @@ def render(
         "Needs you": [],
         "Being built": [],
         "Waiting": [],
-        "Done": [],
     }
+    history = []
     counts: Counter[str] = Counter()
     updated = config.stat().st_mtime
     for i, (project, settings) in enumerate(projects.items()):
@@ -525,6 +559,7 @@ def render(
         snapshot = config.parent / settings["file"]
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
+        visible = visible_work(nodes)
         for n, node in nodes.items():
             if node.status in ("Blocked", "Dependency loop"):
                 if not node.action:
@@ -545,7 +580,12 @@ def render(
             group = "Being built"
             detail = node.status
             if node.status == "Done":
-                group = "Done"
+                if n not in visible:
+                    label = f"{escape(project)} #{n} · {escape(node.name)}"
+                    if re.fullmatch(r"https?://[^\s]+", node.url):
+                        label = f'<a href="{escape(node.url)}">{label}</a>'
+                    history.append(f"<li>{label}</li>")
+                continue
             elif node.status == "Needs you":
                 group = "Needs you"
                 detail = node.action
@@ -571,7 +611,8 @@ def render(
                 f'<li><a href="#p{i}n{n}">{escape(project)} #{n}</a> '
                 f"<strong>{escape(node.name)}</strong>{extra}</li>"
             )
-        charts.append(diagram(project, f"p{i}", nodes, graph))
+        if visible:
+            charts.append(diagram(project, f"p{i}", visible, graph))
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
@@ -583,6 +624,11 @@ def render(
         f"<ul>{''.join(rows) or '<li>None</li>'}</ul></article>"
         for heading, rows in groups.items()
     )
+    if history:
+        summary += (
+            f"<details><summary>{len(history)} finished</summary>"
+            f"<ul>{''.join(history)}</ul></details>"
+        )
     page = TEMPLATE.replace(
         "<!--updated-->",
         "<br>".join(warnings)
