@@ -35,6 +35,7 @@ class ProjectStatusError(RuntimeError):
 class Blocker:
     number: int
     url: str
+    closed: bool
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Issue:
     blockers: tuple[Blocker, ...]
     parent: str = ""
     pull_request: str = ""
+    completed: tuple[int, ...] = ()
 
 
 def run_gh(*args: str, allow_not_found: bool = False) -> str:
@@ -99,7 +101,7 @@ def parse_issue(data: object, blockers: object) -> Issue:
         raise ProjectStatusError(f"Issue #{number} has an unknown status: {raw_status}.")
 
     parsed_blockers = [
-        Blocker(blocker_number, blocker_url)
+        Blocker(blocker_number, blocker_url, item.get("state") == "closed")
         for item in blockers
         if isinstance(item, dict)
         and isinstance(blocker_number := item.get("number"), int)
@@ -113,9 +115,10 @@ def parse_issue(data: object, blockers: object) -> Issue:
         title,
         url,
         STATUSES[raw_status],
-        tuple(parsed_blockers),
+        tuple(b for b in parsed_blockers if not b.closed),
         _relation_url(data, "parent"),
         _relation_url(data, "pull_request"),
+        tuple(b.number for b in parsed_blockers if b.closed),
     )
 
 
@@ -203,7 +206,7 @@ def read_github_issue(repository: str, number: int) -> Issue:
         issue_data["parent"] = _json_object(parent, f"parent of issue #{number}")
     timeline = _pages(f"{path}/timeline?per_page=100")
     issue_data["pull_request"] = {"html_url": _pull_request_url(timeline)}
-    return parse_issue(issue_data, [b for b in blockers if b["state"] == "open"])
+    return parse_issue(issue_data, blockers)
 
 
 def _validate_project_number(project: str) -> None:
@@ -410,6 +413,8 @@ class TextFileTranslator:
         else:
             items = []
         desired = issue_record(issue)
+        if issue.completed:
+            desired["completed_prerequisites"] = list(issue.completed)
         row = next((item for item in items if item.get("number") == issue.number), None)
         if row == desired:
             return 0

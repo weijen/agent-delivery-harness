@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import sys
 import time
+from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -54,7 +55,9 @@ def test_same_graph(tmp_path: Path) -> None:
     for i, project in enumerate(("East", "West")):
         svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[i])
         assert project in "".join(svg.itertext())
-        for n, status in enumerate([*STATES[:4], "Waiting"], 1):
+        for n, status in enumerate(
+            ["Being built", "In review", "Needs you", "Done", "Waiting"], 1
+        ):
             key = f"p{i}n{n}"
             node = svg.find(f".//g[@id='{key}']")
             assert node is not None
@@ -93,26 +96,80 @@ def test_layout(tmp_path: Path) -> None:
     assert len(charts) == 2
     for markup in charts:
         svg = ET.fromstring(markup)
-        boxes = svg.findall(".//rect")
+        boxes = {
+            g.attrib["id"]: tuple(
+                int(g[0].attrib[k]) for k in ("x", "y", "width", "height")
+            )
+            for g in svg.findall("g")
+        }
         assert len(boxes) == 20
-        bottom = right = 0
-        for box in boxes:
-            assert int(box.attrib["y"]) > bottom
-            bottom = int(box.attrib["y"]) + int(box.attrib["height"])
-            right = max(right, int(box.attrib["x"]) + int(box.attrib["width"]))
-        lanes: dict[int, range] = {}
-        ports: set[int] = set()
+        assert "textLength" not in markup and int(svg.attrib["height"]) < 600
+        for (x, y, w, h), (a, b, c, d) in combinations(boxes.values(), 2):
+            assert x + w < a or a + c < x or y + h < b or b + d < y
+        ports: set[tuple[int, ...]] = set()
+        segments: list[tuple[int, int, int, int]] = []
         for edge in svg.findall(".//polyline"):
             points = [
                 tuple(map(int, p.split(","))) for p in edge.attrib["points"].split()
             ]
-            (x, a), (lane, b), (other, c), (end, d) = points
-            assert x == end == right < lane == other and a == b and c == d
-            assert lane not in lanes and not ports.intersection((a, d))
-            assert all(a not in span and d not in span for span in lanes.values())
-            lanes[lane] = range(min(a, d), max(a, d) + 1)
-            ports.update((a, d))
-        assert len(lanes) == 3
+            source, target = edge.attrib["aria-label"].split(" --> ")
+            x, y, w, h = boxes[source]
+            a, b, _, d = boxes[target]
+            assert points[0][0] == x + w < a == points[-1][0]
+            assert y < points[0][1] < y + h and b < points[-1][1] < b + d
+            ports.update((points[0], points[-1]))
+            for (u, v), (s, t) in zip(points, points[1:]):
+                assert u == s or v == t
+                left, right = sorted((u, s))
+                top, bottom = sorted((v, t))
+                for x, y, w, h in boxes.values():
+                    assert right <= x or left >= x + w or bottom <= y or top >= y + h
+                for start, end, low, high in segments:
+                    assert right < start or left > end or bottom < low or top > high
+            segments.extend(
+                (min(u, s), max(u, s), min(v, t), max(v, t))
+                for (u, v), (s, t) in zip(points, points[1:])
+            )
+        assert len(ports) == 6 and len(svg.findall("polyline")) == 3
+
+
+def test_forks_and_joins(tmp_path: Path) -> None:
+    command = fixture(tmp_path, 16)
+    deps = {
+        2: [1],
+        3: [2],
+        4: [2],
+        5: [2],
+        6: [3, 4, 5],
+        7: [6],
+        8: [4, 7],
+        9: [6],
+        10: [9],
+        11: [9],
+        12: [10, 11],
+        13: [8, 12],
+    }
+    for project in ("East", "West"):
+        path = tmp_path / project
+        data = json.loads(path.read_text())
+        for item in data["items"]:
+            n = item["number"]
+            item["waits_for"] = deps.get(n, [])
+            if n < 8:
+                item["status"] = "Done"
+        path.write_text(json.dumps(data))
+    page, _ = generate(command, tmp_path)
+    for i, markup in enumerate(re.findall(r"<svg .*?</svg>", page, re.S)):
+        svg = ET.fromstring(markup)
+        assert int(svg.attrib["height"]) < 540
+        positions = {g.attrib["id"]: int(g[0].attrib["x"]) for g in svg.findall("g")}
+        assert len({positions[f"p{i}n{n}"] for n in (3, 4, 5)}) == 1
+        assert {e.attrib["aria-label"] for e in svg.findall("polyline")} == {
+            f"p{i}n{s} --> p{i}n{t}" for t, sources in deps.items() for s in sources
+        }
+        for edge in svg.findall("polyline"):
+            source, target = edge.attrib["aria-label"].split(" --> ")
+            assert positions[source] < positions[target]
 
 
 def test_preserve_other_files(tmp_path: Path) -> None:
@@ -126,13 +183,67 @@ def test_preserve_other_files(tmp_path: Path) -> None:
 def test_owner_groups(tmp_path: Path) -> None:
     page, graph = generate(fixture(tmp_path), tmp_path)
     chart, owner, active, waiting, done = re.split(
-        r"<h2>(?:Needs the owner|Being built|Waiting, and for what|Done)</h2>", page
+        r"<h2>(?:Needs you|Being built|Waiting, and for what|Done)</h2>", page
     )
+    header = chart.split("<main>")[0]
+    for status in ("Done", "Being built", "In review", "Waiting", "Needs you"):
+        assert f"{status} 2" in header
+    updated = max(
+        (tmp_path / file).stat().st_mtime for file in ("East", "West", "projects.json")
+    )
+    assert time.strftime("%Y-%m-%d %H:%M", time.localtime(updated)) in header
     assert "<svg " in chart and "Choose a scale" in owner and "Choose a scale" in graph
     assert "Task 3 (outcome name missing)" in owner and "Review maps" in active
     assert "Task 5" in waiting and "Read maps" in waiting and "Review maps" in waiting
     assert "Task 4" in done and "Task 5" not in owner
     assert "prefers-color-scheme: dark" in page and 'html[data-theme="dark"]' in page
+
+
+def test_synced_completed_dependency(tmp_path: Path) -> None:
+    from project_status_fixture import _fake_environment, _fake_gh
+
+    command = fixture(tmp_path)
+    issue = dict(
+        number=41,
+        title="Print",
+        state="open",
+        html_url="example/issues/41",
+        labels=[{"name": "status:todo"}],
+    )
+    blockers = [dict(number=4, state="closed", html_url="example/issues/4")]
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, blockers))
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT.with_name("project_status")),
+            "sync",
+            "--tool",
+            "text-file",
+            "--repo",
+            "example/project",
+            "--file",
+            str(tmp_path / "East"),
+            "--issue",
+            "41",
+        ],
+        env=env,
+        check=True,
+    )
+    page, graph = generate(command, tmp_path)
+    assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
+
+
+def test_owner_action_with_open_dependency(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    path = tmp_path / "East"
+    data = json.loads(path.read_text())
+    data["items"][2]["waits_for"] = [1]
+    path.write_text(json.dumps(data))
+    page, _ = generate(command, tmp_path)
+    owner = page.split("<h2>Needs you</h2>")[1].split("</article>")[0]
+    assert "East #3" in owner and owner.count("Choose a scale") == 2
+    assert "Needs you 2" in page and "p0n1 --&gt; p0n3" in page
+    assert "Waits for Read maps (#1)" in owner
 
 
 def test_watch(tmp_path: Path) -> None:
@@ -146,7 +257,11 @@ def test_watch(tmp_path: Path) -> None:
         refresh = re.search(r'http-equiv="refresh" content="(\d+)"', page)
         assert refresh and 0 < seconds <= 120 - int(refresh[1])
         if calls:
-            assert "p0n1 --> p0n5" not in graph and "p0n1 --&gt; p0n5" not in page
+            assert "p0n1 --> p0n5" in graph and "p0n1 --&gt; p0n5" in page
+            assert "Waits for #35;1" not in graph.split("subgraph p1")[0]
+            assert "Waits for #35;2" in graph
+            svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+            assert {e.get("class") for e in svg.findall("polyline")} == {"done", "open"}
             assert "Read maps<br/>Done" in graph
             raise StopIteration
         calls.append(seconds)
