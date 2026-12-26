@@ -1,0 +1,157 @@
+"""Invented GitHub responses and independently specified recap snapshots."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+COMMAND = (
+    Path(__file__).resolve().parents[2] / ".github/skills/owner-video/day_history.py"
+)
+ONE = "demo/one#1"
+TWO = "demo/two#1"
+
+
+def at(hour: int) -> str:
+    return f"2025-01-01T{hour:02}:00:00Z"
+
+
+def page(*nodes: object, cursor: str | None = None) -> dict[str, object]:
+    return {
+        "nodes": nodes,
+        "pageInfo": {"hasNextPage": bool(cursor), "endCursor": cursor},
+    }
+
+
+def event(kind: str, hour: int, **fields: object) -> dict[str, object]:
+    return {"__typename": kind + "Event", "createdAt": at(hour), **fields}
+
+
+def collect(tmp_path: Path, broken: bool = False) -> subprocess.CompletedProcess[str]:
+    ref = {"repository": {"nameWithOwner": "demo/one"}, "number": 1}
+    first = page(
+        event("Labeled", 1, label={"name": "status:in-progress"}),
+        event("Labeled", 4, label={"name": "status:in-review"}),
+        event("Unlabeled", 4, label={"name": "status:in-progress"}),
+        cursor="more",
+    )
+    second = page(
+        event("ParentIssueAdded", 3, parent=ref),
+        event("BlockedByAdded", 5, blockingIssue=ref),
+        event("Labeled", 5, label={"name": "status:blocked"}),
+        event("BlockedByRemoved", 7, blockingIssue=ref),
+    )
+    responses: dict[str, object] = {}
+    for name, timeline, hour in [("one", first, 0), ("two", second, 3)]:
+        issue = {
+            "id": name,
+            "number": 1,
+            "createdAt": at(hour),
+            "title": "PRIVATE",
+            "timelineItems": timeline,
+        }
+        responses[name] = {
+            "issues": page(issue),
+            "pullRequests": page({"number": 8, "mergedAt": at(6)})
+            if name == "one"
+            else page(),
+            "releases": page({"tagName": "v1", "publishedAt": at(7), "isDraft": False})
+            if name == "one"
+            else page(),
+        }
+    responses["more"] = {
+        "timelineItems": None
+        if broken
+        else page(
+            event(
+                "Closed", 6, closer={"__typename": "PullRequest", **ref, "number": 8}
+            ),
+            event("Reopened", 8),
+            event("Closed", 9),
+        )
+    }
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json,sys\n"
+        f"data = json.loads({json.dumps(responses)!r})\n"
+        "key = next(k for k in data if 'name='+k in sys.argv or 'cursor='+k in sys.argv)\n"
+        "print(json.dumps({'data':{'node' if key=='more' else 'repository': data[key]}}))\n"
+    )
+    gh.chmod(0o755)
+    return subprocess.run(
+        [
+            sys.executable,
+            str(COMMAND),
+            "--repo",
+            "demo/one",
+            "--repo",
+            "demo/two",
+            "--start",
+            at(2),
+            "--end",
+            at(8),
+            "--human",
+            "0",
+            "--name",
+            ONE + "=Build",
+        ],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+def test_replay(tmp_path: Path) -> None:
+    result = collect(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "PRIVATE" not in result.stdout
+    history = tmp_path / "history.json"
+    history.write_text(result.stdout)
+    for hour, status, other, finished, merges, releases in [
+        (2, "In progress", None, 0, 0, 0),
+        (3, "In progress", "not recorded", 0, 0, 0),
+        (4, "In review", "not recorded", 0, 0, 0),
+        (5, "In review", "Blocked", 0, 0, 0),
+        (6, "Done", "Blocked", 1, 1, 0),
+        (7, "Done", "Blocked", 1, 1, 1),
+        (8, "In review", "Blocked", 1, 1, 1),
+    ]:
+        frame = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    str(COMMAND),
+                    "--history",
+                    str(history),
+                    "--at",
+                    at(hour),
+                ]
+            )
+        )
+        issues = frame["issues"]
+        assert frame["at"] == at(hour)
+        assert issues[ONE]["title"] == "Build"
+        assert issues[ONE]["status"] == status, hour
+        assert frame["new"] == int(other is not None)
+        assert frame["finished"] == finished
+        assert len(frame["merges"]) == merges
+        assert len(frame["releases"]) == releases
+        if other:
+            assert issues[TWO]["status"] == other, hour
+            assert issues[TWO]["parent"] == ONE
+            assert issues[TWO]["blockers"] == ([ONE] if 5 <= hour < 7 else [])
+        else:
+            assert TWO not in issues
+        if hour == 6:
+            assert issues[ONE]["pull_request"] == "demo/one#8"
+    assert frame["help"] == {"human": 0, "coordinator": "not recorded"}
+
+
+def test_missing_timeline_is_not_empty_history(tmp_path: Path) -> None:
+    result = collect(tmp_path, broken=True)
+    assert result.returncode and not result.stdout
+    assert "timelineItems" in result.stderr
