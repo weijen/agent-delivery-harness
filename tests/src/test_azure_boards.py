@@ -20,6 +20,45 @@ def setup_board(root: Path) -> tuple[list[str], dict[str, str]]:
     return azure_command(root, env), env
 
 
+@pytest.mark.parametrize(
+    ("private", "approved"), [(True, False), (True, True), (False, False)]
+)
+def test_external_pull_request_privacy(
+    tmp_path: Path, private: bool, approved: bool
+) -> None:
+    _, env = setup_board(tmp_path)
+    cmd = confirmed(tmp_path, env, "azure-agile")
+    url = "https://github.com/example/other/pull/42"
+    Path(env["TIMELINE_FILE"]).write_text(
+        json.dumps(
+            [
+                {
+                    "event": "cross-referenced",
+                    "source": {"issue": {"pull_request": {"html_url": url}}},
+                }
+            ]
+        )
+    )
+    gh = tmp_path / "bin/gh"
+    gh.rename(tmp_path / "bin/source-gh")
+    gh.write_text(f"""#!/bin/sh
+if [ "$2" = repos/example/other ]; then
+    echo '{json.dumps({"private": private})}'
+else
+    exec source-gh "$@"
+fi
+""")
+    gh.chmod(0o755)
+    if approved:
+        cmd.append("--allow-private-repo")
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    board = Path(env["BOARD_STATE"])
+    if private and not approved:
+        assert result.returncode == 1 and not board.exists()
+    else:
+        assert result.returncode == 0 and url in board.read_text()
+
+
 def test_preview_requires_confirmation_and_rechecks_states(tmp_path: Path) -> None:
     cmd, env = setup_board(tmp_path)
     first = subprocess.run(cmd, env=env, capture_output=True, text=True)

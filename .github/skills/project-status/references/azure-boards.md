@@ -13,6 +13,8 @@ without a trailing slash. Supply `ADO_TOKEN` through the approved environment
 as a short-lived [Entra bearer token](https://learn.microsoft.com/en-us/azure/devops/cli/entra-tokens?view=azure-devops).
 Use the exact project and work item type names. Include each parent and open
 blocker unless already synced. The command never exports extra issues.
+Before using `--allow-private-repo`, obtain approval for the source and
+every linked private repository, including cross-repository PRs.
 
 ```bash
 board=(python3 scripts/lifecycle/azure_boards sync --repo "$REPO"

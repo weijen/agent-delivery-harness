@@ -345,6 +345,14 @@ class Boards:
         return plan
 
 
+def require_public(repository: str) -> None:
+    repo = source["_run_json"]("repository", "api", f"repos/{repository}")
+    if repo.get("private") is not False or repo.get("visibility", "public") != "public":
+        raise Error(
+            "Private sync requires explicit owner approval and --allow-private-repo."
+        )
+
+
 def main() -> None:
     print(
         "Azure Boards: not verified with a real Azure DevOps project.", file=sys.stderr
@@ -370,14 +378,28 @@ def main() -> None:
         raise Error("Use --repo OWNER/REPOSITORY.")
     token = os.environ.pop("ADO_TOKEN", "")
     if not args.allow_private_repo:
-        repo = source["_run_json"]("source repository", "api", f"repos/{args.repo}")
-        if repo.get("private") is not False:
-            raise Error(
-                "Private sync requires explicit owner approval and --allow-private-repo."
-            )
+        require_public(args.repo)
     issues = [
         source["read_github_issue"](args.repo, n) for n in dict.fromkeys(args.issue)
     ]
+    checked = {args.repo.casefold()}
+    for issue in issues:
+        for url in (
+            issue.url,
+            issue.parent,
+            issue.pull_request,
+            *(b.url for b in issue.blockers),
+        ):
+            if not url:
+                continue
+            match = re.fullmatch(
+                r"https://github\.com/([\w-]+/[\w.-]+)/(?:issues|pull)/[0-9]+", url
+            )
+            if not match or match[1].split("/")[1] in (".", ".."):
+                raise Error("Cannot establish linked repository identity.")
+            if not args.allow_private_repo and match[1].casefold() not in checked:
+                require_public(match[1])
+                checked.add(match[1].casefold())
     plan = Boards(args, token).sync(issues, args.apply)
     if args.format == "json":
         print(
