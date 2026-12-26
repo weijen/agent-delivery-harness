@@ -1,0 +1,270 @@
+"""Read-only process Fleet observations. Never use these records as approval."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import UUID
+
+POLL = 10
+STALE = 3 * POLL
+TERMINAL = {
+    "subagent.completed": "returned",
+    "subagent.failed": "interrupted",
+    "subagent.cancelled": "cancelled",
+}
+
+
+def stamp(value):
+    if not isinstance(value, str):
+        return 0
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return dt.timestamp() if dt.tzinfo else 0
+    except ValueError:
+        return 0
+
+
+def records(stream):
+    for line in stream:
+        if not line.endswith(b"\n"):
+            stream.seek(-len(line), 1)
+            return
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and (at := stamp(row.get("timestamp"))):
+            yield at, row
+
+
+class Session:
+    """Keep the current attempt across reads, not just the last few tool events."""
+
+    def __init__(self, session):
+        self.session = session
+        self.offset = 0
+        self.inode = None
+        self.last = self.started = self.stopped = self.resumed = 0
+        self.call = self.agent = self.stop = ""
+        self.waits = {}
+        self.terminals = {}
+
+    def consume(self, at, row):
+        kind = row.get("type")
+        data = row.get("data")
+        if not isinstance(data, dict) or not isinstance(kind, str):
+            return
+        call = data.get("toolCallId")
+        agent = row.get("agentId")
+        if not isinstance(call, str):
+            call = None
+        self.last = max(at, self.last)
+        if (
+            kind == "subagent.started"
+            and data.get("agentName") == "code-review-subagent"
+        ):
+            if call and at > self.started:
+                self.started, self.call, self.agent = at, call, agent
+        elif call and kind in TERMINAL:
+            # Native delivery may reorder the start and terminal records across reads.
+            if at >= self.terminals.get(call, (0,))[0]:
+                self.terminals[call] = (at, agent, TERMINAL[kind])
+        elif agent and agent == self.agent and kind == "abort":
+            self.terminals[self.call] = (at, agent, "cancelled")
+        elif not agent:
+            if kind in ("session.start", "session.resume", "user.message") and at > max(
+                self.resumed, self.stopped
+            ):
+                self.resumed = at
+                self.stopped = 0
+                self.waits.clear()
+            elif kind in ("abort", "session.task_complete") and at >= max(
+                self.stopped, self.resumed
+            ):
+                self.stopped = at
+                self.stop = "cancelled" if kind == "abort" else "finished"
+            elif kind == "tool.execution_start" and call:
+                args = data.get("arguments")
+                if isinstance(args, dict):
+                    description = str(args.get("description", "")).lower()
+                    if description.startswith("wait for ci") or re.search(
+                        r"\bgh (pr checks|run watch)\b", str(args.get("command", ""))
+                    ):
+                        self.waits[call] = "ci"
+                    elif description.startswith("wait for dependenc"):
+                        self.waits[call] = "dependency"
+                    elif description.startswith("wait for owner"):
+                        self.waits[call] = "owner"
+            elif kind == "tool.execution_complete" and call:
+                self.waits.pop(call, None)
+                if call == self.call and data.get("success") is False:
+                    self.terminals.setdefault(call, (at, None, "interrupted"))
+
+    def read(self, path):
+        with path.open("rb") as log:
+            stat = os.fstat(log.fileno())
+            if self.inode != stat.st_ino or stat.st_size < self.offset:
+                self.__init__(self.session)
+                self.inode = stat.st_ino
+            log.seek(self.offset)
+            for at, row in records(log):
+                self.consume(at, row)
+            self.offset = log.tell()
+
+    def review(self, trace, number, ended):
+        revision = ""
+        if not trace.exists():
+            return revision, False
+        with trace.open("rb") as stream:
+            for at, row in records(stream):
+                if row.get("harness.issue") != number:
+                    continue
+                if (
+                    row.get("gen_ai.tool.name") == "create-pr.prepare"
+                    and row.get("harness.outcome") == "pass"
+                    and at <= self.started
+                ):
+                    revision = row.get("harness.commit", "")
+                    if not isinstance(revision, str) or not re.fullmatch(
+                        "[0-9a-f]{7,40}", revision
+                    ):
+                        revision = ""
+                if (
+                    ended
+                    and at >= int(ended)
+                    and revision
+                    and row.get("harness.lifecycle_step") == "review_verdict"
+                    and str(row.get("harness.reviewed_sha", "")).startswith(revision)
+                ):
+                    return revision, True
+        return revision, False
+
+    def observation(self, trace, number, running):
+        ended, agent, result = self.terminals.get(self.call, (0, None, "reviewing"))
+        if ended < self.started or (agent and self.agent and agent != self.agent):
+            ended, result = 0, "reviewing"
+        revision, handed_back = (
+            self.review(trace, number, ended) if self.call else ("", False)
+        )
+        if self.stopped and self.stopped >= self.started and self.stop == "cancelled":
+            state = "cancelled"
+        elif (
+            self.call
+            and not handed_back
+            and (ended or (running and self.started >= self.resumed))
+        ):
+            state = result
+        elif self.stopped:
+            state = self.stop
+        elif not running:
+            state = "exited"
+        elif not self.last:
+            state = "unknown"
+        elif self.waits:
+            state = next(reversed(self.waits.values()))
+        else:
+            state = "working"
+        identity = (
+            f"{self.session}:{self.call}:{self.started}"
+            if self.call and state != "exited"
+            else f"{self.session}:{self.resumed}"
+        )
+        attempt = hashlib.sha256(identity.encode()).hexdigest()[:16]
+        return dict(state=state, last=self.last, revision=revision, attempt=attempt)
+
+
+LABELS = {
+    "reviewing": "Reviewing · independent reviewer",
+    "returned": "Review returned · worker to record handback",
+    "interrupted": "Review interrupted · coordinator to investigate",
+    "cancelled": "Paused or cancelled · check owner intent",
+    "finished": "Session finished · coordinator to check outcome",
+    "exited": "Worker exited without handoff · coordinator to investigate",
+    "working": "Working · delivery agent",
+    "ci": "Waiting for CI · worker to check result",
+    "dependency": "Waiting for dependency · coordinator to check",
+    "owner": "Waiting for owner decision",
+    "unknown": "Activity unknown · coordinator to check host",
+}
+
+
+def describe(item, now):
+    state = item["state"] if 0 <= now - item["observed"] <= STALE else "unknown"
+    text = LABELS[state]
+    if item.get("revision"):
+        text += f" · {item['revision']}"
+    if item.get("last"):
+        text += datetime.fromtimestamp(item["last"], timezone.utc).strftime(
+            " · last activity %Y-%m-%d %H:%M:%S UTC"
+        )
+    if item.get("gap"):
+        text += " · monitoring gap"
+    return text
+
+
+def observe(folder, sessions, previous, now):
+    items = {}
+    for path in folder.glob("*/id"):
+        key = path.parent.name
+        if not key.isdecimal():
+            continue
+        old = previous.get(key, {})
+        try:
+            session = str(UUID(path.read_text().strip()))
+            if key not in sessions or sessions[key].session != session:
+                sessions[key] = Session(session)
+            reader = sessions[key]
+            reader.read(path.with_name("log.jsonl"))
+            probe = subprocess.run(
+                ["pgrep", "-af", f"[-]-session-id {session}([[:space:]]|$)"],
+                stdout=subprocess.DEVNULL,
+                timeout=2,
+            )
+            if probe.returncode not in (0, 1):
+                raise OSError("Session state unavailable")
+            trace = (
+                folder.parents[1] / "issues" / f"issue-{int(key):02d}" / "trace.jsonl"
+            )
+            item = reader.observation(trace, int(key), probe.returncode == 0)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            item = dict(state="unknown", last=old.get("last", 0))
+        gap = bool(old and now - old["observed"] > STALE)
+        item.update(observed=now, gap=gap or old.get("gap", False))
+        incident = old.get("notified")
+        if item["state"] in ("interrupted", "exited", "cancelled"):
+            token = f"{item['state']}:{item['attempt']}"
+            if incident != token:
+                alert = f"#{key} {describe(item, now)} · incident {token}"
+                with (folder / "events.log").open("a") as log:
+                    print(datetime.now(timezone.utc).isoformat(), alert, file=log)
+                print(alert, flush=True)
+                incident = token
+        item["notified"] = incident
+        items[key] = item
+    with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
+        json.dump(items, tmp)
+    Path(tmp.name).replace(folder / "activity.json")
+    return items
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1])
+    snapshot = root / "activity.json"
+    current = json.loads(snapshot.read_text()) if snapshot.exists() else {}
+    if len(sys.argv) == 2:
+        if not current:
+            print("Activity unknown: no observation yet.")
+        for number, observation in current.items():
+            print(f"#{number} {describe(observation, time.time())}")
+    else:
+        readers = {}
+        while os.getppid() == int(sys.argv[2]):
+            current = observe(root, readers, current, time.time())
+            time.sleep(POLL)
