@@ -22,6 +22,7 @@ from project_status_fixture import (
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ["github", "text-file", "standard", "custom", *PROCESSES]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
+CLOCK = str(Path(__file__).with_name("status_clock.py"))
 
 
 @pytest.mark.parametrize("key", ["harness status", "parent", "pull request"])
@@ -337,19 +338,8 @@ def test_issue_without_parent_remains_syncable(tmp_path: Path) -> None:
 def test_source_failure_before_connecting(
     tmp_path: Path, tool: str, failure: str, message: str
 ) -> None:
-    fake_bin = _fake_gh(tmp_path, {}, [])
-    env = os.environ.copy()
-    env.update(
-        {
-            "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
-            "ISSUE_FILE": str(tmp_path / "issue.json"),
-            "BLOCKERS_FILE": str(tmp_path / "blockers.json"),
-            "PARENT_FILE": str(tmp_path / "parent.json"),
-            "TIMELINE_FILE": str(tmp_path / "timeline.json"),
-            "BOARD_STATE": str(tmp_path / "board.json"),
-            failure: "1",
-        }
-    )
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, {}, []))
+    env[failure] = "1"
 
     target = tmp_path / "status.json"
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
@@ -357,6 +347,8 @@ def test_source_failure_before_connecting(
         command = azure_command(tmp_path, env, PROCESSES[tool])
     elif tool not in ("github", "text-file"):
         command = jira_command(tmp_path, env, tool)
+    if failure == "GH_SLOW":
+        command.insert(1, CLOCK)
     result = subprocess.run(command, capture_output=True, text=True, env=env)
 
     assert result.returncode == 1
@@ -531,6 +523,7 @@ def test_deleted_item_count_must_settle_before_recovery(tmp_path: Path) -> None:
     }
     env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, []))
     command = _github_command(tmp_path)
+    command.insert(1, CLOCK)
     env["STALE_COUNT"] = "10"
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     assert "Incomplete project items" in result.stderr and result.returncode == 1

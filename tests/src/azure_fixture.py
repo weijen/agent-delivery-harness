@@ -50,7 +50,8 @@ def confirmed(root: Path, env: dict[str, str], tool: str) -> list[str]:
         gh = root / "bin/gh"
         gh.rename(root / "bin/primary")
         gh.write_text("""#!/usr/bin/env python3
-import json, os, sys
+import json, runpy, sys
+from pathlib import Path
 path = sys.argv[2].split('/')
 if len(path) > 4 and path[4] in ('39', '40'):
     n = int(path[4])
@@ -62,7 +63,7 @@ if len(path) > 4 and path[4] in ('39', '40'):
     else:
         print('[[]]')
 else:
-    os.execvp('primary', ['primary', *sys.argv[1:]])
+    runpy.run_path(str(Path(__file__).with_name('primary')), run_name='__main__')
 """)
         gh.chmod(0o755)
         cmd.extend(["--issue", "39", "--issue", "40"])
