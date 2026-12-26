@@ -595,6 +595,8 @@ def render(
             ):
                 note = "Activity unknown · coordinator to check host"
             if note:
+                if stage != node.status or node.waits:
+                    note = f"{stage} · {note}"
                 node.action = " · ".join(filter(None, [node.action, note]))
                 detail = f"{detail} · {note}"
             if node.attention:

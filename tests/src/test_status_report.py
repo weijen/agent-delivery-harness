@@ -479,6 +479,24 @@ def test_local_alert_without_remote_node(tmp_path: Path, cached: bool) -> None:
     assert "No open work" not in page and "Stage unavailable" in page
 
 
+def test_review_stage_survives_dependency_and_interruption(tmp_path: Path) -> None:
+    config = tmp_path / "projects.json"
+    config.write_text(json.dumps({"East": {"file": "issues.json", "fleet": "fleet"}}))
+    item = {"number": 42, "title": "Map", "status": "In review", "waits_for": [18]}
+    (tmp_path / "issues.json").write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": [item]})
+    )
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    (folder / "activity.json").write_text(
+        json.dumps({"42": dict(state="interrupted", observed=time.time())})
+    )
+    page, graph = generate([sys.executable, str(SCRIPT), str(config)], tmp_path)
+    for output in (page, graph):
+        assert "Review interrupted" in output and "Waits for" in output
+        assert "In review" in output
+
+
 def test_fleet_refreshes_before_next_remote_poll(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     settings = {"East": {"file": "East", "fleet": "fleet"}}
