@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 type Row = dict[str, Any]
+type Call = tuple[str, int, str, str]
 EPOCH: datetime = datetime(1970, 1, 1, tzinfo=UTC)
 MICROSECOND: timedelta = timedelta(microseconds=1)
 REVIEWER: str = "code-review-subagent"
@@ -48,6 +49,26 @@ class Interval:
     end_us: int
     category: str
     sources: list[str]
+
+
+def review_counts(
+    verdicts: list[tuple[str, str, bool]],
+) -> tuple[int | None, int | None]:
+    # Match economics_review_event_summary: bridge a legacy coordinate only
+    # when it identifies at most one explicit event.
+    events: dict[str, set[str]] = defaultdict(set)
+    for event, coordinate, _ in verdicts:
+        if coordinate and event:
+            events[coordinate].add(event)
+    rounds: dict[tuple[str, str], bool] = {}
+    for event, coordinate, failed in verdicts:
+        if not event:
+            if not coordinate or len(events[coordinate]) > 1:
+                return None, None
+            event = next(iter(events[coordinate]), "")
+        key = ("event", event) if event else ("legacy", coordinate)
+        rounds[key] = failed or rounds.get(key, False)
+    return len(rounds), sum(rounds.values())
 
 
 def tool_category(data: Row) -> str | None:
@@ -92,6 +113,12 @@ class Report:
     starts: dict[str, Point] = field(default_factory=dict)
     incidents: list[Row] = field(default_factory=list)
     unplaced: list[Row] = field(default_factory=list)
+    resumes: dict[str, Point] = field(default_factory=dict)
+    cost: dict[str, Row | None] = field(default_factory=dict)
+    verdict_sources: list[str] = field(default_factory=list)
+    rounds: int | None = None
+    failed_rounds: int | None = None
+    first_pass: bool | None = None
 
     def wall_time(self) -> Row:
         elapsed = self.end - self.start
@@ -110,14 +137,37 @@ class Report:
             if category == "unknown":
                 unknown.append([left, right])
         attributed = elapsed - totals["unknown"]
+        confirmed = any(i["confirmed"] for i in self.incidents)
         return dict(
             elapsed_us=elapsed,
             attributed_us=attributed,
+            confirmed_avoidable_us=totals["avoidable_handoff"] if confirmed else None,
+            confidence="limited" if unknown or self.exclusions else "fully covered",
             wall_us=totals,
             unknown_intervals_us=unknown,
             coverage_percent=100 * attributed / elapsed,
             meets_95_percent=100 * attributed >= 95 * elapsed,
         )
+
+    def ci_job(self, path: Path) -> None:
+        try:
+            job = json.loads(path.read_bytes())
+            if not isinstance(job, dict) or job.get("status") != "completed":
+                raise ValueError
+            start = timestamp(job["started_at"])
+            end = timestamp(job["completed_at"])
+            if end > self.end or end < start or end < self.start:
+                raise ValueError
+        except KeyError, TypeError, ValueError, OverflowError:
+            self.exclusions["ci-job"] = "invalid, incomplete or out-of-window job"
+            return
+        self.add("ci", Point(start, "ci-job"), Point(end, "ci-job"))
+        if (
+            type(job.get("run_attempt")) is int
+            and job["run_attempt"] == 1
+            and job.get("conclusion") in ("success", "failure")
+        ):
+            self.first_pass = job["conclusion"] == "success"
 
     def sensors(self, path: Path, name: str) -> None:
         # sensors.tsv has elapsed time but no absolute start or end.
@@ -170,12 +220,37 @@ class Report:
             )
 
     def trace(self, path: Path) -> None:
+        verdicts = []
+        observed = False
+        outcomes_known = True
         for point, row in self.rows(path, "trace"):
             if row.get("harness.issue") != self.issue or row.get("schema_version") != 1:
                 self.exclusions[point.source] = "different issue or trace version"
                 continue
             step = row.get("harness.lifecycle_step")
             tool = str(row.get("gen_ai.tool.name", ""))
+            if point.at >= self.start:
+                observed = True
+                if step == "review_verdict":
+                    event = row.get("harness.review_event_id")
+                    sha = row.get("harness.reviewed_sha")
+                    mode = row.get("harness.review_mode")
+                    coordinate = ""
+                    if (
+                        isinstance(sha, str)
+                        and sha
+                        and mode in ("full", "concise", "repair")
+                    ):
+                        coordinate = f"{sha}:{mode}"
+                    outcome = row.get("harness.outcome")
+                    outcomes_known &= outcome in ("pass", "fail")
+                    failed = outcome == "fail" and row.get(
+                        "harness.actionable"
+                    ) not in ("false", False)
+                    verdicts.append(
+                        (event if isinstance(event, str) else "", coordinate, failed)
+                    )
+                    self.verdict_sources.append(point.source)
             if step in ("preflight", "review_gate_approve") or tool.startswith(
                 ("review-gate.", "check-feature-list")
             ):
@@ -188,6 +263,10 @@ class Report:
                     )
                     continue
             self.exclusions[point.source] = "no measured activity interval"
+        if observed:
+            self.rounds, self.failed_rounds = review_counts(verdicts)
+            if not outcomes_known:
+                self.failed_rounds = None
 
     def worker(self, path: Path, name: str) -> None:
         session = path.with_name("id")
@@ -196,20 +275,37 @@ class Report:
             if path.name == "log.jsonl" and session.is_file()
             else name
         )
-        beginnings: dict[tuple[str, str, str], list[tuple[Point, str, str]]] = (
-            defaultdict(list)
-        )
-        endings: dict[tuple[str, str, str], list[tuple[Point, str, str]]] = defaultdict(
-            list
-        )
+        beginnings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
+        endings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
+        attempt = 0
+        usage: list[tuple[Point, int, str]] = []
         for point, row in self.rows(path, name):
             data = row.get("data")
             if not isinstance(data, dict):
                 continue
             kind = row.get("type")
             if kind in ("session.start", "session.resume"):
+                attempt += 1
                 if isinstance(value := data.get("sessionId"), str) and value:
                     identity = value
+                self.resumes[point.source] = point
+                continue
+            if kind in ("session.usage_checkpoint", "session.compaction_complete"):
+                details: object = data
+                if kind == "session.compaction_complete":
+                    counters = data.get("copilotUsage")
+                    details = (
+                        counters.get("tokenDetails")
+                        if isinstance(counters, dict)
+                        else None
+                    )
+                counter = (
+                    details.get("totalNanoAiu") if isinstance(details, dict) else None
+                )
+                if type(counter) is int and counter >= 0:
+                    usage.append((point, counter, identity))
+                else:
+                    self.exclusions[point.source] = "missing or invalid usage"
                 continue
             call = data.get("toolCallId")
             agent = str(row.get("agentId") or "")
@@ -217,8 +313,8 @@ class Report:
                 if kind == "subagent.started" and data.get("agentName") == REVIEWER:
                     self.exclusions[point.source] = "missing reviewer call"
                 continue
-            review = (identity, "review", call)
-            tool = (identity, "tool", call)
+            review = (identity, attempt, "review", call)
+            tool = (identity, attempt, "tool", call)
             if kind == "subagent.started" and data.get("agentName") == REVIEWER:
                 beginnings[review].append((point, "independent_review", agent))
             elif kind in (
@@ -236,6 +332,21 @@ class Report:
                 endings[tool].append((point, kind, agent))
                 if data.get("success") is False:
                     endings[review].append((point, "failed tool", agent))
+
+        self.cost[name] = None
+        usage.sort()
+        baseline = [sample for sample in usage if sample[0].at <= self.start]
+        if baseline and usage[-1][0].at > self.start:
+            samples = usage[len(baseline) - 1 :]
+            if all(
+                a[2] == b[2] and a[1] <= b[1] for a, b in itertools.pairwise(samples)
+            ):
+                self.cost[name] = dict(
+                    nano_aiu_delta=samples[-1][1] - samples[0][1],
+                    sources=[samples[0][0].source, samples[-1][0].source],
+                )
+            else:
+                self.exclusions[name] = "usage counter or session reset"
 
         for key, starts in beginnings.items():
             first, category, reviewer = starts[0]
@@ -256,16 +367,17 @@ class Report:
             self.add(category, first, last)
             if outcome in ("subagent.failed", "failed tool") and first.at <= last.at:
                 # Match the process observer's Session.attempt(), not its display label.
-                token = f"{key[0]}:{key[2]}:{first.at / 1_000_000}"
+                token = f"{key[0]}:{key[3]}:{first.at / 1_000_000}"
                 self.failures[hashlib.sha256(token.encode()).hexdigest()[:16]] = last
 
     def interruptions(self, args: argparse.Namespace) -> None:
         alerts: dict[str, Point] = {}
+        exits: set[str] = set()
         if args.alerts:
             with args.alerts.open() as stream:
                 for line, text in enumerate(stream, 1):
                     match = re.match(
-                        rf"(\S+) #{self.issue} Review interrupted .* · incident ([a-f0-9]{{16}})$",
+                        rf"(\S+) #{self.issue} (Review interrupted|Worker exited) .* · incident ([a-f0-9]{{16}})$",
                         text,
                     )
                     if not match:
@@ -277,19 +389,24 @@ class Report:
                         self.exclusions[ref] = "invalid alert clock"
                         continue
                     if self.start <= observed <= self.end:
-                        alerts[match[2]] = min(
-                            alerts.get(match[2], Point(observed, ref)),
-                            Point(observed, ref),
+                        if match[2] == "Worker exited":
+                            exits.add(match[3])
+                        observation = Point(observed, ref)
+                        alerts[match[3]] = min(
+                            alerts.get(match[3], observation), observation
                         )
-        for incident, stop in self.failures.items():
+        for incident in sorted(self.failures.keys() | exits):
+            stop = self.failures.get(incident)
             alert = alerts.get(incident)
-            if stop.at < self.start and not alert:
+            if stop and stop.at < self.start and not alert:
                 continue
-            sources = [stop.source]
+            sources = [stop.source] if stop else []
             detection = recovery = None
-            if alert and alert.at >= stop.at:
-                detection = alert.at - stop.at
+            confirmed = False
+            if alert and (not stop or alert.at >= stop.at):
+                detection = alert.at - stop.at if stop else None
                 sources.append(alert.source)
+                starts = self.resumes if incident in exits else self.starts
                 refs = [
                     ref
                     for key, _, ref in (item.partition("=") for item in args.recovery)
@@ -297,12 +414,13 @@ class Report:
                 ]
                 if (
                     len(refs) == 1
-                    and (retry := self.starts.get(refs[0]))
+                    and (retry := starts.get(refs[0]))
                     and retry.at >= alert.at
                 ):
                     recovery = retry.at - alert.at
                     sources.append(retry.source)
                     if incident in args.avoidable:
+                        confirmed = True
                         self.add(
                             "avoidable_handoff",
                             alert,
@@ -318,11 +436,12 @@ class Report:
             self.incidents.append(
                 dict(
                     sources=sources,
+                    confirmed=confirmed,
                     termination_to_detection_us=detection,
                     detection_to_recovery_us=recovery,
                 )
             )
-        for key in alerts.keys() - self.failures.keys():
+        for key in alerts.keys() - self.failures.keys() - exits:
             self.exclusions[alerts[key].source] = "no matching termination"
 
 
@@ -336,6 +455,7 @@ def main() -> None:
     parser.add_argument("--events", action="append", default=[], type=Path)
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--alerts", type=Path)
+    parser.add_argument("--ci-job", type=Path)
     parser.add_argument("--sensors", action="append", default=[], type=Path)
     parser.add_argument(
         "--recovery", action="append", default=[], metavar="INCIDENT=workerN:LINE"
@@ -350,6 +470,8 @@ def main() -> None:
     try:
         if args.trace:
             report.trace(args.trace)
+        if args.ci_job:
+            report.ci_job(args.ci_job)
         for n, path in enumerate(args.events, 1):
             report.worker(path, f"worker{n}")
         for n, path in enumerate(args.sensors, 1):
@@ -360,6 +482,7 @@ def main() -> None:
     print(
         json.dumps(
             dict(
+                producer="delivery_timing.v1",
                 issue=report.issue,
                 start=(EPOCH + report.start * MICROSECOND).isoformat(),
                 end=(EPOCH + report.end * MICROSECOND).isoformat(),
@@ -368,6 +491,19 @@ def main() -> None:
                 unplaced_sensors=report.unplaced,
                 evidence=[asdict(span) for span in sorted(report.evidence)],
                 incidents=report.incidents,
+                recovery_interventions=len(
+                    {
+                        i["sources"][-1]
+                        for i in report.incidents
+                        if i["detection_to_recovery_us"] is not None
+                    }
+                )
+                or None,
+                review_rounds=report.rounds,
+                actionable_failed_rounds=report.failed_rounds,
+                verdict_sources=report.verdict_sources,
+                first_pass_ci=report.first_pass,
+                cost=report.cost or None,
                 exclusions=report.exclusions,
             ),
             indent=2,

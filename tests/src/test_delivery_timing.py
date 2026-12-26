@@ -115,6 +115,8 @@ def test_correlated_review_and_confirmed_restart(tmp_path: Path) -> None:
     incident = report["incidents"][0]
     assert incident["termination_to_detection_us"] == 2_000_000
     assert incident["detection_to_recovery_us"] == 5_000_000
+    assert report["confirmed_avoidable_us"] == 5_000_000
+    assert report["recovery_interventions"] == 1
     assert [(row["category"], row["sources"]) for row in report["evidence"]] == [
         ("implementation", ["worker1:2", "worker1:3"]),
         ("validation", ["trace:1"]),
@@ -126,10 +128,12 @@ def test_correlated_review_and_confirmed_restart(tmp_path: Path) -> None:
         ("dependency_wait", ["worker1:12", "worker1:13"]),
         ("owner_wait", ["worker1:14", "worker1:15"]),
     ]
+    unconfirmed = run(tmp_path, *args)
     assert not any(
-        row["category"] == "avoidable_handoff"
-        for row in run(tmp_path, *args)["evidence"]
+        row["category"] == "avoidable_handoff" for row in unconfirmed["evidence"]
     )
+    assert unconfirmed["confirmed_avoidable_us"] is None
+    assert unconfirmed["unknown_intervals_us"] == [[15_000_000, 22_000_000]]
 
 
 @pytest.mark.parametrize("observed,meets", [(94, False), (95, True), (96, True)])
@@ -222,6 +226,8 @@ def test_missing_reviewer_and_unplaced_sensor_are_not_downtime(tmp_path: Path) -
     assert report["unknown_intervals_us"] == [[3_000_000_000, 3_060_000_000]]
     assert report["wall_us"]["avoidable_handoff"] == 0
     assert report["wall_us"]["independent_review"] == 0
+    assert report["review_rounds"] == 1
+    assert report["actionable_failed_rounds"] is None
     assert report["exclusions"]["worker1:6"] == "clock reversed"
     assert report["exclusions"]["worker1:4"] == "after observation"
     assert report["exclusions"]["worker1:3"] == "missing or ambiguous terminal"
@@ -229,3 +235,122 @@ def test_missing_reviewer_and_unplaced_sensor_are_not_downtime(tmp_path: Path) -
     assert report["unplaced_sensors"] == [
         {"source": "sensors1:2", "elapsed_ms": 43321, "exit_status": 1}
     ]
+    assert report["confidence"] == "limited"
+    assert report["first_pass_ci"] is None
+    assert report["recovery_interventions"] is None
+    assert report["cost"]["worker1"] is None
+
+
+def test_signal_windows_identity_and_measured_zero(tmp_path: Path) -> None:
+    verdict = {
+        "schema_version": 1,
+        "span": "agent",
+        "timestamp": stamp(40),
+        "harness.issue": 42,
+        "harness.version": "0.1.0",
+        "harness.lifecycle_step": "review_verdict",
+        "harness.review_mode": "full",
+        "harness.reviewed_sha": "a" * 40,
+        "harness.outcome": "fail",
+        "harness.summary": "PRIVATE",
+    }
+    variants: list[dict[str, object]] = [
+        {"harness.review_event_id": "first"},
+        {},  # same SHA and mode bridge to first
+        {
+            "harness.review_event_id": "second",
+            "harness.review_mode": "repair",
+            "harness.actionable": "false",
+        },
+        {"harness.review_event_id": "late", "timestamp": stamp(61)},
+        {"harness.review_event_id": "other", "harness.issue": 41},
+    ]
+    (tmp_path / "trace").write_text(
+        "\n".join(json.dumps(verdict | changes) for changes in variants)
+    )
+    (tmp_path / "log").write_text(
+        "\n".join(
+            [
+                event(0, "session.usage_checkpoint", "", totalNanoAiu=800),
+                event(
+                    42,
+                    "session.compaction_complete",
+                    "",
+                    copilotUsage={"tokenDetails": {"totalNanoAiu": 800}},
+                ),
+                event(62, "session.usage_checkpoint", "", totalNanoAiu=1000),
+            ]
+        )
+    )
+    job = {
+        "started_at": stamp(1),
+        "completed_at": stamp(51),
+        "status": "completed",
+        "run_attempt": 1,
+        "conclusion": "failure",
+    }
+    (tmp_path / "job").write_text(json.dumps(job))
+    args = ("--trace", "trace", "--events", "log", "--ci-job", "job")
+
+    report = run(tmp_path, *args)
+
+    assert report["review_rounds"] == 2
+    assert report["actionable_failed_rounds"] == 1
+    assert report["cost"]["worker1"] == {
+        "nano_aiu_delta": 0,
+        "sources": ["worker1:1", "worker1:2"],
+    }
+    assert report["first_pass_ci"] is False
+    assert report["wall_us"]["ci"] == 50_000_000
+    assert report["wall_us"]["independent_review"] == 0
+
+    with (tmp_path / "trace").open("a") as stream:
+        stream.write("\n" + json.dumps(verdict | {"harness.review_event_id": "third"}))
+    with (tmp_path / "log").open("a") as stream:
+        stream.write("\n" + event(23, "session.usage_checkpoint", "", totalNanoAiu=5))
+    (tmp_path / "job").write_text(
+        json.dumps(job | {"run_attempt": 2, "conclusion": "success"})
+    )
+    ambiguous = run(tmp_path, *args)
+    assert ambiguous["review_rounds"] is None
+    assert ambiguous["first_pass_ci"] is None
+    assert ambiguous["cost"]["worker1"] is None
+
+
+def test_worker_exit_has_detection_but_no_precise_stop_clock(tmp_path: Path) -> None:
+    (tmp_path / "alerts").write_text(
+        f"{stamp(17)} #42 Worker exited without handoff · coordinator to investigate · incident {INCIDENT}\n"
+    )
+    (tmp_path / "log").write_text(event(20, "session.resume", "", sessionId=SESSION))
+    report = run(
+        tmp_path,
+        "--alerts",
+        "alerts",
+        "--events",
+        "log",
+        "--recovery",
+        f"{INCIDENT}=worker1:1",
+    )
+    assert report["incidents"][0]["termination_to_detection_us"] is None
+    assert report["incidents"][0]["detection_to_recovery_us"] == 3_000_000
+    assert report["confirmed_avoidable_us"] is None
+    assert report["wall_us"]["unknown"] == 60_000_000
+
+
+def test_resume_does_not_join_old_calls_or_duplicate_interventions(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "log").write_text(
+        "\n".join(
+            [
+                event(0, "session.start", "", sessionId=SESSION),
+                event(1, "tool.execution_start", "orphan", name="edit_file"),
+                event(20, "session.resume", "", sessionId=SESSION),
+                event(22, "tool.execution_complete", "orphan"),
+                *tool(23, 30, "next", "Wait for CI"),
+            ]
+        )
+    )
+    report = run(tmp_path, "--events", "log", "--events", "log")
+    assert report["unknown_intervals_us"] == [[0, 23_000_000], [30_000_000, 60_000_000]]
+    assert report["recovery_interventions"] is None
