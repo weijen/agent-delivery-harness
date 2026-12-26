@@ -2,6 +2,82 @@
 
 <!-- version list -->
 
+## v0.65.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#614**: Use configured uv feeds locally
+  ([#694](https://github.com/weijen/agent-delivery-harness/pull/694),
+  [`6e0446c`](https://github.com/weijen/agent-delivery-harness/commit/6e0446cca818742fdbcd20d76e48aafb7830a8e1))
+
+- **#681**: Compare live and replayed cards
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Read every relationship page
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Reject missing open issue status
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Resume partial board setup
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Scope the live board sensor
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Verify complete project listings
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Verify created item identities
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#697**: Size sensor parallelism by default
+  ([#699](https://github.com/weijen/agent-delivery-harness/pull/699),
+  [`5367c7b`](https://github.com/weijen/agent-delivery-harness/commit/5367c7b1702a2d5ab11c65ec24609516da3c7004))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.64.1
+  ([`b964dc3`](https://github.com/weijen/agent-delivery-harness/commit/b964dc3fdbddc7559a6e24da39300b8ecb5a9386))
+
+### Documentation
+
+- **#681**: Report measured board sync costs
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+### Features
+
+- **#681**: Add shared board translators
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Share project sync across entrypoints
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Sync GitHub project status
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+- **#681**: Sync issue status and dependencies to GitHub Projects
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+### Testing
+
+- **#681**: Protect project reconciliation
+  ([#698](https://github.com/weijen/agent-delivery-harness/pull/698),
+  [`31af3d7`](https://github.com/weijen/agent-delivery-harness/commit/31af3d7fb40cd6ffed010d4c9e961459429f3fa4))
+
+
 ## v0.64.1 (2026-12-25)
 
 ### Bug Fixes
