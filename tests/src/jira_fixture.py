@@ -6,6 +6,7 @@ import os
 import runpy
 import sys
 from pathlib import Path
+from typing import TypedDict
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/project_status_jira"
@@ -51,9 +52,22 @@ def seed_relations(tmp: Path) -> None:
     state.write_text(json.dumps({"items": items}))
 
 
+class DocumentNode(TypedDict, total=False):
+    content: list["DocumentNode"]
+    marks: list[dict[str, dict[str, str]]]
+
+
+class JiraFields(TypedDict):
+    summary: str
+    status: dict[str, str]
+    parent: dict[str, str]
+    issuelinks: list[dict[str, dict[str, str]]]
+    description: DocumentNode
+
+
 def jira_observation(
-    fields: dict, mapping: dict[str, str], urls: dict[str, str]
-) -> dict:
+    fields: JiraFields, mapping: dict[str, str], urls: dict[str, str]
+) -> dict[str, object]:
     source, pr = [
         p["content"][0]["marks"][0]["attrs"]["href"]
         for p in fields["description"]["content"]
