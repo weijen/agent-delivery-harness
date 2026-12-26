@@ -88,6 +88,38 @@ def candidate(number):
     return branch, git("rev-parse", "HEAD")
 
 
+def retained_candidate(number, initial, target):
+    branch, sha = candidate(number)
+    if initial is not None and initial != (branch, sha):
+        raise Hold("worker branch or revision changed during dispatch")
+    trace = target / "trace.jsonl"
+    prepared = None
+    if trace.exists():
+        with trace.open("rb") as stream:
+            for _, row in activity["records"](stream):
+                if (
+                    row.get("harness.issue") == number
+                    and row.get("gen_ai.tool.name") == "create-pr.prepare"
+                    and row.get("harness.outcome") == "pass"
+                ):
+                    prepared = row.get("harness.commit", "")
+    if initial is None:
+        # A new worker normally creates the worktree after the launcher starts it.
+        path = (
+            Path(".worktrees") / target.name / ".copilot-tracking/issues" / target.name
+        )
+        saved = json.loads((path / "feature_list.json").read_text())
+        if saved["issue"] != number or saved["branch"] != branch or not prepared:
+            raise Hold("no retained branch and candidate evidence")
+    if prepared is not None and (
+        not isinstance(prepared, str)
+        or not re.fullmatch("[0-9a-f]{7,40}", prepared)
+        or not sha.startswith(prepared)
+    ):
+        raise Hold("prepared revision changed")
+    return branch, sha
+
+
 def next_step(repo, branch, sha, observation):
     pulls = github(
         "pr",
@@ -200,6 +232,9 @@ def run(folder, repo, args):
             raise Hold("check pause or existing recovery claim before starting")
         instructions = authority(repo, parent, number)
         require_no_peer(sid)
+        initial = (
+            candidate(number) if (Path(".worktrees") / target.name).exists() else None
+        )
         log = folder / "log.jsonl"
         offset = log.stat().st_size
         # A replayed ready label is not a fresh instruction, even before a retry.
@@ -218,7 +253,7 @@ def run(folder, repo, args):
         if -result not in CRASHES:
             raise Hold("exit is not a confirmed crash; check owner intent")
 
-        branch, sha = candidate(number)
+        branch, sha = retained_candidate(number, initial, target)
         history = activity["Session"](sid)
         with log.open("rb") as stream:
             stream.seek(offset)
@@ -253,7 +288,7 @@ def run(folder, repo, args):
         if (
             (folder / "id").read_text().strip() != sid
             or log.stat().st_size != history.offset
-            or candidate(number) != (branch, sha)
+            or retained_candidate(number, initial, target) != (branch, sha)
             or (folder / "pause").exists()
         ):
             raise Hold("session, candidate or owner direction changed")

@@ -141,6 +141,8 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "ambiguous",
         "partial",
         "foreign",
+        "branch-drift",
+        "prepared-drift",
         "owner_change",
         "outage",
         "refuse",
@@ -232,6 +234,27 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
             elif scenario == "dirty":
                 (launcher / ".worktrees/issue-02/retained.txt").write_text(
                     "keep this edit"
+                )
+            elif scenario == "branch-drift":
+                subprocess.run(
+                    ["git", "switch", "-qc", "feature/issue-02-other"],
+                    cwd=launcher / ".worktrees/issue-02",
+                    check=True,
+                )
+            elif scenario == "prepared-drift":
+                tracking = launcher / ".copilot-tracking/issues/issue-02"
+                tracking.mkdir(parents=True)
+                (tracking / "trace.jsonl").write_text(
+                    json.dumps(
+                        {
+                            "timestamp": "2026-01-01T00:00:00Z",
+                            "harness.issue": 2,
+                            "harness.commit": "abcdef1",
+                            "gen_ai.tool.name": "create-pr.prepare",
+                            "harness.outcome": "pass",
+                        }
+                    )
+                    + "\n"
                 )
             elif scenario == "pause":
                 (worker / "pause").touch()
