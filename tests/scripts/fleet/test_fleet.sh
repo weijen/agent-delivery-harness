@@ -298,6 +298,8 @@ step_1() {
 }
 step_2() {
   tool 3 'git diff' 'Inspect work'
+  echo '{"type":"tool.execution_complete","timestamp":"1970-01-01T00:18:49Z","data":{"toolCallId":"1030"}}' >>"$W/box/fleet-project-4/fleet/log.jsonl"
+  tool 4 'sleep 900' 'Wait for final gate'
   echo '{"type":"tool.execution_complete","timestamp":"1970-01-01T00:18:49Z","data":{"toolCallId":"1030"}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
   echo '{"type":"tool.execution_start","timestamp":"1970-01-01T00:18:50Z","data":{"toolName":"read_bash","toolCallId":"read","arguments":{"delay":120}}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
   echo 1160 >"$W/clock"
@@ -309,15 +311,19 @@ step_3() {
   "$W_ROOT/scripts/fleet.sh" status 1 >"$W/status"
 }
 step_4() { tool 2 'git status' 'Check changes'; tool 2 'sleep 300' 'Wait for CI'; echo 1330 >"$W/clock"; }
-step_6() { echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
+step_5() { cp "$W/out" "$W/early"; echo 1931 >"$W/clock"; }
+step_6() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/late"; echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
 SH
 FLEET_WAIT_MINUTES=2 fleet run 1 || fail "wait reporting interrupted work"
-for output in "$W/out" "$W/status"; do
+for output in "$W/early" "$W/status"; do
   grep -Ei '#1 .*2 min.*workers' "$output" >/dev/null || fail "missing orchestrator wait"
   grep -Ei '#2 .*2 min.*free CPU' "$output" >/dev/null || fail "missing worker wait"
   if grep -Ei '#[34] .* min.*(tests|gate)' "$output"; then fail "active work or budgeted gate reported"; fi
 done
-[ "$(grep -Ec '#[0-9]+ waiting ' "$W/out")" = 3 ] || fail "expected one report per wait episode"
+for output in "$W/out" "$W/late"; do
+  grep -Eq '#4 waiting .*final gate' "$output" || fail "missing over-budget wait"
+done
+[ "$(grep -Ec '#[0-9]+ waiting ' "$W/out")" = 4 ] || fail "expected one report per wait episode"
 grep -Eq '#2 waiting .*CI' "$W/out" || fail "new wait not reported"
 expect_started 1 1; expect_started 2 1
 

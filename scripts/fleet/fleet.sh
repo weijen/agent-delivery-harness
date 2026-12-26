@@ -156,14 +156,15 @@ last_message() { # <issue>
 
 report_wait() { # <issue> <run|status>
   local file="${STATE}/$1.wait" since reason now elapsed previous=0 reported=0 last=0 latest gate=false
-  local saved="" done_waiting
-  if [ -s "$file" ]; then read -r previous last reported gate saved <"$file" || return 0; fi
+  local saved="" done_waiting=false
+  if [ -s "$file" ]; then read -r previous last reported gate done_waiting saved <"$file" || return 0; fi
   # Keep the start across the rolling event window. Any intervening work
   # starts a new episode, even if the agent waits again before the next poll.
   IFS=$'\t' read -r since latest gate done_waiting reason < <(events "$1" 'tool.execution_(start|complete)' | jq -Rnr \
-    --argjson previous "$previous" --argjson last "$last" --argjson gate "$gate" --arg saved "$saved" '
+    --argjson previous "$previous" --argjson last "$last" --argjson gate "$gate" \
+    --argjson completed "$done_waiting" --arg saved "$saved" '
     reduce (inputs | fromjson? | select(.agentId == null)) as $event
-      ({since:$previous,latest:$last,gate:$gate,reason:$saved};
+      ({since:$previous,latest:$last,gate:$gate,reason:$saved,done:$completed};
         ($event.timestamp | strings | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601?) as $time |
         ($event.data.arguments // {}) as $args |
         ($args.description // "") as $desc |
@@ -176,14 +177,14 @@ report_wait() { # <issue> <run|status>
         elif $event.data.toolName == "read_bash" and .since != 0 then .
         elif ($cmd | test("^\\s*sleep\\s+[0-9]")) or
              ($desc | test("^wait(ing)? (for|until) "; "i")) then
-          if .since == 0 or .gate then {since:$time} else . end |
+          if .since == 0 then .since = $time else . end |
           .reason = (if $desc != "" then $desc else "sleep" end)
         else {since:0} end |
         if $event.type == "tool.execution_start" and $time >= $last then
           .latest = $time | .id = $event.data.toolCallId | .done = false
         else . end)
     | [.since,.latest,(.gate // false),(.done // false),
-      ((.reason // "") | gsub("[[:cntrl:]]";" ") | .[0:120])] | @tsv') || return 0
+      ((.reason // "") | gsub("[[:cntrl:]]";" ") | .[0:120])] | join("\t")') || return 0
   if [ "$since" = 0 ]; then
     if [ "$2" = run ] && [ -f "$file" ]; then rm -f "$file"; fi
     return 0
@@ -201,7 +202,9 @@ report_wait() { # <issue> <run|status>
       reported=1
     fi
   fi
-  if [ "$2" = run ]; then printf '%s %s %s %s %s\n' "$since" "$latest" "$reported" "$gate" "$reason" >"$file"; fi
+  if [ "$2" = run ]; then
+    printf '%s %s %s %s %s %s\n' "$since" "$latest" "$reported" "$gate" "$done_waiting" "$reason" >"$file"
+  fi
 }
 
 update_board() { # <changed children> — lines of: number, status, url
