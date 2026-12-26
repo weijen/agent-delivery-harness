@@ -77,8 +77,10 @@ text { fill:var(--cp-text); font-weight:600 }
 .note,.number { font-size:13px; font-weight:400; fill:var(--cp-text-muted) }
 .number { text-anchor:end }
 .state { font-size:14px; text-decoration:underline 3px var(--ink); text-underline-offset:4px }
-polyline { stroke:var(--cp-text-soft); stroke-width:2; fill:none; stroke-linejoin:round }
-path { fill:var(--cp-text-soft) }
+.done { color:var(--cp-success) }
+.open { color:var(--cp-border-strong) }
+polyline { stroke:currentColor; stroke-width:2; fill:none; stroke-linejoin:round }
+path { fill:currentColor }
 ul { list-style:none; padding:0; display:grid; gap:12px;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
 li { padding:16px; line-height:1.6; background:var(--cp-surface); border-radius:16px; overflow-wrap:anywhere }

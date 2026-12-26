@@ -146,7 +146,11 @@ def test_watch(tmp_path: Path) -> None:
         refresh = re.search(r'http-equiv="refresh" content="(\d+)"', page)
         assert refresh and 0 < seconds <= 120 - int(refresh[1])
         if calls:
-            assert "p0n1 --> p0n5" not in graph and "p0n1 --&gt; p0n5" not in page
+            assert "p0n1 --> p0n5" in graph and "p0n1 --&gt; p0n5" in page
+            assert "Waits for #35;1" not in graph.split("subgraph p1")[0]
+            assert "Waits for #35;2" in graph
+            svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+            assert {e.get("class") for e in svg.findall("polyline")} == {"done", "open"}
             assert "Read maps<br/>Done" in graph
             raise StopIteration
         calls.append(seconds)

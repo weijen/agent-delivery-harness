@@ -35,6 +35,7 @@ class Node:
     number: int
     name: str
     status: str
+    prerequisites: list[int]
     waits: list[int]
     action: str = ""
 
@@ -55,23 +56,24 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         name = (
             names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
         )
-        nodes[n] = Node(n, " ".join(name.split()), status, sorted(set(waits)))
+        nodes[n] = Node(n, " ".join(name.split()), status, sorted(set(waits)), [])
     for node in nodes.values():
         node.waits = [
-            w for w in node.waits if w not in nodes or nodes[w].status != "Done"
+            w for w in node.prerequisites if w not in nodes or nodes[w].status != "Done"
         ]
         if node.status == "Done":
             node.waits = []
         elif node.waits:
             node.status = "Waiting"
-    graph = {n: node.waits for n, node in sorted(nodes.items())}
+    graph = {n: node.prerequisites for n, node in sorted(nodes.items())}
     while True:
         try:
             order = list(TopologicalSorter(graph).static_order())
             return {n: nodes[n] for n in order if n in nodes}
         except CycleError as exc:
             for n in exc.args[1]:
-                nodes[n].status = "Dependency loop"
+                if nodes[n].status != "Done":
+                    nodes[n].status = "Dependency loop"
                 graph[n] = []
 
 
@@ -83,14 +85,18 @@ def mermaid(text: str) -> str:
 
 def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str]) -> str:
     graph.append(f'subgraph {prefix}["{mermaid(project)}"]')
-    edges = [(w, n) for n, node in nodes.items() for w in node.waits if w in nodes]
+    edges = [
+        (w, n) for n, node in nodes.items() for w in node.prerequisites if w in nodes
+    ]
     degree = Counter(n for edge in edges for n in edge)
     ports: dict[int, int] = {}
-    svg = [
-        f'<title>{escape(project)}</title><defs><marker id="{prefix}tip" '
+    svg = [f"<title>{escape(project)}</title>"]
+    svg.extend(
+        f'<defs><marker id="{prefix}{state}" class="{state}" '
         'markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
         '<path d="M0 0L6 3L0 6Z"/></marker></defs>'
-    ]
+        for state in ("done", "open")
+    )
     # Walk back from each outcome so independent chains occupy contiguous rows.
     order: dict[int, None] = {}
     for end in reversed(nodes):
@@ -99,7 +105,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             current = stack.pop()
             if current not in order:
                 order[current] = None
-                stack.extend(w for w in nodes[current].waits if w in nodes)
+                stack.extend(w for w in nodes[current].prerequisites if w in nodes)
     y = 8
     for n in reversed(order):
         node = nodes[n]
@@ -165,8 +171,9 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             pattern += f"{cut - start - 4} 8 "
             start = cut + 4
         dash = f' stroke-dasharray="{pattern}{length} 0"' if cuts else ""
+        state = "done" if nodes[source].status == "Done" else "open"
         svg.append(
-            f'<polyline aria-label="{escape(edge)}" marker-end="url(#{prefix}tip)"{dash} '
+            f'<polyline aria-label="{escape(edge)}" class="{state}" marker-end="url(#{prefix}{state})"{dash} '
             f'points="328,{a} {lane},{a} {lane},{b} 328,{b}"/>'
         )
     graph.append("end")
