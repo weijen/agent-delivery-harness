@@ -90,6 +90,14 @@ cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "gh $*" >>"$W/calls"
+if [ "$1 $2" = "auth token" ]; then cat "$W/token"; exit; fi
+if [ "$1 $2" = "api user" ]; then echo fixture; exit; fi
+if [ "$1 $2" = "api repos/example/project/issues/1" ] && [ -f "$W/token" ] &&
+  { [ "${GH_TOKEN:-}" != "$(cat "$W/token")" ] || [ -e "$W/rejected" ]; }; then
+  echo "gh: Bad credentials (HTTP 401) ${GH_TOKEN:-}" >&2
+  echo '{"message":"Bad credentials"}'
+  exit 1
+fi
 if [ -e "$W/github-down" ]; then echo "API rate limit exceeded" >&2; exit 1; fi
 case "$1 $2" in
   "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
@@ -271,6 +279,28 @@ expect_review_model() {
     fail "a session did not receive review model $1"
   fi
 }
+
+new_world
+mkdir -p "$W_ROOT/scripts/lib"
+cp "$ROOT/scripts/lib/github-identity-lib.sh" "$W_ROOT/scripts/lib/"
+echo HARNESS_GIT_EMAIL=fixture@example.invalid >>"$W_ROOT/.github/harness-identity.env"
+echo synthetic-first >"$W/token"
+issue 2 open 0 ready
+steps <<'SH'
+step_1() { echo synthetic-second >"$W/token"; }
+step_2() { touch "$W/rejected"; }
+step_3() { rm "$W/rejected"; ends 1; ends 2; echo closed >"$W/parent"; }
+SH
+fleet run 1 || fail "renewal interrupted launcher"
+expect_started 2 1
+[ "$(grep -c '^gh auth token ' "$W/calls")" = 3 ] || fail "expected startup and one refresh per rejection"
+[ "$(grep -c '^gh api repos/example/project/issues/1$' "$W/calls")" = 7 ] || fail "expected one retry per 401"
+grep -Ei 'invalid.*login.*gh auth login' "$W/out" >/dev/null || fail "missing login advice"
+if grep -Eq 'synthetic-|GitHub did not answer' "$W/out" "$W_ROOT/.copilot-tracking/fleet/1/events.log"; then
+  fail "credential disclosed or login mistaken for outage"
+fi
+rm "$W_ROOT/scripts/lib/github-identity-lib.sh"
+echo HARNESS_GH_ACCOUNT=fixture >"$W_ROOT/.github/harness-identity.env"
 
 # --- A complete parent: parallel, blocked, stopped, continued, closed --------------
 new_world
