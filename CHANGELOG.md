@@ -2,6 +2,38 @@
 
 <!-- version list -->
 
+## v0.70.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#711**: Place blockers before dependent cards
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.69.1
+  ([`e0a9f4c`](https://github.com/weijen/agent-delivery-harness/commit/e0a9f4c586af105cd4a052579f7f8bfd8d11ae62))
+
+### Features
+
+- **#707**: Make a private video recap of a day
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#710**: Replay GitHub history for owner recaps
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#711**: Render historical status frames
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+- **#712**: Narrate private day recaps
+  ([#719](https://github.com/weijen/agent-delivery-harness/pull/719),
+  [`e754e5f`](https://github.com/weijen/agent-delivery-harness/commit/e754e5ff42b2827a2a49a64fd0a1194eb496838e))
+
+
 ## v0.69.1 (2026-12-26)
 
 ### Bug Fixes
