@@ -255,11 +255,22 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
     esac
   done < <(compgen -e)
   diagnostics_init "$scope" "$label"
-  concurrency="${HARNESS_SENSOR_CONCURRENCY:-1}"
+  concurrency="${HARNESS_SENSOR_CONCURRENCY:-}"
+  if [ -z "$concurrency" ]; then
+    local cores
+    concurrency=1
+    if cores="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" && [[ "$cores" =~ ^[1-9][0-9]*$ ]]; then
+      concurrency=$((cores / 2))
+      if [ "$concurrency" -lt 1 ]; then concurrency=1; fi
+      if [ "$concurrency" -gt 8 ]; then concurrency=8; fi
+    fi
+  fi
   if ! [[ "$concurrency" =~ ^[1-9][0-9]*$ ]]; then
     printf 'run-sensors.sh: invalid HARNESS_SENSOR_CONCURRENCY=%s (must be a positive integer)\n' "$concurrency" >&2
     return 2
   fi
+
+  printf 'Sensor concurrency: %s\n' "$concurrency"
 
   history=""
   [ -z "$DIAGNOSTICS_DIR" ] || history="$(dirname "$DIAGNOSTICS_DIR")"

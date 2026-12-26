@@ -113,7 +113,8 @@ printf '#!/usr/bin/env bash\nsleep 30\n' >"$FIX/tests/scripts/test_timeout.sh"
 printf '#!/usr/bin/env bash\ntouch later-started\n' >"$FIX/tests/scripts/test_z_later.sh"
 rows="$(wc -l <"$EVIDENCE")"
 rc=0
-out="$(cd "$FIX" && env -u HARNESS_TEST_ACTIVE HARNESS_TEST_SESSION="$TMP_DIR/deadline" \
+# Keep the second sensor queued when the first exhausts the budget.
+out="$(cd "$FIX" && env -u HARNESS_TEST_ACTIVE HARNESS_TEST_SESSION="$TMP_DIR/deadline" HARNESS_SENSOR_CONCURRENCY=1 \
   ./scripts/run-sensors.sh green --declared 'tests/scripts/test_timeout.sh,tests/scripts/test_z_later.sh' --diff HEAD 2>&1)" || rc=$?
 [ "$rc" = 124 ] || fail "timeout must retain a nonzero timeout exit (got $rc: $out)"
 grep -q 'TIMEOUT.*phase=tests/scripts/test_timeout.sh' <<<"$out" || fail "timeout lacks active sensor"
