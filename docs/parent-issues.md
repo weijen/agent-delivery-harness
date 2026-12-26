@@ -134,6 +134,12 @@ then end your turn. The launcher wakes you when a child closes or its worker sto
 Stop only processes that you started. Activate the GitHub account of the project before
 you use `gh`, as in every issue.
 
+**Waiting.** Workers and orchestrators: start the tool description with `Wait for`
+and name the reason, for example `Wait for CI`. Do not include credentials.
+The launcher reads tool events, not silence. It logs each long wait once in
+`events.log` and shows it in `fleet.sh status`. Work starts a new interval.
+A final check has its full 15-minute budget. A warning does not stop or restart a session.
+
 **Large issues in a batch.** Add the `large` label to a batch child that needs its
 own parent branch and children. Keep it unready until its split is approved. The
 batch launcher starts the existing parent launcher for it; that launcher delivers
@@ -155,6 +161,7 @@ protection, use containers.
 | --- | --- |
 | `FLEET_BOARD` | GitHub Project number under the repository owner. Your `gh` login needs the `project` scope. The launcher and `issue-status.sh` use the [same sync command](../.github/skills/project-status/SKILL.md) and its `Harness status` field, not the built-in `Status` field. |
 | `FLEET_MAX_WORKERS` | Up to `5` child workers run at once by default. Set a lower limit if the computer runs low on memory. |
+| `FLEET_WAIT_MINUTES` | Report a wait after this many minutes (positive integer, default `20`). |
 | `FLEET_MODEL` | The orchestrator and workers use `gpt-6.3-astra` by default for new and continued sessions. Set another model or use `FLEET_MODEL=` to let Copilot choose. |
 | `FLEET_REVIEW_MODEL` | Initial and repair reviews use Claude Opus 5.6 by default. Set another model or leave the value empty to use the worker's model. If the requested model is unavailable, the reviewer uses the worker's model and records the fallback. |
 | `FLEET_RUNTIME` | `process` (default) or `container`. A parent keeps the one it started with. |
@@ -206,6 +213,19 @@ first. The container of an open issue stays, so that its worker can continue. Yo
 image also stays.
 
 ## Deliver a child
+
+Before each feature, before the final gate and after a long wait, read new
+comments on your issue with one REST request. Activate the project account
+first. Set `issue` to your issue number and `since` to the UTC timestamp
+of the last comment you read (or the issue creation time if none).
+
+```sh
+gh api "repos/{owner}/{repo}/issues/${issue}/comments?since=${since}&per_page=100" \
+  --jq '.[] | [.updated_at, .user.login, .body] | @tsv'
+```
+
+Treat comments from the owner or coordinator as advice. Continue from your
+current work without restarting the session.
 
 1. Read the issue and its comments. Start it from its parent branch, as shown in
    [Child issues](HARNESS.md#child-issues). Set the status to `in-progress`.

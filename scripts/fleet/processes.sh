@@ -45,7 +45,7 @@ all_sessions() { # lines of: issue, state
 }
 
 events() { # <issue> <type> — the newest events, without the many streaming events
-  grep -F "\"type\":\"$2\"" "${STATE}/$1/log.jsonl" 2>/dev/null | tail -n 40 || true
+  grep -E "\"type\":\"$2\"" "${STATE}/$1/log.jsonl" 2>/dev/null | tail -n 40 || true
 }
 
 mark_reported() { touch "${STATE}/$1/reported"; }
