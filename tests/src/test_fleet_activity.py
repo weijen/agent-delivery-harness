@@ -46,6 +46,26 @@ def test_worker_dies_before_handback(tmp_path: Path) -> None:
     assert len(alerts) == 1 and "review returned before handback" in alerts[0]
 
 
+def test_retry_between_polls(tmp_path: Path) -> None:
+    root = tmp_path / "fleet/10"
+    review_log(
+        root,
+        review_event(1, "started", "a")
+        + review_event(2, "failed", "a")
+        + review_event(3, "started", "b"),
+    )
+    with patch("subprocess.run") as probe:
+        probe.return_value.returncode = 0
+        first = ACTIVITY["observe"](root, {}, {}, 10)
+        assert first["42"]["state"] == "reviewing"
+        assert (root / "events.log").read_text().count("Review interrupted") == 1
+        with (root / "42/log.jsonl").open("a") as stream:
+            stream.write(review_event(4, "failed", "b"))
+        second = ACTIVITY["observe"](root, {}, first, 20)
+        ACTIVITY["observe"](root, {}, second, 30)
+    assert (root / "events.log").read_text().count("Review interrupted") == 2
+
+
 def test_review_wait_and_delayed_handback(tmp_path: Path) -> None:
     trace = tmp_path / "trace.jsonl"
     trace.write_text(

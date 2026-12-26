@@ -54,6 +54,7 @@ class Session:
         self.last = self.started = self.stopped = self.resumed = 0
         self.call = self.agent = self.stop = ""
         self.waits = {}
+        self.reviews = {}
         self.terminals = {}
 
     def consume(self, at, row):
@@ -70,14 +71,18 @@ class Session:
             kind == "subagent.started"
             and data.get("agentName") == "code-review-subagent"
         ):
-            if call and at > self.started:
-                self.started, self.call, self.agent = at, call, agent
+            if call:
+                self.reviews.setdefault(call, (at, agent))
+                if at > self.started:
+                    self.started, self.call, self.agent = at, call, agent
         elif call and kind in TERMINAL:
             # Native delivery may reorder the start and terminal records across reads.
             if at >= self.terminals.get(call, (0,))[0]:
                 self.terminals[call] = (at, agent, TERMINAL[kind])
-        elif agent and agent == self.agent and kind == "abort":
-            self.terminals[self.call] = (at, agent, "cancelled")
+        elif agent and kind == "abort":
+            for review, (_, reviewer) in self.reviews.items():
+                if agent == reviewer:
+                    self.terminals[review] = (at, agent, "cancelled")
         elif not agent:
             if kind in ("session.start", "session.resume", "user.message") and at > max(
                 self.resumed, self.stopped
@@ -104,7 +109,7 @@ class Session:
                         self.waits[call] = "owner"
             elif kind == "tool.execution_complete" and call:
                 self.waits.pop(call, None)
-                if call == self.call and data.get("success") is False:
+                if call in self.reviews and data.get("success") is False:
                     self.terminals.setdefault(call, (at, None, "interrupted"))
 
     def read(self, path):
@@ -118,7 +123,7 @@ class Session:
                 self.consume(at, row)
             self.offset = log.tell()
 
-    def review(self, trace, number, ended):
+    def review(self, trace, number, started, ended):
         revision = ""
         if not trace.exists():
             return revision, False
@@ -129,7 +134,7 @@ class Session:
                 if (
                     row.get("gen_ai.tool.name") == "create-pr.prepare"
                     and row.get("harness.outcome") == "pass"
-                    and at <= self.started
+                    and at <= started
                 ):
                     revision = row.get("harness.commit", "")
                     if not isinstance(revision, str) or not re.fullmatch(
@@ -146,12 +151,38 @@ class Session:
                     return revision, True
         return revision, False
 
+    def terminal(self, call):
+        started, reviewer = self.reviews.get(call, (0, None))
+        ended, agent, result = self.terminals.get(call, (0, None, "reviewing"))
+        if ended < started or (agent and reviewer and agent != reviewer):
+            return 0, "reviewing"
+        return ended, result
+
+    def attempt(self, call):
+        identity = (
+            f"{self.session}:{call}:{self.reviews[call][0]}"
+            if call
+            else f"{self.session}:{self.resumed}"
+        )
+        return hashlib.sha256(identity.encode()).hexdigest()[:16]
+
+    def interruptions(self, trace, number, notified):
+        # A new review may already be running when the observer wakes.
+        for call, (started, _) in self.reviews.items():
+            ended, result = self.terminal(call)
+            if result not in ("interrupted", "cancelled"):
+                continue
+            attempt = self.attempt(call)
+            if attempt not in notified:
+                revision, _ = self.review(trace, number, started, ended)
+                yield dict(state=result, last=ended, revision=revision, attempt=attempt)
+
     def observation(self, trace, number, running):
-        ended, agent, result = self.terminals.get(self.call, (0, None, "reviewing"))
-        if ended < self.started or (agent and self.agent and agent != self.agent):
-            ended, result = 0, "reviewing"
+        ended, result = self.terminal(self.call)
         revision, handed_back = (
-            self.review(trace, number, ended) if self.call else ("", False)
+            self.review(trace, number, self.started, ended)
+            if self.call
+            else ("", False)
         )
         if self.stopped and self.stopped >= self.started and self.stop == "cancelled":
             state = "cancelled"
@@ -171,17 +202,11 @@ class Session:
             state = next(reversed(self.waits.values()))
         else:
             state = "working"
-        identity = (
-            f"{self.session}:{self.call}:{self.started}"
-            if self.call and state != "exited"
-            else f"{self.session}:{self.resumed}"
-        )
-        attempt = hashlib.sha256(identity.encode()).hexdigest()[:16]
         return dict(
             state=state,
             last=self.last,
             revision=revision,
-            attempt=attempt,
+            attempt=self.attempt("" if state == "exited" else self.call),
             handback_pending=result == "returned" and not handed_back,
         )
 
@@ -224,6 +249,8 @@ def observe(folder, sessions, previous, now):
         if not key.isdecimal():
             continue
         old = previous.get(key, {})
+        notified = set(old.get("alerts", []))
+        incidents = []
         try:
             session = str(UUID(path.read_text().strip()))
             if key not in sessions or sessions[key].session != session:
@@ -241,20 +268,28 @@ def observe(folder, sessions, previous, now):
                 folder.parents[1] / "issues" / f"issue-{int(key):02d}" / "trace.jsonl"
             )
             item = reader.observation(trace, int(key), probe.returncode == 0)
+            incidents = list(reader.interruptions(trace, int(key), notified))
         except (ValueError, OSError, subprocess.TimeoutExpired):
             item = dict(state="unknown", last=old.get("last", 0))
         gap = bool(old and now - old["observed"] > STALE)
         item.update(observed=now, gap=gap or old.get("gap", False))
-        incident = old.get("notified")
-        if item["state"] in ("interrupted", "exited", "cancelled"):
-            token = f"{item['state']}:{item['attempt']}"
-            if incident != token:
-                alert = f"#{key} {describe(item, now)} · incident {token}"
-                with (folder / "events.log").open("a") as log:
+        if item["state"] in ("exited", "cancelled"):
+            incidents.append(item)
+        for event in incidents:
+            if event["attempt"] in notified:
+                continue
+            event["observed"] = now
+            alert = f"#{key} {describe(event, now)} · incident {event['attempt']}"
+            # The launcher may have stopped after the alert but before the snapshot.
+            with (folder / "events.log").open("a+") as log:
+                log.seek(0)
+                if not any(
+                    line.endswith(f" · incident {event['attempt']}\n") for line in log
+                ):
                     print(datetime.now(timezone.utc).isoformat(), alert, file=log)
-                print(alert, flush=True)
-                incident = token
-        item["notified"] = incident
+                    print(alert, flush=True)
+            notified.add(event["attempt"])
+        item["alerts"] = sorted(notified)
         items[key] = item
     with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
         json.dump(items, tmp)
