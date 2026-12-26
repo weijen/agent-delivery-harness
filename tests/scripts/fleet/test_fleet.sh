@@ -3,10 +3,11 @@
 # and failures, and updates the board (issue #645). Docker, GitHub, the keychain
 # and the clock are replaced; commands "in a container" run in a local folder.
 # Workers without containers (issue #656) are real processes of a fake copilot.
-# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh
+# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh scripts/fleet/activity tests/src/test_fleet_activity.py
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+(cd "$ROOT" && uv run pytest -q tests/src/test_fleet_activity.py)
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
@@ -657,6 +658,43 @@ expect_process_started() {
   count="$(sessions_of "$1" | wc -l | tr -d ' ')"
   [ "$count" = "$2" ] || fail "#$1 started $count times, not $2"
 }
+
+# The reviewer ends while both the delivering session and the coordinator are alive.
+process_world
+issue 2 open 0 ready status:in-review
+steps <<'SH'
+step_1() {
+  up 1; up 2
+  mkdir -p "$W_ROOT/.copilot-tracking/issues/issue-02"
+  stamp="$("$REAL_DATE" -u '+%Y-%m-%dT%H:%M:%SZ')"
+  echo "{\"timestamp\":\"$stamp\",\"harness.issue\":2,\"harness.commit\":\"abcdef1\",\"gen_ai.tool.name\":\"create-pr.prepare\",\"harness.outcome\":\"pass\"}" >"$W_ROOT/.copilot-tracking/issues/issue-02/trace.jsonl"
+  cat >>"$D/2/log.jsonl" <<JSON
+{"type":"subagent.started","timestamp":"$stamp","agentId":"a1","data":{"agentName":"code-review-subagent","toolCallId":"r1"}}
+{"type":"subagent.failed","timestamp":"$stamp","agentId":"a1","data":{"toolCallId":"other","error":"unrelated"}}
+{"type":"subagent.failed","timestamp":"$stamp","agentId":"a1","data":{"toolCallId":"r1","error":"private-message"}}
+JSON
+  for _ in {1..160}; do
+    grep -q '#2.*Review interrupted' "$D/events.log" && break
+    /bin/sleep 0.1
+  done
+  "$W_ROOT/scripts/fleet.sh" status 1 >"$W/review-status"
+  grep -q '#2.*Review interrupted.*abcdef1' "$W/review-status" || return 1
+  [ -f "$W/alive/2" ] || return 1
+  tail -1 "$D/2/log.jsonl" >"$W/repeated"
+  cat "$W/repeated" >>"$D/2/log.jsonl"
+  kill "$PPID"
+}
+step_2() {
+  up 2
+  ends 2; ends 1; issue 2 closed 0; echo closed >"$W/parent"
+}
+SH
+if fleet run 1; then fail "interrupted launcher did not stop"; fi
+grep -q '#2.*Review interrupted.*abcdef1' "$W/review-status" || fail "missed the interrupted review"
+fleet run 1 || fail "could not resume observation"
+[ "$(grep -c '#2.*Review interrupted' "$D/events.log")" = 1 ] || fail "duplicate incident"
+if grep -q 'private-message' "$D/events.log" "$D/activity.json"; then fail "review payload copied"; fi
+expect_process_started 2 1
 
 # --- Large batch parents share process workers and survive both launcher restarts -----
 process_world

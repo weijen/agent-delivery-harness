@@ -266,6 +266,12 @@ run() {
   done
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
+  # Local observations must not wait for GitHub retries or long-running API calls.
+  if [ "$RUNTIME" = process ]; then
+    python3 "$FLEET_DIR/activity" "$STATE" "$$" &
+    observer=$!
+    trap 'kill "$observer" 2>/dev/null || true; wait "$observer" 2>/dev/null || true; rm -f "$gh_output"' EXIT
+  fi
   github ignored label create ready --description "The fleet launcher can start this child" || true
   log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}; FLEET_MODEL=${FLEET_MODEL:-Copilot chooses}"
   if ! "${FLEET_DIR}/../status.sh" --no-open; then
@@ -437,6 +443,11 @@ run() {
 
 status() {
   local number parent_issue children nested_status state
+  if [ "$RUNTIME" = process ]; then
+    python3 "$FLEET_DIR/activity" "$STATE"
+  else
+    echo "Reviewer activity unknown: no local process event stream."
+  fi
   if [ -f "${STATE}/waiting" ]; then cat "${STATE}/waiting"; fi
   session_numbers | sort -n | while read -r number; do
     state="$(session "$number")"

@@ -39,6 +39,12 @@ issue title. Refresh older snapshots to pick up short names.
 For process workers, set `fleet` to the fleet directory in the
 project's main checkout. Relative paths start at `projects.json`. A running
 session can show **Being built** before the `status:in-progress` label arrives.
+The detail below the map separates the issue stage from local process activity.
+For example, **In review** with **Review interrupted** means the coordinator
+must investigate; it does not mean a reviewer is still working. The page reads
+the launcher's private activity file every ten seconds without polling GitHub
+more often. Missing review signals and stale observations show as unknown.
+Activity is not a verdict and is not sent to a board.
 
 Each frame ends with its parent or batch. Finished parts stay green until the
 whole group is done. Open **finished** below the map for links to past work.

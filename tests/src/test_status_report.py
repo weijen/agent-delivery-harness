@@ -426,6 +426,111 @@ def test_worker_status_is_live_and_project_local(tmp_path: Path) -> None:
     assert "Being built 2" in generate(command, tmp_path)[0]
 
 
+def test_fleet_review_interruption_and_stale_evidence(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    config = tmp_path / "projects.json"
+    settings = json.loads(config.read_text())
+    settings["East"]["fleet"] = "fleet"
+    config.write_text(json.dumps(settings))
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    evidence = folder / "activity.json"
+    now = time.time()
+    item = dict(state="interrupted", observed=now, last=now - 3, revision="abc1234")
+    evidence.write_text(json.dumps({"2": item}))
+    page, graph = generate(command, tmp_path)
+    assert "Review interrupted" in page and "coordinator to investigate" in page
+    assert "last activity" in page and "abc1234" in page
+    east, west = graph.split("subgraph p1")
+    assert "In review" in east and "Review interrupted" in east
+    assert "Review interrupted" not in west
+    evidence.write_text(json.dumps({"2": dict(item, observed=now - 120)}))
+    page, _ = generate(command, tmp_path)
+    assert "Activity unknown" in page and "Review interrupted" not in page
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_local_alert_without_remote_node(tmp_path: Path, cached: bool) -> None:
+    config = tmp_path / "projects.json"
+    identity = {"repo": "example/maps", "issues": "auto"}
+    config.write_text(
+        json.dumps({"East": dict(identity, file="issues.json", fleet="fleet")})
+    )
+    if cached:
+        (tmp_path / "issues.json").write_text(
+            json.dumps(
+                {
+                    "managed_by": "agent-delivery-harness",
+                    "items": [],
+                    "source": identity,
+                }
+            )
+        )
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    (folder / "activity.json").write_text(
+        json.dumps({"42": dict(state="interrupted", observed=time.time())})
+    )
+    report = runpy.run_path(str(SCRIPT))
+    with patch.object(report["source"], "read", side_effect=OSError("offline")):
+        report["render"](config, *report["refresh"](config, {}, {}, True))
+    page = (tmp_path / "status.html").read_text()
+    assert "Review interrupted" in page and "East #42" in page
+    assert "No open work" not in page and "Stage unavailable" in page
+
+
+def test_review_stage_survives_dependency_and_interruption(tmp_path: Path) -> None:
+    config = tmp_path / "projects.json"
+    config.write_text(json.dumps({"East": {"file": "issues.json", "fleet": "fleet"}}))
+    item = {"number": 42, "title": "Map", "status": "In review", "waits_for": [18]}
+    (tmp_path / "issues.json").write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": [item]})
+    )
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    (folder / "activity.json").write_text(
+        json.dumps({"42": dict(state="interrupted", observed=time.time())})
+    )
+    page, graph = generate([sys.executable, str(SCRIPT), str(config)], tmp_path)
+    for output in (page, graph):
+        assert "Review interrupted" in output and "Waits for" in output
+        assert "In review" in output
+
+
+def test_fleet_refreshes_before_next_remote_poll(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    settings = {"East": {"file": "East", "fleet": "fleet"}}
+    (tmp_path / "projects.json").write_text(json.dumps(settings))
+    folder = tmp_path / "fleet/9"
+    folder.mkdir(parents=True)
+    evidence = folder / "activity.json"
+    evidence.write_text(
+        json.dumps({"2": dict(state="reviewing", observed=time.time())})
+    )
+    ticks: list[float] = []
+
+    def tick(seconds: float) -> None:
+        page = (tmp_path / "status.html").read_text()
+        if ticks:
+            assert "Review interrupted" in page
+            raise StopIteration
+        poll = runpy.run_path(str(SCRIPT.parents[1] / "fleet/activity"))["POLL"]
+        reload = re.search(r'http-equiv="refresh" content="(\d+)"', page)
+        assert reload and poll + seconds + int(reload[1]) <= 60
+        assert "Reviewing" in page
+        evidence.write_text(
+            json.dumps({"2": dict(state="interrupted", observed=time.time())})
+        )
+        ticks.append(seconds)
+
+    with (
+        patch.object(sys, "argv", [*command[1:], "--watch"]),
+        patch.object(time, "sleep", tick),
+        pytest.raises(StopIteration),
+    ):
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+
+
 def families(root: Path) -> list[str]:
     command = fixture(root)
     config = root / "projects.json"

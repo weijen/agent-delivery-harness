@@ -142,6 +142,25 @@ The launcher reads tool events, not silence. It logs each long wait once in
 `events.log` and shows it in `fleet.sh status`. Work starts a new interval.
 A final check has its full 15-minute budget. A warning does not stop or restart a session.
 
+**Review handoffs.** In process mode, `fleet.sh run` also watches local Copilot
+CLI events every ten seconds, independently of GitHub polling. A stopped
+reviewer can leave its worker running. Check `fleet.sh status <parent>` and
+the parent's `events.log` for a coordinator alert. Check the owner's intent
+before acting on a cancellation. Observation never starts a replacement or
+counts as a verdict.
+
+The observer joins `code-review-subagent` start and terminal records by tool
+call, and compares the prepared revision with the handback trace. A returned
+review without a matching verdict still needs the delivering agent. Waits
+use the tool's description (`Wait for CI`, `Wait for dependency` or `Wait for
+owner`) until that call finishes. A long silence alone is not an exit.
+
+The private `activity.json` snapshot contains identifiers, times and states,
+not prompts, tool output or failure text. Stopping the launcher stops local
+observation. Restart it to reconcile retained events; a gap is not evidence
+of idle time. Container sessions, standalone editor chats and hosts without
+these process and reviewer signals cannot confirm nested activity here.
+
 **Large issues in a batch.** Add the `large` label to a batch child that needs its
 own parent branch and children. Keep it unready until its split is approved. The
 batch launcher starts the existing parent launcher for it; that launcher delivers
