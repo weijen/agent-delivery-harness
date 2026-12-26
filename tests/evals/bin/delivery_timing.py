@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import re
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
@@ -278,19 +279,28 @@ class Report:
         beginnings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
         endings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
         aborts: dict[tuple[int, str], list[Point]] = defaultdict(list)
-        attempt = 0
+        # Index only the boundaries, not the workers' prompts or tool payloads.
+        # Late records belong to the attempt active at their timestamp.
+        boundaries = []
+        for point, row in self.rows(path, name):
+            if row.get("type") in ("session.start", "session.resume"):
+                data = row.get("data")
+                value = data.get("sessionId") if isinstance(data, dict) else None
+                boundaries.append((point, value if isinstance(value, str) else ""))
+                self.resumes[point.source] = point
+        times = []
+        sessions = [identity]
+        for boundary, session_id in sorted(boundaries):
+            times.append(boundary.at)
+            sessions.append(session_id or sessions[-1])
         usage: list[tuple[Point, int, str]] = []
         for point, row in self.rows(path, name):
             data = row.get("data")
             if not isinstance(data, dict):
                 continue
             kind = row.get("type")
-            if kind in ("session.start", "session.resume"):
-                attempt += 1
-                if isinstance(value := data.get("sessionId"), str) and value:
-                    identity = value
-                self.resumes[point.source] = point
-                continue
+            attempt = bisect_right(times, point.at)
+            identity = sessions[attempt]
             if kind in ("session.usage_checkpoint", "session.compaction_complete"):
                 details: object = data
                 if kind == "session.compaction_complete":

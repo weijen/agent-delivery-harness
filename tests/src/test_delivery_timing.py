@@ -356,6 +356,20 @@ def test_resume_does_not_join_old_calls_or_duplicate_interventions(
     assert report["recovery_interventions"] is None
 
 
+def test_late_start_before_resume_cannot_join_new_attempt(tmp_path: Path) -> None:
+    history = [
+        event(0, "session.start", "", sessionId=SESSION),
+        event(20, "session.resume", "", sessionId=SESSION),
+        event(1, "tool.execution_start", "old", name="edit_file"),
+        event(60, "tool.execution_complete", "old"),
+    ]
+    (tmp_path / "log").write_text("\n".join(history))
+    report = run(tmp_path, "--events", "log")
+
+    assert report["wall_us"]["unknown"] == 60_000_000
+    assert not report["meets_95_percent"]
+
+
 def test_reviewer_abort_bounds_later_failed_tool(tmp_path: Path) -> None:
     started = json.loads(review(0, "started", "r"))
     history = [
