@@ -2,6 +2,48 @@
 
 <!-- version list -->
 
+## v0.74.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#726**: Add selected children before parents
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.73.0
+  ([`6812ef4`](https://github.com/weijen/agent-delivery-harness/commit/6812ef43765a3fbe400881f1395607bd41d7d8f6))
+
+### Features
+
+- **#726**: Isolate board adapters and verify live sync
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+- **#726**: Split board readers and writers
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+### Testing
+
+- **#726**: Check loops on a snapshot copy
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+- **#726**: Scope the live board boundary
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+- **#726**: Share the private board journey
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+- **#726**: Wait for the board read model
+  ([#730](https://github.com/weijen/agent-delivery-harness/pull/730),
+  [`550e9ed`](https://github.com/weijen/agent-delivery-harness/commit/550e9ed90efb1963e8988cc76c26bf46e2631d6e))
+
+
 ## v0.73.0 (2026-12-26)
 
 ### Chores
