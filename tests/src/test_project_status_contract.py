@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from azure_fixture import PROCESSES, azure_command, confirmed, observed
 
 from project_status_fixture import (
     assert_card,
@@ -120,7 +121,7 @@ def test_text_file_translator_writes_normalized_issue_idempotently(
     assert json.loads(board_file.read_text()) == saved
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
 @pytest.mark.parametrize(
     ("label", "state", "expected_status"),
     [
@@ -172,7 +173,10 @@ def test_shared_status_and_relationship_contract(
         "--format",
         "json",
     ]
-    if tool == "github":
+    if tool in PROCESSES:
+        saved_path = Path(env["BOARD_STATE"])
+        command = confirmed(tmp_path, env, tool)
+    elif tool == "github":
         command.extend(
             [
                 "--owner",
@@ -208,6 +212,8 @@ def test_shared_status_and_relationship_contract(
     if tool == "text-file":
         assert board_item == expected
     else:
+        if tool in PROCESSES:
+            board_item = observed(saved, PROCESSES[tool])
         assert_card(board_item, expected)
 
     second = subprocess.run(
@@ -219,7 +225,7 @@ def test_shared_status_and_relationship_contract(
     assert json.loads(saved_path.read_text()) == saved
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
 @pytest.mark.parametrize("labels", [[], [{"name": "status:unrecognized"}]])
 def test_unknown_status_fails_before_connecting_to_project(
     tmp_path: Path, tool: str, labels: list[dict[str, str]]
@@ -246,6 +252,8 @@ def test_unknown_status_fails_before_connecting_to_project(
 
     target = tmp_path / "status.json"
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     assert result.returncode == 1
     assert "unknown status" in result.stderr
@@ -298,7 +306,7 @@ def test_issue_without_parent_remains_syncable(tmp_path: Path) -> None:
     assert json.loads(board_file.read_text())["items"][0]["parent"] == ""
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
 @pytest.mark.parametrize(
     ("failure", "message"), [("GH_FAIL", "HTTP 403: Forbidden"), ("GH_SLOW", "timeout")]
 )
@@ -321,6 +329,8 @@ def test_source_failure_before_connecting(
 
     target = tmp_path / "status.json"
     command = [*_github_command(tmp_path), "--tool", tool, "--file", str(target)]
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
     result = subprocess.run(command, capture_output=True, text=True, env=env)
 
     assert result.returncode == 1
@@ -329,7 +339,7 @@ def test_source_failure_before_connecting(
     assert not Path(env["BOARD_STATE"]).exists()
 
 
-@pytest.mark.parametrize("tool", ["github", "text-file"])
+@pytest.mark.parametrize("tool", ["github", "text-file", *PROCESSES])
 @pytest.mark.parametrize("approved", [False, True])
 def test_private_repo_requires_explicit_approval(
     tmp_path: Path, approved: bool, tool: str
@@ -356,6 +366,10 @@ def test_private_repo_requires_explicit_approval(
     )
     command = _github_command(tmp_path)
     target_path = Path(env["BOARD_STATE"])
+    if tool in PROCESSES:
+        command = azure_command(tmp_path, env, PROCESSES[tool])
+        if approved:
+            command = confirmed(tmp_path, env, tool)
     if tool == "text-file":
         command[command.index("--tool") + 1] = "text-file"
         target_path = tmp_path / "status.json"

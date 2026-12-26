@@ -2,7 +2,9 @@ import json
 import subprocess
 from pathlib import Path
 
-from azure_fixture import AGILE, KEYS, azure_command
+import pytest
+
+from azure_fixture import AGILE, KEYS, PROCESSES, azure_command, confirmed
 from project_status_fixture import _fake_environment, _fake_gh
 
 
@@ -34,3 +36,75 @@ def test_preview_requires_confirmation_and_rechecks_states(tmp_path: Path) -> No
     env["STATES"] = '["New"]'
     stale = subprocess.run(cmd, env=env, capture_output=True, text=True)
     assert stale.returncode == 1 and "unknown" in stale.stderr
+
+
+@pytest.mark.parametrize("tool", PROCESSES)
+def test_reconcile_only_owned_items(tmp_path: Path, tool: str) -> None:
+    _, env = setup_board(tmp_path)
+    Path(env["TIMELINE_FILE"]).write_text(
+        json.dumps(
+            [
+                {
+                    "event": "cross-referenced",
+                    "source": {
+                        "issue": {
+                            "pull_request": {
+                                "html_url": "https://github.com/example/project/pull/42"
+                            }
+                        }
+                    },
+                }
+            ]
+        )
+    )
+    cmd = confirmed(tmp_path, env, tool)
+    path = Path(env["BOARD_STATE"])
+    subprocess.run(cmd, env=env, check=True)
+    board = json.loads(path.read_text())
+    item = board["items"][0]
+    item["fields"]["System.State"] = "Unexpected"
+    path.write_text(json.dumps(board))
+    failed = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    assert failed.returncode == 1 and "unknown" in failed.stderr
+    item["fields"]["System.State"] = PROCESSES[tool][-1]
+    human = {"rel": "Hyperlink", "url": "https://example.org/notes"}
+    Path(env["TIMELINE_FILE"]).write_text("[]")
+    item["relations"].append(human)
+    path.write_text(json.dumps(board))
+    preview = subprocess.run(
+        [a for a in cmd if a != "--apply"], env=env, capture_output=True, text=True
+    )
+    assert "System.State" in preview.stdout and json.loads(path.read_text()) == board
+    subprocess.run(cmd, env=env, check=True)
+    repaired = json.loads(path.read_text())["items"][0]
+    assert len(repaired["relations"]) == 2
+    assert (
+        repaired["fields"]["System.State"] == "New" and human in repaired["relations"]
+    )
+    board["items"] = []
+    path.write_text(json.dumps(board))
+    subprocess.run(cmd, env=env, check=True)
+    replacement = json.loads(path.read_text())
+    assert replacement["items"][0]["id"] != item["id"]
+    replacement["items"][0]["id"] = 999
+    path.write_text(json.dumps(replacement))
+    assert subprocess.run(cmd, env=env).returncode == 1
+    assert json.loads(path.read_text()) == replacement
+
+
+@pytest.mark.parametrize("tool", PROCESSES)
+@pytest.mark.parametrize("failure", ["denied", "timeout", "lost"])
+def test_failed_board_request(tmp_path: Path, tool: str, failure: str) -> None:
+    _, env = setup_board(tmp_path)
+    cmd = confirmed(tmp_path, env, tool)
+    result = subprocess.run(
+        cmd, env={**env, "ADO_FAILURE": failure}, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "fixture" not in result.stderr
+    path = Path(env["BOARD_STATE"])
+    if failure == "lost":
+        before = path.read_text()
+        assert subprocess.run(cmd, env=env).returncode == 1
+        assert path.read_text() == before
+    else:
+        assert not path.exists()

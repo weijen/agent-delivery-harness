@@ -8,7 +8,9 @@ import json
 import os
 import re
 import runpy
+import secrets
 import sys
+from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import quote
@@ -17,6 +19,27 @@ source = runpy.run_path(str(Path(__file__).with_name("project_status")))
 Error = source["ProjectStatusError"]
 Issue = source["Issue"]
 STATUSES = source["OPTIONS"]
+PARENT = "System.LinkTypes.Hierarchy-Reverse"
+WAITS = "System.LinkTypes.Dependency-Reverse"
+
+
+@dataclass(frozen=True)
+class Item:
+    id: int
+    rev: int
+    fields: dict
+    links: list[dict]
+
+
+def identifier(row: dict) -> int:
+    number = row.get("id")
+    if type(number) is not int or number <= 0:
+        raise Error("Invalid work item ID.")
+    return number
+
+
+def add(path: str, value: object) -> dict:
+    return {"op": "add", "path": path, "value": value}
 
 
 def rows(data: dict, key: str = "value") -> list[dict]:
@@ -46,13 +69,22 @@ class Boards:
         self.token = token
         self.path = args.state_dir / "azure-boards.json"
         target = [org, self.project, self.kind, args.repo]
-        self.local = {"target": target, "items": {}}
+        self.local = {
+            "target": target,
+            "items": {},
+            "marker": "harness-" + secrets.token_hex(12),
+        }
         if self.path.exists():
             self.local = json.loads(self.path.read_text())
             if not isinstance(self.local, dict) or self.local.get("target") != target:
                 raise Error(
                     "Target mismatch. Use a separate --state-dir per board and source."
                 )
+        self.marker = self.local.get("marker")
+        if not isinstance(self.marker, str) or not re.fullmatch(
+            "harness-[a-f0-9]{24}", self.marker
+        ):
+            raise Error("Invalid local relation marker.")
         states = rows(self.request("GET", f"workitemtypes/{quote(self.kind)}/states"))
         names = [s.get("name") for s in states]
         if not names or not all(isinstance(n, str) and n for n in names):
@@ -89,6 +121,15 @@ class Boards:
                 "Incomplete mapping or unknown state. Check the project workflow."
             )
         self.mapping = mapping
+        self.ids = self.local.get("items")
+        if not isinstance(self.ids, dict) or any(
+            type(i) is not int or i < 1 for i in self.ids.values()
+        ):
+            raise Error("Invalid item ownership file.")
+        if self.local.get("pending"):
+            raise Error(
+                "Uncertain create. Reconcile the pending issue before another sync."
+            )
         if args.confirm_map:
             self.local["mapping"] = mapping
             self.save()
@@ -127,24 +168,188 @@ class Boards:
         finally:
             connection.close()
 
-    def preview(self, issues: list[Issue]) -> None:
+    def read(self, ids: list[int]) -> dict[int, Item]:
+        result = {}
+        for offset in range(0, len(ids), 200):
+            batch = ids[offset : offset + 200]
+            data = self.request(
+                "POST", "workitemsbatch", {"ids": batch, "$expand": "Relations"}
+            )
+            for row in rows(data):
+                number = identifier(row)
+                fields, rev = row.get("fields"), row.get("rev")
+                links = rows(row, "relations") if "relations" in row else []
+                if (
+                    not isinstance(fields, dict)
+                    or fields.get("System.TeamProject") != self.project
+                    or type(rev) is not int
+                    or rev < 1
+                    or number in result
+                    or any(
+                        not isinstance(link.get("url"), str)
+                        or not isinstance(link.get("rel"), str)
+                        or not isinstance(link.get("attributes", {}), dict)
+                        for link in links
+                    )
+                ):
+                    raise Error("Invalid work item or project mismatch.")
+                result[number] = Item(number, rev, fields, links)
+        if set(result) != set(ids):
+            raise Error("Incomplete work item inventory.")
+        return result
+
+    def check(self, item: Item) -> None:
+        if item.fields.get("System.WorkItemType") != self.kind:
+            raise Error("Work item type changed.")
+        if item.fields.get("System.State") not in self.mapping.values():
+            raise Error("Work item has an unknown state.")
+
+    def relation(self, kind: str, url: str) -> dict:
+        return add(
+            "/relations/-",
+            {"rel": kind, "url": url, "attributes": {"comment": self.marker}},
+        )
+
+    def changes(self, issue: Issue, item: Item) -> list[dict]:
+        self.check(item)
+        fields = {
+            "System.Title": f"[{issue.status}] {issue.title}",
+            "System.State": self.mapping[issue.status],
+        }
+        changes = [
+            add(f"/fields/{k}", v) for k, v in fields.items() if item.fields.get(k) != v
+        ]
+        wanted = {("Hyperlink", issue.url)}
+        if issue.pull_request:
+            wanted.add(("Hyperlink", issue.pull_request))
+        for kind, target in [
+            (PARENT, issue.parent),
+            *((WAITS, b.url) for b in issue.blockers),
+        ]:
+            if target:
+                number = self.ids[target]
+                url = (
+                    f"{self.org}/_apis/wit/workItems/{number}"
+                    if number > 0
+                    else f"new item for {target}"
+                )
+                wanted.add((kind, url))
+        for index in reversed(range(len(item.links))):
+            link = item.links[index]
+            key = (link["rel"], link["url"])
+            if key in wanted:
+                wanted.remove(key)
+            elif (
+                link["rel"] in (PARENT, WAITS, "Hyperlink")
+                and link.get("attributes", {}).get("comment") == self.marker
+            ):
+                changes.append({"op": "remove", "path": f"/relations/{index}"})
+            elif link["rel"] == PARENT:
+                raise Error("Cannot replace a human parent link.")
+        return changes + [self.relation(*key) for key in sorted(wanted)]
+
+    def create(self, issue: Issue, existing: dict[int, Item]) -> Item:
+        self.local["pending"] = issue.url
+        self.save()
+        patch = [
+            add("/fields/System.Title", f"[{issue.status}] {issue.title}"),
+            self.relation("Hyperlink", issue.url),
+        ]
+        number = identifier(
+            self.request("POST", f"workitems/${quote(self.kind)}", patch)
+        )
+        if number in existing or number in self.ids.values():
+            raise Error("Unexpected create identity.")
+        item = self.read([number])[number]
+        if (
+            item.fields.get("System.WorkItemType") != self.kind
+            or item.fields.get("System.Title") != patch[0]["value"]
+            or not any(
+                r["rel"] == "Hyperlink" and r["url"] == issue.url for r in item.links
+            )
+        ):
+            raise Error("Cannot verify created work item.")
+        self.ids[issue.url] = number
+        del self.local["pending"]
+        self.save()
+        return item
+
+    def sync(self, issues: list[Issue], apply: bool) -> list[str]:
         query = (
             "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
         )
-        if rows(self.request("POST", "wiql", {"query": query}), "workItems"):
-            raise Error("Existing work items require reconciliation.")
+        inventory = rows(self.request("POST", "wiql", {"query": query}), "workItems")
+        existing = self.read([identifier(row) for row in inventory])
+        selected = {issue.url for issue in issues}
+        targets = {b.url for i in issues for b in i.blockers} | {
+            i.parent for i in issues if i.parent
+        }
+        for url in selected | targets:
+            number = self.ids.get(url)
+            if any(
+                item.id != number
+                and any(r["rel"] == "Hyperlink" and r["url"] == url for r in item.links)
+                for item in existing.values()
+            ):
+                raise Error("Unowned or duplicate issue link. Leaving board unchanged.")
+            if number in existing:
+                self.check(existing[number])
+            elif url not in selected:
+                raise Error("Include missing parents and predecessors with --issue.")
+            elif number is not None:
+                deleted = self.request("GET", f"recyclebin/{number}")
+                if str(deleted.get("id")) != str(number):
+                    raise Error("Cannot verify deletion.")
+        plan = []
+        # Resolve IDs before linking, independent of issue order.
+        for index, issue in enumerate(issues, 1):
+            if self.ids.get(issue.url) not in existing:
+                plan.append(
+                    f"create #{issue.number}: [{issue.status}] {issue.title} -> {self.mapping[issue.status]}"
+                )
+                if apply:
+                    item = self.create(issue, existing)
+                else:
+                    item = Item(
+                        -index,
+                        0,
+                        {
+                            "System.WorkItemType": self.kind,
+                            "System.State": self.mapping[issue.status],
+                        },
+                        [],
+                    )
+                    self.ids[issue.url] = item.id
+                existing[item.id] = item
         for issue in issues:
-            print(
-                f"Would create #{issue.number}: [{issue.status}] {issue.title} "
-                f"-> {self.mapping[issue.status]}"
-            )
+            item = existing[self.ids[issue.url]]
+            changes = self.changes(issue, item)
+            if apply and changes and len(issues) > 1:
+                # Adding an inverse link can advance the target's revision.
+                item = self.read([item.id])[item.id]
+                changes = self.changes(issue, item)
+            if changes:
+                plan.append(f"update #{issue.number}: {json.dumps(changes)}")
+                if apply:
+                    patch = [
+                        {"op": "test", "path": "/rev", "value": item.rev},
+                        *changes,
+                    ]
+                    if (
+                        identifier(self.request("PATCH", f"workitems/{item.id}", patch))
+                        != item.id
+                    ):
+                        raise Error("Wrong update identity.")
+                    if self.changes(issue, self.read([item.id])[item.id]):
+                        raise Error("Cannot verify work item update.")
+        return plan
 
 
 def main() -> None:
     print(
         "Azure Boards: not verified with a real Azure DevOps project.", file=sys.stderr
     )
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("command", choices=["sync"])
     parser.add_argument("--repo", required=True)
     parser.add_argument("--issue", type=int, action="append", required=True)
@@ -156,7 +361,13 @@ def main() -> None:
     parser.add_argument("--allow-private-repo", action="store_true")
     parser.add_argument("--confirm-map")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args()
+    if not re.fullmatch(r"[\w-]+/[\w.-]+", args.repo) or args.repo.split("/")[1] in (
+        ".",
+        "..",
+    ):
+        raise Error("Use --repo OWNER/REPOSITORY.")
     token = os.environ.pop("ADO_TOKEN", "")
     if not args.allow_private_repo:
         repo = source["_run_json"]("source repository", "api", f"repos/{args.repo}")
@@ -167,7 +378,21 @@ def main() -> None:
     issues = [
         source["read_github_issue"](args.repo, n) for n in dict.fromkeys(args.issue)
     ]
-    Boards(args, token).preview(issues)
+    plan = Boards(args, token).sync(issues, args.apply)
+    if args.format == "json":
+        print(
+            json.dumps(
+                {
+                    "changed": len(plan) if args.apply else 0,
+                    "plan": plan,
+                    "items": [source["issue_record"](i) for i in issues],
+                }
+            )
+        )
+    else:
+        print(
+            "Applied:" if args.apply else "Dry run:", *plan or ["No changes."], sep="\n"
+        )
 
 
 if __name__ == "__main__":
