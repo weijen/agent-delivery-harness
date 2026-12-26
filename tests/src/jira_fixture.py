@@ -43,6 +43,30 @@ def jira_command(tmp: Path, env: dict[str, str], workflow: str = "custom") -> li
     ]
 
 
+def seed_relations(tmp: Path) -> None:
+    state = tmp / "ownership/jira-example.atlassian.net-EX.json"
+    state.parent.mkdir()
+    items = {f"https://github.com/example/project/issues/{n}": str(n) for n in (39, 40)}
+    state.write_text(json.dumps({"items": items}))
+
+
+def jira_observation(card: dict, workflow: str) -> dict:
+    fields = card["fields"]
+    source, pr = [
+        p["content"][0]["marks"][0]["attrs"]["href"]
+        for p in fields["description"]["content"]
+    ]
+    return {
+        "content": {"title": fields["summary"], "url": source},
+        "harness status": STATES[WORKFLOWS[workflow].index(fields["status"]["name"])],
+        "waits for": ", ".join(
+            "#" + link["inwardIssue"]["id"] for link in fields["issuelinks"]
+        ),
+        "parent": "https://github.com/example/project/issues/" + fields["parent"]["id"],
+        "pull request": pr,
+    }
+
+
 def simulate() -> None:
     path = Path(os.environ["BOARD_STATE"])
     names = WORKFLOWS[os.environ["SIM_WORKFLOW"]]
@@ -51,14 +75,16 @@ def simulate() -> None:
     with patch.object(http.client, "HTTPSConnection") as connection:
         client = connection.return_value
 
-        def request(method: str, url: str, body: bytes | None, headers: dict[str, str]) -> None:
+        def request(
+            method: str, url: str, body: bytes | None, headers: dict[str, str]
+        ) -> None:
             assert headers["Authorization"].startswith("Basic ")
             assert url.startswith("/rest/api/3/")
             endpoint = url.removeprefix("/rest/api/3/").split("?")[0]
             payload = json.loads(body) if body else {}
             response = client.getresponse.return_value
             response.status = 200
-            data = {}
+            data: dict[str, object] = {}
             if failure == "timeout":
                 raise TimeoutError
             if failure == "denied":
@@ -74,7 +100,9 @@ def simulate() -> None:
                     }
                 else:
                     assert method == "POST"
-                    board["fields"]["status"]["name"] = names[int(payload["transition"]["id"]) - 10]
+                    board["fields"]["status"]["name"] = names[
+                        int(payload["transition"]["id"]) - 10
+                    ]
                     response.status = 204
             elif endpoint == "issue/EX-1":
                 data = {
@@ -90,6 +118,30 @@ def simulate() -> None:
                 board["fields"].update(status={"name": names[0]}, issuelinks=[])
                 data = {"id": "101", "key": "EX-2"}
                 response.status = 201
+            elif endpoint in ("issue/39", "issue/40") and method == "GET":
+                data = {
+                    "id": endpoint.split("/")[1],
+                    "fields": {"project": {"key": "EX"}},
+                }
+            elif endpoint == "issueLink" and method == "POST":
+                assert payload == {
+                    "type": {"name": "Blocks"},
+                    "inwardIssue": {"id": "40"},
+                    "outwardIssue": {"id": "101"},
+                }
+                board["fields"]["issuelinks"].append(
+                    {
+                        "id": "73",
+                        "type": {"name": "Blocks", "inward": "is blocked by"},
+                        "inwardIssue": {"id": "40"},
+                    }
+                )
+                response.status = 201
+            elif endpoint == "issueLink/73" and method == "DELETE":
+                board["fields"]["issuelinks"] = [
+                    link for link in board["fields"]["issuelinks"] if link["id"] != "73"
+                ]
+                response.status = 204
             elif endpoint == "issue/101" and method == "GET":
                 if not board:
                     response.status = 404

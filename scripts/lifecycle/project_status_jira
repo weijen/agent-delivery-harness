@@ -120,6 +120,24 @@ class JiraTranslator:
             raise Error("Jira issue identity or project changed; refusing to write.")
         return fields
 
+    def related(self, url: str) -> str:
+        if url not in self.items:
+            raise Error(f"Sync the related issue first: {url}")
+        key = identifier(self.items[url])
+        self.read(key)
+        return key
+
+    @staticmethod
+    def blockers(fields: dict) -> dict[str, str]:
+        links = fields["issuelinks"]
+        if not isinstance(links, list):
+            raise Error("Invalid Jira links.")
+        return {
+            identifier(link["inwardIssue"]["id"]): identifier(link["id"])
+            for link in links
+            if link["type"]["name"] == "Blocks" and "inwardIssue" in link
+        }
+
     def sync(self, issue: shared.Issue) -> int:
         key = identifier(self.items[issue.url]) if issue.url in self.items else ""
         fields = self.read(key, owned=True) if key else {}
@@ -148,6 +166,27 @@ class JiraTranslator:
         }
         desired = {"summary": issue.title, "description": description}
         changes = {k: v for k, v in desired.items() if new or fields.get(k) != v}
+        parent = self.related(issue.parent) if issue.parent else None
+        previous = None if new else (fields.get("parent") or {}).get("id")
+        parents = self.state.setdefault("parents", {})
+        if parent != previous:
+            if previous and previous != parents.get(key):
+                raise Error("Refusing to replace a parent set outside the harness.")
+            changes["parent"] = {"id": parent} if parent else None
+        wanted = {self.related(blocker.url) for blocker in issue.blockers}
+        existing = {} if new else self.blockers(fields)
+        owned = self.state.setdefault("links", {})
+        add = sorted(wanted - existing.keys())
+        remove = [
+            link
+            for other, link in existing.items()
+            if other not in wanted and owned.get(link) == [key, other]
+        ]
+        if "parent" in changes or add or remove:
+            print(
+                f"{issue.url}: parent={parent}, add blockers={add}, remove links={remove}",
+                file=sys.stderr,
+            )
         if changes or transition:
             action = "create" if new else "update"
             print(
@@ -164,14 +203,36 @@ class JiraTranslator:
             created = self.request("POST", "issue", {"fields": changes})
             key = identifier(created["id"])
             self.items[issue.url] = key
+            parents[key] = parent
             self.save()
             actual = self.read(key)
             transition = self.transition(key, text(actual["status"]["name"]), issue.status)
         elif changes:
             self.request("PUT", f"issue/{key}", {"fields": changes})
+            if "parent" in changes:
+                parents[key] = parent
+                self.save()
+        for other in add:
+            self.request(
+                "POST",
+                "issueLink",
+                {
+                    "type": {"name": "Blocks"},
+                    "inwardIssue": {"id": other},
+                    "outwardIssue": {"id": key},
+                },
+            )
+            # Jira returns no link ID on creation. Only remove links recorded here.
+            link = self.blockers(self.read(key))[other]
+            owned[link] = [key, other]
+            self.save()
+        for link in remove:
+            self.request("DELETE", f"issueLink/{link}")
+            del owned[link]
+            self.save()
         if transition:
             self.request("POST", f"issue/{key}/transitions", {"transition": {"id": transition}})
-        return int(bool(changes)) + int(bool(transition))
+        return int(bool(changes)) + int(bool(transition)) + len(add) + len(remove)
 
 
 def main() -> None:
@@ -214,7 +275,7 @@ if __name__ == "__main__":
         sys.exit(f"project-status: {exc}")
     except TimeoutError:
         sys.exit("project-status: timeout waiting for Jira.")
-    except OSError, http.client.HTTPException, ValueError, KeyError, TypeError:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         sys.exit(
             "project-status: check Jira connectivity, response, configuration and local state."
         )
