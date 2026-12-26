@@ -344,6 +344,30 @@ def test_active_families_and_archive(tmp_path: Path) -> None:
     assert 'id="p0n5" style="--ink:var(--cp-success)' in chart
 
 
+def test_frame_arrows(tmp_path: Path) -> None:
+    page, graph = generate(families(tmp_path), tmp_path)
+    svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+    arrows = {e.attrib["aria-label"] for e in svg.findall("polyline")}
+    assert arrows == {
+        f"p0n{s} --> p0n{t}"
+        for s, t in [(5, 4), (6, 4), (5, 6), (8, 6), (8, 7), (9, 7)]
+    }
+    assert all(edge in graph for edge in arrows)
+    boxes = {g.attrib["id"]: g[0].attrib for g in svg.findall("g")}
+    for parent in (4, 7):
+        assert f'subgraph p0f{parent}["Route {parent}"]' in graph
+        frame = boxes[f"p0f{parent}"]
+        end = boxes[f"p0n{parent}"]
+        for n in range(4, 10):
+            box = boxes[f"p0n{n}"]
+            inside = (
+                int(frame["y"]) < int(box["y"]) < int(frame["y"]) + int(frame["height"])
+            )
+            assert inside == (parent <= n <= parent + 2)
+            if inside and n != parent:
+                assert int(box["x"]) < int(end["x"])
+
+
 def test_same_graph(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     page, graph = generate(command, tmp_path)
