@@ -4,7 +4,6 @@ from pathlib import Path
 Issue = shared.Issue
 ProjectStatusError = shared.ProjectStatusError
 MANAGED_VALUE = shared.MANAGED_VALUE
-issue_record = shared.issue_record
 
 
 def _json_object(output: str, label: str) -> dict[str, object]:
@@ -38,9 +37,7 @@ class TextFileTranslator:
             items = _records(data, "items")
         else:
             items = []
-        desired = issue_record(issue)
-        if issue.completed:
-            desired["completed_prerequisites"] = list(issue.completed)
+        desired = shared.snapshot_record(issue)
         row = next((item for item in items if item.get("number") == issue.number), None)
         if row == desired:
             return 0

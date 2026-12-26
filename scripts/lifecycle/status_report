@@ -14,7 +14,7 @@ import textwrap
 import threading
 import time
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
 from html import escape
 from pathlib import Path
@@ -33,6 +33,7 @@ STATUSES = {
 COLORS = {
     "Done": "success",
     "Being built": "warning",
+    "Can start": "link",
     "In review": "link",
     "Waiting": "border-strong",
     "Blocked": "border-strong",
@@ -50,6 +51,9 @@ class Node:
     prerequisites: list[int]
     waits: list[int]
     action: str = ""
+    url: str = ""
+    parent: int | None = None
+    remaining: tuple[str, ...] = ()
 
 
 def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
@@ -57,6 +61,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
     if data["managed_by"] != "agent-delivery-harness":
         raise ValueError("Expected a project_status text file")
     nodes = {}
+    by_url = {item["url"]: item["number"] for item in data["items"] if item.get("url")}
     for item in data["items"]:
         n, status, waits = item["number"], item["status"], item["waits_for"]
         if type(n) is not int or n < 1 or n in nodes or status not in STATUSES:
@@ -68,7 +73,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             or any(type(w) is not int or w < 1 for w in waits + completed)
         ):
             raise ValueError(f"Invalid dependencies for #{n}")
-        name = names.get(str(n), "").strip()
+        name = names.get(str(n), "").strip() or item.get("short_name", "").strip()
         if not name:
             name = " ".join(item["title"].split())
             lines = textwrap.wrap(name, NAME_WIDTH)
@@ -78,6 +83,11 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         action = item.get("owner_question", "") if status == "Blocked" else ""
         if not isinstance(action, str):
             raise ValueError(f"Invalid owner question for #{n}")
+        remaining = item.get("remaining", [])
+        if not isinstance(remaining, list) or not all(
+            isinstance(t, str) for t in remaining
+        ):
+            raise ValueError(f"Invalid acceptance tasks for #{n}")
         nodes[n] = Node(
             n,
             " ".join(name.split()),
@@ -85,7 +95,13 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             sorted(set(waits + completed)),
             sorted(set(waits)),
             action.strip(),
+            item.get("url", ""),
+            by_url.get(item.get("parent")),
+            tuple(remaining),
         )
+    for n, node in nodes.items():
+        if node.parent and n not in nodes[node.parent].waits:
+            nodes[node.parent].waits.append(n)
     for node in nodes.values():
         node.waits = [
             w for w in node.waits if w not in nodes or nodes[w].status != "Done"
@@ -93,6 +109,30 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         if node.status == "Done":
             node.waits = []
     return dependency_order(nodes, mark_cycles=True)
+
+
+def visible_work(nodes: dict[int, Node]) -> dict[int, Node]:
+    families = TopologicalSorter()
+    for n, node in nodes.items():
+        if node.parent:
+            families.add(n, node.parent)
+        else:
+            families.add(n)
+    roots: dict[int, int] = {}
+    for n in families.static_order():
+        parent = nodes[n].parent
+        roots[n] = roots[parent] if parent else n
+    active = {roots[n] for n, node in nodes.items() if node.status != "Done"}
+    visible = {n for n in nodes if roots[n] in active}
+    # Keep standalone prerequisites, but never reopen an archived family.
+    standalone = set(nodes) - {node.parent for node in nodes.values() if node.parent}
+    pending = list(visible)
+    while pending:
+        for p in nodes[pending.pop()].prerequisites:
+            if p in standalone and not nodes[p].parent and p not in visible:
+                visible.add(p)
+                pending.append(p)
+    return {n: node for n, node in nodes.items() if n in visible}
 
 
 def dependency_order(nodes: dict[int, Node], *, mark_cycles: bool) -> dict[int, Node]:
@@ -116,6 +156,20 @@ def mermaid(text: str) -> str:
 
 def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str]) -> str:
     graph.append(f'subgraph {prefix}["{mermaid(project)}"]')
+    children: dict[int | None, list[int]] = defaultdict(list)
+    for n, node in nodes.items():
+        children[node.parent].append(n)
+    if len(children) > 1:
+        nodes = dependency_order(
+            {
+                n: replace(
+                    node,
+                    prerequisites=sorted(set(node.prerequisites + children.get(n, []))),
+                )
+                for n, node in nodes.items()
+            },
+            mark_cycles=False,
+        )
     edges = [
         (w, n) for n, node in nodes.items() for w in node.prerequisites if w in nodes
     ]
@@ -142,28 +196,60 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
     width = 176
     labels = {n: textwrap.wrap(node.name, NAME_WIDTH) for n, node in nodes.items()}
     heights = {
-        n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * max(incoming[n], outgoing[n]))
+        n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * (incoming[n] + outgoing[n]))
         for n in nodes
     }
-    stacks = {i: sum(heights[n] + 14 for n in group) for i, group in columns.items()}
-    bottom = max(stacks.values(), default=0)
+    middle: dict[int, int] = {}
+    frames: list[tuple[int, int, int, int]] = []
+
+    def place(parent: int | None, top: int, depth: int) -> int:
+        y = top
+        leaves: dict[int, list[int]] = defaultdict(list)
+        for n in children[parent]:
+            if n in children:
+                graph.append(f'subgraph {prefix}f{n}["{mermaid(nodes[n].name)}"]')
+                graph.append(f"{prefix}n{n}")
+                y = place(n, y + 32, depth + 1) + 14
+                graph.append("end")
+            else:
+                leaves[rank[n]].append(n)
+                if parent:
+                    graph.append(f"{prefix}n{n}")
+        stacks = {i: sum(heights[n] + 14 for n in group) for i, group in leaves.items()}
+        bottom = y + max([heights[parent] + 14 if parent else 0, *stacks.values()])
+        for i, group in leaves.items():
+            cursor = y + 7 + (bottom - y - stacks[i]) // 2
+            for n in group:
+                middle[n] = cursor + heights[n] // 2
+                cursor += heights[n] + 14
+        if parent:
+            middle[parent] = (y + bottom) // 2
+            frames.append((parent, top - 30, bottom, depth))
+        return bottom
+
+    bottom = place(None, 0, 0)
     # Each bend has a separate track. Skipped columns and cycle returns go underneath.
     tracks: Counter[int] = Counter()
     for s, t in edges:
         tracks[rank[s]] += 1
         if rank[t] != rank[s] + 1:
             tracks[rank[t] - 1] += 1
-    x = 4 + 8 * tracks[-1] + (14 if tracks[-1] else 0)
+    inset = 12 * max((depth for _, _, _, depth in frames), default=0)
+    x = inset + 4 + 8 * tracks[-1] + (14 if tracks[-1] else 0)
     left: dict[int, int] = {}
-    middle: dict[int, int] = {}
     for i in range(count):
-        y = 7 + (bottom - stacks.get(i, 0)) // 2
         for n in columns[i]:
-            left[n], middle[n] = x, y + heights[n] // 2
-            y += heights[n] + 14
+            left[n] = x
         x += width + 26 + 8 * tracks[i]
-    canvas = x - (8 if tracks[count - 1] else 22)
+    canvas = inset + x - (8 if tracks[count - 1] else 22)
     svg = [f"<title>{escape(project)}</title>"]
+    for parent, top, end, depth in reversed(frames):
+        margin = 2 + 12 * (depth - 1)
+        svg.append(
+            f'<g class="frame" id="{prefix}f{parent}" data-end="{prefix}n{parent}">'
+            f'<rect x="{margin}" y="{top}" width="{canvas - 2 * margin}" height="{end - top}" rx="12"/>'
+            f'<text x="{margin + 14}" y="{top + 21}">{escape(nodes[parent].name)}</text></g>'
+        )
     svg.extend(
         f'<defs><marker id="{prefix}{state}" class="{state}" '
         'markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
@@ -183,7 +269,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         x, y = left[n], middle[n] - height // 2
         color = COLORS[node.status]
         svg.append(
-            f'<g id="{key}" style="--ink:var(--cp-{color})">'
+            f'<g id="{key}" style="--ink:var(--cp-{color})" data-parent="{prefix}n{node.parent}">'
             f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="10"/>'
             f"<title>{escape(node.name)} · {escape(note)}</title>"
             f'<line x1="{x + 4}" x2="{x + 4}" y1="{y + 6}" y2="{y + height - 6}"/>'
@@ -235,9 +321,13 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         edge = f"{prefix}n{source} --> {prefix}n{target}"
         graph.append(edge)
         state = "done" if nodes[source].status == "Done" else "open"
+        # Phone arrows share the right edge: entries above, exits below.
+        phone_start = a + 7 * incoming[source]
+        phone_end = b - 7 * outgoing[target]
         svg.append(
             f'<path class="bridge" d="M{start},{a} L{bends} {end},{b}"/>'
             f'<polyline aria-label="{escape(edge)}" class="{state}" marker-end="url(#{prefix}{state})" '
+            f'data-phone-start="{phone_start}" data-phone-end="{phone_end}" '
             f'points="{start},{a} {bends} {end},{b}"/>'
         )
     graph.append("end")
@@ -276,9 +366,7 @@ def sync(args: argparse.Namespace, settings: dict, path: Path) -> None:
         raise ValueError("Refusing to replace unrelated snapshot")
     items = []
     for issue in source.read(args):
-        item = source.issue_record(issue)
-        if issue.completed:
-            item["completed_prerequisites"] = list(issue.completed)
+        item = source.snapshot_record(issue)
         if issue.owner_question:
             item["owner_question"] = issue.owner_question
         items.append(item)
@@ -372,10 +460,11 @@ def render(
     charts = []
     groups: dict[str, list[str]] = {
         "Needs you": [],
+        "Can start": [],
         "Being built": [],
         "Waiting": [],
-        "Done": [],
     }
+    history = []
     counts: Counter[str] = Counter()
     updated = config.stat().st_mtime
     for i, (project, settings) in enumerate(projects.items()):
@@ -384,6 +473,8 @@ def render(
         snapshot = config.parent / settings["file"]
         updated = max(updated, snapshot.stat().st_mtime)
         nodes = load(snapshot, settings.get("names", {}))
+        visible = visible_work(nodes)
+        parents = {node.parent for node in visible.values()}
         for n, node in nodes.items():
             if node.status in ("Blocked", "Dependency loop"):
                 if not node.action:
@@ -400,14 +491,22 @@ def render(
                 node.status = "Being built"
             if node.waits and node.status in ("To do", "Blocked", "In review"):
                 node.status = "Waiting"
+            elif n in parents and node.status == "To do":
+                node.status = "Can start"
+                node.action = " · ".join(node.remaining)
             counts[node.status] += 1
             group = "Being built"
             detail = node.status
             if node.status == "Done":
-                group = "Done"
-            elif node.status == "Needs you":
-                group = "Needs you"
-                detail = node.action
+                if n not in visible:
+                    label = f"{escape(project)} #{n} · {escape(node.name)}"
+                    if re.fullmatch(r"https?://[^\s]+", node.url):
+                        label = f'<a href="{escape(node.url)}">{label}</a>'
+                    history.append(f"<li>{label}</li>")
+                continue
+            elif node.status in ("Needs you", "Can start"):
+                group = node.status
+                detail = node.action or group
             elif node.status in ("Waiting", "To do", "Blocked", "Dependency loop"):
                 group = "Waiting"
                 if node.status == "To do":
@@ -430,18 +529,27 @@ def render(
                 f'<li><a href="#p{i}n{n}">{escape(project)} #{n}</a> '
                 f"<strong>{escape(node.name)}</strong>{extra}</li>"
             )
-        charts.append(diagram(project, f"p{i}", nodes, graph))
+        if visible:
+            charts.append(diagram(project, f"p{i}", visible, graph))
+        elif not nodes:
+            charts.append(f"<section><h2>{escape(project)}</h2>No open work</section>")
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
-        if counts[status] or status not in ("To do", "Dependency loop", "Blocked")
+        if counts[status]
     )
     summary = "".join(
         f'<article style="--ink:var(--cp-{COLORS[heading]})">'
         f"<h2>{'Waiting, and for what' if heading == 'Waiting' else heading}</h2>"
-        f"<ul>{''.join(rows) or '<li>None</li>'}</ul></article>"
+        f"<ul>{''.join(rows)}</ul></article>"
         for heading, rows in groups.items()
+        if rows
     )
+    if history:
+        summary += (
+            f"<details><summary>{len(history)} finished</summary>"
+            f"<ul>{''.join(history)}</ul></details>"
+        )
     page = TEMPLATE.replace(
         "<!--updated-->",
         "<br>".join(warnings)
@@ -486,6 +594,8 @@ if __name__ == "__main__":
         help="refresh remote projects every 75 seconds or local files every 30 seconds",
     )
     args = parser.parse_args()
+    if args.config.parent.samefile(Path(__file__).resolve().parent):
+        parser.error("Keep the configuration and output outside the tool directory")
     if args.control:
         threading.Thread(target=stop_on_request, daemon=True).start()
     clients: dict[tuple, object] = {}

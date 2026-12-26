@@ -38,6 +38,8 @@ class Issue:
     pull_request: str = ""
     completed: tuple[int, ...] = ()
     owner_question: str = ""
+    short_name: str = ""
+    remaining: tuple[str, ...] = ()
 
 
 def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
@@ -79,6 +81,17 @@ def issue_record(issue: Issue) -> dict[str, object]:
     }
 
 
+def snapshot_record(issue: Issue) -> dict[str, object]:
+    record = issue_record(issue)
+    if issue.completed:
+        record["completed_prerequisites"] = list(issue.completed)
+    if issue.short_name:
+        record["short_name"] = issue.short_name
+    if issue.remaining:
+        record["remaining"] = list(issue.remaining)
+    return record
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Sync harness issues with a project board.", allow_abbrev=False
@@ -114,6 +127,7 @@ def adapter(name: str) -> SimpleNamespace:
         ProjectStatusError=ProjectStatusError,
         RateLimit=RateLimit,
         issue_record=issue_record,
+        snapshot_record=snapshot_record,
         owner_question=owner_question,
         OPTIONS=OPTIONS,
         MANAGED_VALUE=MANAGED_VALUE,

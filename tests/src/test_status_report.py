@@ -36,6 +36,13 @@ def test_status_command(tmp_path: Path, multiple: bool) -> None:
     )
     command = repo / "scripts/status.sh"
     parent = dict(issue("east"), labels=[{"name": "batch"}])
+    archived = dict(
+        issue("east", 3),
+        state="closed",
+        sub_issues_summary={"total": 1},
+        labels=[{"name": "status:done"}, {"name": "status:todo"}],
+    )
+    part = dict(issue("east", 4), state="closed")
     gh = tmp_path / "gh"
     gh.write_text(f"""#!/bin/sh
 case "$*" in
@@ -47,7 +54,9 @@ test "$GH_TOKEN" = synthetic-login || exit 2
 printf 'HTTP/2 200 OK\\r\\n\\r\\n'
 case "$4" in
   /user) echo '{{"login":"east"}}';;
+  /repos/east/maps/issues\\?*state=all*) echo '{json.dumps([issue("east", 2), parent, archived])}';;
   /repos/east/maps/issues\\?*) echo '{json.dumps([issue("east", 2), parent])}';;
+  /repos/east/maps/issues/3/sub_issues\\?*) echo '{json.dumps([part])}';;
   /repos/east/routes/issues\\?*) echo '[]';;
   *) exit 3;;
 esac
@@ -86,6 +95,10 @@ esac
             assert run("--no-open") == page.as_uri() and not opened.exists()
         assert run() == page.as_uri() == opened.read_text().strip()
         assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        chart, history = page.read_text().split("<summary>2 finished</summary>")
+        for n in (3, 4):
+            assert f"p0n{n}" not in chart
+            assert f'href="https://github.com/east/maps/issues/{n}"' in history
         if multiple:
             assert (
                 "east/routes" in page.read_text() and "retrying" not in page.read_text()
@@ -234,7 +247,9 @@ def test_discover_members(tmp_path: Path) -> None:
     def api(name: str, path: str) -> object:
         if "/sub_issues?" in path:
             return [
-                issue(name, 2),
+                dict(
+                    issue(name, 2), body="Private notes\r\nShort name: Draw <road>\r\n"
+                ),
                 dict(
                     issue(name, 3), issue_dependencies_summary={"total_blocked_by": 2}
                 ),
@@ -248,6 +263,31 @@ def test_discover_members(tmp_path: Path) -> None:
     assert [item["number"] for item in items] == [1, 2, 3]
     assert items[2]["waits_for"] == [2] and items[2]["completed_prerequisites"] == [4]
     assert "p1n2 --> p1n3" in (tmp_path / "status.mmd").read_text()
+    assert "Draw &lt;road&gt;" in (tmp_path / "status.html").read_text()
+    assert "Private notes" not in (tmp_path / "west").read_text()
+
+
+def test_idle_parent_shows_only_remaining_acceptance_tasks(tmp_path: Path) -> None:
+    def api(name: str, path: str) -> object:
+        if "/sub_issues?" in path:
+            return [dict(issue(name, 2), state="closed")]
+        return dict(
+            issue(name),
+            sub_issues_summary={"total": 1},
+            labels=[] if name == "east" else [{"name": "status:in-progress"}],
+            body=f"## Acceptance criteria\r\n- [x] Built\r\n- [ ] Check <{name}>\r\n"
+            "### More\n* [ ] Sign off\n## Notes\n- [ ] Private",
+        )
+
+    live_run(tmp_path, api)
+    page = (tmp_path / "status.html").read_text()
+    graph = (tmp_path / "status.mmd").read_text()
+    assert "Can start 1" in page and "Being built 1" in page
+    assert "Check &lt;east&gt;" in page and "Sign off" in graph
+    assert (
+        "Built" not in page and "Private" not in page and "Check &lt;west" not in page
+    )
+    assert "Private" not in (tmp_path / "east").read_text()
 
 
 def test_stale_and_recovery(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -386,6 +426,75 @@ def test_worker_status_is_live_and_project_local(tmp_path: Path) -> None:
     assert "Being built 2" in generate(command, tmp_path)[0]
 
 
+def families(root: Path) -> list[str]:
+    command = fixture(root)
+    config = root / "projects.json"
+    config.write_text(json.dumps({"Maps": {"file": "East"}}))
+    items = []
+    for n in range(1, 10):
+        parent = {2: 1, 3: 1, 5: 4, 6: 4, 8: 7, 9: 7}.get(n)
+        items.append(
+            dict(
+                number=n,
+                title=f"Route {n}",
+                url=f"https://example.org/issues/{n}",
+                parent=f"https://example.org/issues/{parent}" if parent else "",
+                status="To do" if n in (4, 6, 7) else "Done",
+                waits_for=[5] if n == 6 else [],
+                completed_prerequisites=[8] if n == 6 else [],
+            )
+        )
+    (root / "East").write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": items})
+    )
+    return command
+
+
+def test_active_families_and_archive(tmp_path: Path) -> None:
+    page, graph = generate(families(tmp_path), tmp_path)
+    chart, history = page.split("<details>")
+    assert "<summary>3 finished</summary>" in history
+    for n in range(1, 4):
+        assert f'href="https://example.org/issues/{n}"' in history
+        assert f"p0n{n}" not in chart + graph
+    for n in range(4, 10):
+        assert f'id="p0n{n}"' in chart and f"p0n{n}" in graph
+        assert f"Route {n}" not in history
+    assert 'id="p0n5" style="--ink:var(--cp-success)' in chart
+    assert "Can start · #7" in graph and "Waiting · #4" in graph
+
+
+def test_frame_arrows(tmp_path: Path) -> None:
+    page, graph = generate(families(tmp_path), tmp_path)
+    svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+    arrows = {e.attrib["aria-label"] for e in svg.findall("polyline")}
+    assert arrows == {
+        f"p0n{s} --> p0n{t}"
+        for s, t in [(5, 4), (6, 4), (5, 6), (8, 6), (8, 7), (9, 7)]
+    }
+    assert all(edge in graph for edge in arrows)
+    ports: dict[str, list[int]] = {}
+    for edge in svg.findall("polyline"):
+        source, target = edge.attrib["aria-label"].split(" --> ")
+        ports.setdefault(source, []).append(int(edge.attrib["data-phone-start"]))
+        ports.setdefault(target, []).append(int(edge.attrib["data-phone-end"]))
+    for positions in ports.values():
+        assert all(abs(a - b) >= 12 for a, b in combinations(positions, 2))
+    boxes = {g.attrib["id"]: g[0].attrib for g in svg.findall("g")}
+    for parent in (4, 7):
+        assert f'subgraph p0f{parent}["Route {parent}"]' in graph
+        frame = boxes[f"p0f{parent}"]
+        end = boxes[f"p0n{parent}"]
+        for n in range(4, 10):
+            box = boxes[f"p0n{n}"]
+            inside = (
+                int(frame["y"]) < int(box["y"]) < int(frame["y"]) + int(frame["height"])
+            )
+            assert inside == (parent <= n <= parent + 2)
+            if inside and n != parent:
+                assert int(box["x"]) < int(end["x"])
+
+
 def test_same_graph(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     page, graph = generate(command, tmp_path)
@@ -398,6 +507,10 @@ def test_same_graph(tmp_path: Path) -> None:
         ):
             key = f"p{i}n{n}"
             node = svg.find(f".//g[@id='{key}']")
+            if status == "Done":
+                assert node is None and key not in graph
+                assert f'href="https://example.org/{project}/issues/{n}"' in page
+                continue
             assert node is not None
             line = next(line for line in graph.splitlines() if f'{key}["' in line)
             for label in (status, f"#{n}", "Read maps" if n == 1 else ""):
@@ -440,7 +553,7 @@ def test_layout(tmp_path: Path) -> None:
             )
             for g in svg.findall("g")
         }
-        assert len(boxes) == 20
+        assert len(boxes) == (16 if "East" in markup else 20)
         assert "textLength" not in markup and int(svg.attrib["height"]) < 600
         for (x, y, w, h), (a, b, c, d) in combinations(boxes.values(), 2):
             assert x + w < a or a + c < x or y + h < b or b + d < y
@@ -510,6 +623,19 @@ def test_forks_and_joins(tmp_path: Path) -> None:
             assert positions[source] < positions[target]
 
 
+def test_preserve_report_template(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    for name in ("status_report", "project_status", "status_core", "status.html"):
+        shutil.copy(SCRIPT.with_name(name), tmp_path)
+    command[1] = str(tmp_path / SCRIPT.name)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode and "tool directory" in result.stderr
+    assert not (tmp_path / "status.mmd").exists()
+    assert (tmp_path / "status.html").read_bytes() == SCRIPT.with_name(
+        "status.html"
+    ).read_bytes()
+
+
 def test_preserve_other_files(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     existing = tmp_path / "status.html"
@@ -521,7 +647,8 @@ def test_preserve_other_files(tmp_path: Path) -> None:
 def test_owner_groups(tmp_path: Path) -> None:
     page, graph = generate(fixture(tmp_path), tmp_path)
     chart, owner, active, waiting, done = re.split(
-        r"<h2>(?:Needs you|Being built|Waiting, and for what|Done)</h2>", page
+        r"<h2>(?:Needs you|Being built|Waiting, and for what)</h2>|<summary>2 finished</summary>",
+        page,
     )
     header = chart.split("<main>")[0]
     for status in ("Done", "Being built", "In review", "Waiting", "Needs you"):
@@ -558,6 +685,7 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     issue = dict(
         number=41,
         title="Print",
+        body="Short name: Print route",
         state="open",
         html_url="example/issues/41",
         labels=[{"name": "status:todo"}],
@@ -583,6 +711,12 @@ def test_synced_completed_dependency(tmp_path: Path) -> None:
     )
     page, graph = generate(command, tmp_path)
     assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
+    assert "Print route" in graph
+    config = tmp_path / "projects.json"
+    settings = json.loads(config.read_text())
+    settings["East"]["names"]["41"] = "Print atlas"
+    config.write_text(json.dumps(settings))
+    assert "Print atlas" in generate(command, tmp_path)[1]
 
 
 def test_blocked_question_from_issue(tmp_path: Path) -> None:

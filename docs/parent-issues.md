@@ -80,6 +80,7 @@ the logs path. Resolve blockers or ask the owner; do not start dependent work ea
 A worker sees only its own issue, so the text must be complete:
 
 - the goal
+- a short name for the status map on its own line, for example `Short name: Print routes`
 - the exact requirements, with links to their source
 - the contracts it must keep
 - the acceptance criteria

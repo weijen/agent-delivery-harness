@@ -33,10 +33,17 @@ that project. Save `projects.json` beside the snapshots, for example:
 }
 ```
 
-`names` is optional. Without a name, the box shows up to two lines of the
-issue title. For process workers, set `fleet` to the fleet directory in the
+`names` overrides a line such as `Short name: Print routes` in the issue
+description. If neither is present, the box shows up to two lines of the
+issue title. Refresh older snapshots to pick up short names.
+For process workers, set `fleet` to the fleet directory in the
 project's main checkout. Relative paths start at `projects.json`. A running
 session can show **Being built** before the `status:in-progress` label arrives.
+
+Each frame ends with its parent or batch. Finished parts stay green until the
+whole group is done. Open **finished** below the map for links to past work.
+When all parts are done and the parent is idle and unblocked, **Can start**
+lists unchecked tasks under `## Acceptance criteria` in the issue description.
 
 For a blocked issue, **Needs you** shows the snapshot's `owner_question`.
 Put the question on its own line ending in `?`. The reader checks the newest
@@ -50,6 +57,7 @@ From the repository root:
 python3 scripts/lifecycle/status_report /path/to/projects.json --watch
 ```
 
+Keep `projects.json` outside the tool directory (`scripts/lifecycle`).
 Open `status.html` beside the configuration. Use `status.mmd` in a Mermaid
 code block only if the audience can see all the project data. The page reloads
 every 30 seconds. Omit `--watch` to generate both files once. With only `file`

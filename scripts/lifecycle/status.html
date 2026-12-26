@@ -69,14 +69,23 @@ html[data-theme="dark"] {
 body { background:var(--cp-bg); color:var(--cp-text); margin:24px auto; padding:0 24px;
   max-width:1600px; font:16px "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif }
 main { display:grid; gap:12px; padding:12px; border-radius:16px; background:var(--cp-surface) }
+main:empty { display:none }
+details { grid-column:1/-1; overflow-wrap:anywhere }
+summary { cursor:pointer; font-weight:600; padding:10px 0 }
 section { min-width:0; overflow:auto; overflow-wrap:anywhere; padding:12px;
   background:var(--cp-surface-soft); border:1px solid var(--cp-border); border-radius:12px }
 svg { display:block; margin:auto; max-width:100%; height:auto }
-@media (max-width:900px) { svg { max-width:none } }
+@media (max-width:600px) {
+  body { margin:12px auto; padding:0 10px }
+  main,section { padding:6px }
+  h1 { font-size:25px }
+}
 h1 { margin:0; letter-spacing:-.04em }
 h2 { font-size:16px; margin:0 0 4px }
 rect { fill:var(--cp-surface); stroke:var(--ink); stroke-width:2 }
 text { fill:var(--cp-text); font-weight:600 }
+.frame rect { fill:none; stroke:var(--cp-border-strong); stroke-width:1 }
+.frame text { fill:var(--cp-accent); font-size:15px }
 line { stroke:var(--ink); stroke-width:7; stroke-linecap:round }
 .name { font-size:17px }
 .number,.state { font-size:15px; fill:var(--cp-text-soft) }
@@ -112,6 +121,66 @@ g:target rect { stroke-width:5 }
   for (const label of document.querySelectorAll(".name")) {
     const width = label.getComputedTextLength();
     if (width > 150) label.style.fontSize = `${17 * 150 / width}px`;
+  }
+  // Stack parts before their parent on phones. Route arrows in the right gutter.
+  function stack(svg) {
+    const nodes = [...svg.querySelectorAll("[data-parent]")];
+    const frames = new Map([...svg.querySelectorAll(".frame")].map(f => [f.dataset.end, f]));
+    const edges = [...svg.querySelectorAll("polyline")];
+    const width = Math.max(324, 244 + edges.length * 8);
+    const offsets = new Map();
+    let y = 4;
+    function place(node) {
+      const frame = frames.get(node.id);
+      if (frame) {
+        const top = y;
+        y += 32;
+        for (const child of nodes) {
+          if (child.dataset.parent === node.id) place(child);
+        }
+        const rect = frame.querySelector("rect");
+        frame.setAttribute("transform", `translate(0 ${top - rect.y.baseVal.value})`);
+        rect.setAttribute("width", width - 2 * rect.x.baseVal.value);
+        rect.setAttribute("height", y - top + node.firstElementChild.height.baseVal.value + 10);
+      }
+      const box = node.firstElementChild;
+      const dy = y - box.y.baseVal.value;
+      offsets.set(node.id, dy);
+      node.setAttribute("transform", `translate(${34 - box.x.baseVal.value} ${dy})`);
+      y += box.height.baseVal.value + (frame ? 24 : 12);
+    }
+    for (const node of nodes) {
+      if (!frames.has(node.dataset.parent)) place(node);
+    }
+    edges.forEach((edge, i) => {
+      const [from, to] = edge.getAttribute("aria-label").split(" --> ");
+      const start = Number(edge.dataset.phoneStart) + offsets.get(from);
+      const end = Number(edge.dataset.phoneEnd) + offsets.get(to);
+      const x = 230 + 8 * i;
+      const route = `210,${start} ${x},${start} ${x},${end} 210,${end}`;
+      edge.setAttribute("points", route);
+      edge.previousElementSibling.setAttribute("d", `M${route}`);
+    });
+    svg.setAttribute("viewBox", `0 0 ${width} ${y}`);
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", y);
+  }
+  const phone = matchMedia("(max-width:600px)");
+  for (const original of document.querySelectorAll("main svg")) {
+    let chart = original;
+    const layout = () => {
+      const next = phone.matches ? original.cloneNode(true) : original;
+      if (phone.matches) stack(next);
+      chart.replaceWith(next);
+      chart = next;
+      for (const label of chart.querySelectorAll(".frame text")) {
+        const available = label.previousElementSibling.width.baseVal.value - 28;
+        const length = label.getComputedTextLength();
+        if (length > available) label.style.fontSize = `${15 * available / length}px`;
+      }
+    };
+    layout();
+    phone.addEventListener("change", layout);
   }
 </script>
 <footer><!--summary--></footer>
