@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Explicit Azure Boards adapter for the project_status issue contract."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import runpy
+import sys
+from http.client import HTTPException, HTTPSConnection
+from pathlib import Path
+from urllib.parse import quote
+
+source = runpy.run_path(str(Path(__file__).with_name("project_status")))
+Error = source["ProjectStatusError"]
+Issue = source["Issue"]
+STATUSES = source["OPTIONS"]
+
+
+def rows(data: dict, key: str = "value") -> list[dict]:
+    records = data.get(key)
+    if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+        raise Error("Invalid Azure Boards listing.")
+    if key == "value" and data.get("count") != len(records):
+        raise Error("Incomplete Azure Boards listing.")
+    return records
+
+
+class Boards:
+    def __init__(self, args: argparse.Namespace, token: str):
+        org = os.environ.get("ADO_ORGANIZATION", "")
+        if (
+            not re.fullmatch(r"https://dev\.azure\.com/[a-zA-Z0-9_-]+", org)
+            or not token
+        ):
+            raise Error("Set ADO_ORGANIZATION and supply an approved ADO_TOKEN.")
+        if any(
+            name in ("", ".", "..") or "/" in name for name in (args.project, args.type)
+        ):
+            raise Error("Specify a project and work item type by name.")
+        self.org = org
+        self.project = args.project
+        self.kind = args.type
+        self.token = token
+        self.path = args.state_dir / "azure-boards.json"
+        target = [org, self.project, self.kind, args.repo]
+        self.local = {"target": target, "items": {}}
+        if self.path.exists():
+            self.local = json.loads(self.path.read_text())
+            if not isinstance(self.local, dict) or self.local.get("target") != target:
+                raise Error(
+                    "Target mismatch. Use a separate --state-dir per board and source."
+                )
+        states = rows(self.request("GET", f"workitemtypes/{quote(self.kind)}/states"))
+        names = [s.get("name") for s in states]
+        if not names or not all(isinstance(n, str) and n for n in names):
+            raise Error("Invalid work item states.")
+        if args.confirm_map and args.apply:
+            raise Error("Confirm in preview mode before applying.")
+        mapping = (
+            json.loads(args.confirm_map)
+            if args.confirm_map
+            else self.local.get("mapping")
+        )
+        if mapping is None:
+            choices = [
+                ("New", "To Do"),
+                ("Active", "Committed"),
+                ("In Review", "Resolved"),
+                ("Blocked",),
+                ("Done", "Closed"),
+            ]
+            proposal = {
+                key: next((n for n in options if n in names), "")
+                for key, options in zip(STATUSES, choices)
+            }
+            raise Error(
+                f"Available states: {json.dumps(names)}. Review, fill blanks and "
+                f"confirm with --confirm-map '{json.dumps(proposal)}'"
+            )
+        if (
+            not isinstance(mapping, dict)
+            or set(mapping) != set(STATUSES)
+            or any(value not in names for value in mapping.values())
+        ):
+            raise Error(
+                "Incomplete mapping or unknown state. Check the project workflow."
+            )
+        self.mapping = mapping
+        if args.confirm_map:
+            self.local["mapping"] = mapping
+            self.save()
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.local) + "\n")
+        temporary.replace(self.path)
+
+    def request(self, method: str, route: str, data: dict | list | None = None) -> dict:
+        connection = HTTPSConnection("dev.azure.com", timeout=30)
+        path = f"/{self.org.split('/')[-1]}/{quote(self.project)}/_apis/wit/{route}"
+        mime = (
+            "application/json-patch+json"
+            if isinstance(data, list)
+            else "application/json"
+        )
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": mime}
+        try:
+            connection.request(
+                method,
+                path + "?api-version=7.1",
+                json.dumps(data) if data is not None else None,
+                headers,
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                raise Error(
+                    f"Azure Boards HTTP {response.status}. Check access and process rules."
+                )
+            result = json.loads(response.read())
+            if not isinstance(result, dict):
+                raise Error("Malformed Azure Boards response.")
+            return result
+        finally:
+            connection.close()
+
+    def preview(self, issues: list[Issue]) -> None:
+        query = (
+            "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
+        )
+        if rows(self.request("POST", "wiql", {"query": query}), "workItems"):
+            raise Error("Existing work items require reconciliation.")
+        for issue in issues:
+            print(
+                f"Would create #{issue.number}: [{issue.status}] {issue.title} "
+                f"-> {self.mapping[issue.status]}"
+            )
+
+
+def main() -> None:
+    print(
+        "Azure Boards: not verified with a real Azure DevOps project.", file=sys.stderr
+    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["sync"])
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--issue", type=int, action="append", required=True)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--type", required=True)
+    parser.add_argument(
+        "--state-dir", type=Path, default=Path(".copilot-tracking/project-status")
+    )
+    parser.add_argument("--allow-private-repo", action="store_true")
+    parser.add_argument("--confirm-map")
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    token = os.environ.pop("ADO_TOKEN", "")
+    if not args.allow_private_repo:
+        repo = source["_run_json"]("source repository", "api", f"repos/{args.repo}")
+        if repo.get("private") is not False:
+            raise Error(
+                "Private sync requires explicit owner approval and --allow-private-repo."
+            )
+    issues = [
+        source["read_github_issue"](args.repo, n) for n in dict.fromkeys(args.issue)
+    ]
+    Boards(args, token).preview(issues)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Error as exc:
+        sys.exit(f"azure-boards: {exc}")
+    except (OSError, HTTPException, ValueError) as exc:
+        sys.exit(
+            f"azure-boards: {type(exc).__name__}; check connection, JSON and local state."
+        )
