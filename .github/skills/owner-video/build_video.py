@@ -492,6 +492,10 @@ def render_picture(
     run_checked(command, f"Browser picture {index}")
     if not image_path.is_file() or image_path.stat().st_size < 5000:
         fail(f"Picture {index} is empty; check the browser and input.")
+    return image_path, picture_pixels(image_path, ffmpeg, index)
+
+
+def picture_pixels(image_path: Path, ffmpeg: str, index: int) -> bytes:
     pixels = run_checked(
         [
             ffmpeg,
@@ -511,7 +515,7 @@ def render_picture(
     )
     if len(pixels) != OUTPUT_WIDTH * OUTPUT_HEIGHT * 3 or len(set(pixels)) < 16:
         fail(f"Picture {index} is empty or has the wrong size.")
-    return image_path, pixels
+    return pixels
 
 
 def model_files() -> tuple[Path, Path]:
@@ -771,6 +775,8 @@ def build_video(
     ffprobe: str,
     captions_only: bool,
     offline: bool = False,
+    motion: dict[int, list[Path]] | None = None,
+    require_speech: bool = False,
 ) -> tuple[float, int, bool]:
     output = output.expanduser().resolve()
     captions_path = output.with_suffix(".srt")
@@ -779,11 +785,16 @@ def build_video(
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="owner-video-") as temp_name:
         work = Path(temp_name)
-        images: list[bytes] = []
+        images: list[list[bytes]] = []
         for index, slide in enumerate(deck["slides"], start=1):
+            if motion and index in motion:
+                images.append(
+                    [picture_pixels(path, ffmpeg, index) for path in motion[index]]
+                )
+                continue
             svg = render_svg(deck, slide, index)
             _, pixels = render_picture(browser, svg, work, index, ffmpeg)
-            images.append(pixels)
+            images.append([pixels])
         if len(images) != len(deck["slides"]):
             fail("The number of finished pictures does not match the slides.")
 
@@ -793,6 +804,8 @@ def build_video(
             if clips is None:
                 clips = system_clips(deck["slides"], ffmpeg, work)
             if clips is None:
+                if require_speech:
+                    fail("Install Kokoro or enable macOS speech for a narrated recap.")
                 print(
                     "No local speech engine is available; building captions only.",
                     file=sys.stderr,
@@ -803,6 +816,9 @@ def build_video(
             else 4 * FPS
             for clip in clips or [b""] * len(images)
         ]
+        for index, pictures in enumerate(images):
+            if len(pictures) > 1:
+                frame_counts[index] = max(frame_counts[index], len(pictures) * FPS)
         total_frames = sum(frame_counts)
         if total_frames >= MAX_SECONDS * FPS:
             fail(
@@ -865,9 +881,9 @@ def build_video(
             fail(f"ffmpeg could not start: {exc}.")
         assert process.stdin is not None
         try:
-            for pixels, count in zip(images, frame_counts, strict=True):
-                for _ in range(count):
-                    process.stdin.write(pixels)
+            for pictures, count in zip(images, frame_counts, strict=True):
+                for frame in range(count):
+                    process.stdin.write(pictures[frame * len(pictures) // count])
             process.stdin.close()
             error = process.stderr.read() if process.stderr else b""
             status = process.wait(timeout=180)

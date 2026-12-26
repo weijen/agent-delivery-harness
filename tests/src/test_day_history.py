@@ -230,3 +230,83 @@ def test_missing_timeline_is_not_empty_history(tmp_path: Path) -> None:
     result = collect(tmp_path, broken=True)
     assert result.returncode and not result.stdout
     assert "timelineItems" in result.stderr
+
+
+def test_edited_recap(tmp_path: Path) -> None:
+    result = collect(tmp_path)
+    assert result.returncode == 0, result.stderr
+    history = tmp_path / "history.json"
+    history.write_text(result.stdout)
+    story = tmp_path / "story.txt"
+    story.write_text("Work moved into review.\nA task was blocked.")
+    command = [
+        sys.executable,
+        str(COMMAND.with_name("day_recap.py")),
+        str(history),
+        str(story),
+    ]
+    preview = subprocess.run(command, text=True, capture_output=True)
+    assert preview.returncode == 0, preview.stderr
+    assert "A task was blocked." in preview.stdout
+    story.write_text("Work moved into review.\nThe team reopened the build task.")
+    edited = subprocess.check_output(command, text=True)
+    assert edited.splitlines() == [
+        "Work moved into review.",
+        "The team reopened the build task.",
+        "New issues: 1. Finished issues: 1. Merged pull requests: 1. Releases: 1.",
+        "Human help: 0. Coordinator help: not recorded.",
+    ]
+    if os.environ.get("DAY_RECAP_MEDIA") == "1":
+        video = tmp_path / "day.mp4"
+        subprocess.run([*command, "--output", str(video)], check=True)
+        assert video.with_suffix(".txt").read_text() == edited
+        srt = video.with_suffix(".srt").read_text()
+        cues = srt.strip().split("\n\n")
+        assert [" ".join(c.splitlines()[2:]) for c in cues] == edited.splitlines()
+        probe = json.loads(
+            subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_format",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    str(video),
+                ]
+            )
+        )
+        assert {s["codec_type"] for s in probe["streams"]} == {"audio", "video"}
+        duration = float(probe["format"]["duration"])
+        assert 0 < duration <= 180
+        start, end = cues[1].splitlines()[1].replace(",", ".").split(" --> ")
+        pictures = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                start,
+                "-to",
+                end,
+                "-i",
+                str(video),
+                "-vf",
+                "fps=1,scale=160:90",
+                "-pix_fmt",
+                "gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        size = 160 * 90
+        assert len(pictures) >= 7 * size
+        assert (
+            sum(abs(a - b) for a, b in zip(pictures[:size], pictures[-size:])) > 10000
+        )
+        print(f"Synthetic narrated recap: {duration}s, {len(cues)} cues")
+    story.write_text("Work moved into review.\nSee /private/example for 99 tasks.")
+    rejected = subprocess.run(command, text=True, capture_output=True)
+    assert rejected.returncode and not rejected.stdout
