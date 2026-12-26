@@ -2,6 +2,66 @@
 
 <!-- version list -->
 
+## v0.76.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#734**: Flag missing review identity
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Preserve review stage while waiting
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Reject stale review handbacks
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Report exits before review handback
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Retain incidents between polls
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Show local alerts without GitHub
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.75.0
+  ([`db34817`](https://github.com/weijen/agent-delivery-harness/commit/db348176168ad348451b056635dab55516bd2eca))
+
+### Documentation
+
+- **#732**: Show how the harness checks a fix
+  ([#733](https://github.com/weijen/agent-delivery-harness/pull/733),
+  [`bd2fbca`](https://github.com/weijen/agent-delivery-harness/commit/bd2fbca84a5baeeaddb001d9dcddcd0367863666))
+
+### Features
+
+- **#734**: Observe Fleet review interruptions
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Show handoffs on the local work map
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+- **#734**: Surface interrupted Fleet handoffs
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+### Testing
+
+- **#734**: Type the session map in exit checks
+  ([#738](https://github.com/weijen/agent-delivery-harness/pull/738),
+  [`6e6bc78`](https://github.com/weijen/agent-delivery-harness/commit/6e6bc78a851fbfe4d921d7e959348c38e3e15de0))
+
+
 ## v0.75.0 (2026-12-26)
 
 ### Bug Fixes
