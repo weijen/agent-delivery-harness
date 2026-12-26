@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v0.72.0 (2026-12-26)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.71.1
+  ([`4f4b758`](https://github.com/weijen/agent-delivery-harness/commit/4f4b7587953af191e82f7f75b3b08428db2d839e))
+
+### Features
+
+- **#706**: Discover children and dependencies
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+- **#706**: Isolate GitHub report accounts
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+- **#706**: Refresh local status from GitHub
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+- **#706**: Reuse unchanged REST responses
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+- **#706**: Schedule live report refreshes
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+- **#706**: Show snapshot age during outages
+  ([#723](https://github.com/weijen/agent-delivery-harness/pull/723),
+  [`7887f82`](https://github.com/weijen/agent-delivery-harness/commit/7887f82a2a576995a202fee09298505e011bdee8))
+
+
 ## v0.71.1 (2026-12-26)
 
 ### Bug Fixes
