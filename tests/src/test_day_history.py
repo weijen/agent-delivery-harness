@@ -195,6 +195,37 @@ def test_frame_sequence(tmp_path: Path) -> None:
         }.get(hour, []), hour
 
 
+def test_later_blocker_appears_left_of_dependent(tmp_path: Path) -> None:
+    history = json.loads(collect(tmp_path).stdout)
+    history["events"].append(
+        dict(at=at(8), subject=ONE, kind="BlockedByAdded", value=TWO)
+    )
+    source = tmp_path / "history.json"
+    source.write_text(json.dumps(history))
+    output = tmp_path / "frames"
+    subprocess.run(
+        [
+            sys.executable,
+            str(COMMAND.with_name("day_frames.py")),
+            str(source),
+            "--at",
+            at(8),
+            "--output",
+            str(output),
+            "--html",
+        ],
+        check=True,
+    )
+    page = (output / "0000.html").read_text()
+    svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+    positions = {}
+    for card in svg.findall("g"):
+        rect = card.find("rect")
+        assert rect is not None
+        positions[card.findtext("text")] = int(rect.attrib["x"])
+    assert positions["P2 parent P1#1"] < positions["P1 Build"]
+
+
 def test_missing_timeline_is_not_empty_history(tmp_path: Path) -> None:
     result = collect(tmp_path, broken=True)
     assert result.returncode and not result.stdout

@@ -61,6 +61,7 @@ def page(history: dict[str, Any], at: str) -> str:
             [ids[b] for b in item.get("blockers", [])],
             [],
         )
+    nodes = REPORT["dependency_order"](nodes, mark_cycles=False)
     chart = (
         REPORT["diagram"](
             "Arrows point from blockers to dependent issues", "d", nodes, []

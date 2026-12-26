@@ -76,6 +76,10 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         ]
         if node.status == "Done":
             node.waits = []
+    return dependency_order(nodes, mark_cycles=True)
+
+
+def dependency_order(nodes: dict[int, Node], *, mark_cycles: bool) -> dict[int, Node]:
     graph = {n: node.prerequisites for n, node in sorted(nodes.items())}
     while True:
         try:
@@ -83,7 +87,7 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
             return {n: nodes[n] for n in order if n in nodes}
         except CycleError as exc:
             for n in exc.args[1]:
-                if nodes[n].status != "Done":
+                if mark_cycles and nodes[n].status != "Done":
                     nodes[n].status = "Dependency loop"
                 graph[n] = []
 
