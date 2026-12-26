@@ -2,6 +2,48 @@
 
 <!-- version list -->
 
+## v0.67.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#682**: Check linked PR privacy separately
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+- **#682**: Recover Jira links after timeouts
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.66.0
+  ([`be309ef`](https://github.com/weijen/agent-delivery-harness/commit/be309efb72b1804c4448ce46de48d6a47107f633))
+
+### Features
+
+- **#682**: Add opt-in Jira Cloud status sync
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+- **#682**: Mirror Jira parents and blockers
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+- **#682**: Preview and sync Jira workflow states
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+### Testing
+
+- **#682**: Guard future Jira contract checks
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+- **#682**: Type Jira card observations
+  ([#703](https://github.com/weijen/agent-delivery-harness/pull/703),
+  [`693df88`](https://github.com/weijen/agent-delivery-harness/commit/693df8810d5e0ede622be22234e815117213daa0))
+
+
 ## v0.66.0 (2026-12-26)
 
 ### Bug Fixes
