@@ -33,4 +33,5 @@ tests/scripts/test_project_status_entrypoints.sh
 tests/scripts/test_project_status_github_e2e.sh
 tests/scripts/test_project_status_wrapper.sh
 tests/scripts/test_run_evals_scorecard.sh
+tests/scripts/test_status_report.sh
 tests/scripts/test_trace_schema.sh

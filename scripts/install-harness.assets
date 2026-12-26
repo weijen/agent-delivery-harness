@@ -18,6 +18,8 @@ scripts/lifecycle/start-issue.sh
 scripts/issue-status.sh
 scripts/lifecycle/issue-status.sh
 scripts/lifecycle/project_status
+scripts/lifecycle/status_report
+scripts/lifecycle/status.html
 scripts/fleet.sh
 scripts/fleet/fleet.sh
 scripts/fleet/processes.sh

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Render local project_status text snapshots as HTML and Mermaid."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import textwrap
+from collections import Counter
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
+from html import escape
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+STATUS_COLORS = {
+    "To do": "text-soft",
+    "In progress": "link",
+    "In review": "accent",
+    "Blocked": "danger",
+    "Done": "success",
+}
+COLORS = {
+    **STATUS_COLORS,
+    "Waiting": "warning",
+    "Dependency loop": "danger",
+}
+
+
+@dataclass
+class Node:
+    number: int
+    name: str
+    status: str
+    waits: list[int]
+
+
+def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data["managed_by"] != "agent-delivery-harness":
+        raise ValueError("Expected a project_status text file")
+    nodes = {}
+    for item in data["items"]:
+        n, status, waits = item["number"], item["status"], item["waits_for"]
+        if type(n) is not int or n < 1 or n in nodes or status not in STATUS_COLORS:
+            raise ValueError("Invalid or duplicate issue number or unknown status")
+        if not isinstance(waits, list) or any(
+            type(w) is not int or w < 1 for w in waits
+        ):
+            raise ValueError(f"Invalid dependencies for #{n}")
+        name = (
+            names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
+        )
+        nodes[n] = Node(n, name, status, sorted(set(waits)))
+    for node in nodes.values():
+        node.waits = [
+            w for w in node.waits if w not in nodes or nodes[w].status != "Done"
+        ]
+        if node.status == "Done":
+            node.waits = []
+        elif node.waits:
+            node.status = "Waiting"
+    graph = {n: node.waits for n, node in sorted(nodes.items())}
+    while True:
+        try:
+            order = list(TopologicalSorter(graph).static_order())
+            return {n: nodes[n] for n in order if n in nodes}
+        except CycleError as exc:
+            for n in exc.args[1]:
+                nodes[n].status = "Dependency loop"
+                graph[n] = []
+
+
+def mermaid(text: str) -> str:
+    return re.sub(
+        r"[^\w .,-]", lambda match: f"#{ord(match[0])};", " ".join(text.split())
+    )
+
+
+def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str]) -> str:
+    graph.append(f'subgraph {prefix}["{mermaid(project)}"]')
+    edges = [(w, n) for n, node in nodes.items() for w in node.waits if w in nodes]
+    degree = Counter(n for edge in edges for n in edge)
+    ports: dict[int, int] = {}
+    svg = [
+        f'<title>{escape(project)}</title><defs><marker id="{prefix}tip" '
+        'markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
+        '<path d="M0 0L6 3L0 6Z"/></marker></defs>'
+    ]
+    y = 8
+    for n, node in nodes.items():
+        key = f"{prefix}n{n}"
+        labels = textwrap.wrap(node.name, 28)
+        note = ""
+        if node.waits:
+            note = "Waits for " + ", ".join(f"#{w}" for w in node.waits)
+        lines = labels + textwrap.wrap(note, 28)
+        height = max(52 + 22 * len(lines), 24 + 16 * degree[n])
+        ports[n] = y + (height - 16 * (degree[n] - 1)) // 2
+        color = COLORS[node.status]
+        svg.append(
+            f'<g id="{key}" style="--ink:var(--cp-{color})">'
+            f'<rect x="4" y="{y}" width="324" height="{height}" rx="16"/>'
+        )
+        for i, line in enumerate(lines):
+            kind = "name" if i < len(labels) else "note"
+            fit = (
+                ' textLength="288" lengthAdjust="spacingAndGlyphs"'
+                if len(line) > 18
+                else ""
+            )
+            svg.append(
+                f'<text class="{kind}" x="20" y="{y + 26 + i * 22}"{fit}>{escape(line)}</text>'
+            )
+        svg.append(
+            f'<text class="state" x="20" y="{y + height - 16}">{node.status}</text>'
+            f'<text class="number" x="312" y="{y + height - 16}">#{n}</text></g>'
+        )
+        y += height + 16
+        graph.append(
+            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
+            f'{("<br/>" + note) if note else ""}"]'
+        )
+        graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")
+    # Separate ports and a dedicated outside lane per edge avoid shared line segments.
+    edges.sort(key=lambda pair: abs(ports[pair[0]] - ports[pair[1]]))
+    exits = {n: start + 16 * (degree[n] - 1) for n, start in ports.items()}
+    for i, (source, target) in enumerate(edges):
+        lane = 352 + 16 * i
+        a = exits[source]
+        exits[source] -= 16
+        b = ports[target]
+        ports[target] += 16
+        edge = f"{prefix}n{source} --> {prefix}n{target}"
+        graph.append(edge)
+        svg.append(
+            f'<polyline aria-label="{escape(edge)}" marker-end="url(#{prefix}tip)" '
+            f'points="328,{a} {lane},{a} {lane},{b} 328,{b}"/>'
+        )
+    graph.append("end")
+    return (
+        f'<section><h2>{escape(project)}</h2><svg width="{352 + 16 * len(edges)}" '
+        f'height="{y}" role="img">{"".join(svg)}</svg></section>'
+    )
+
+
+TEMPLATE = Path(__file__).with_name("status.html").read_text(encoding="utf-8")
+MERMAID_COLORS = dict(
+    re.findall(r"--cp-([\w-]+): (#[\da-f]+);", TEMPLATE.split("html[")[0])
+)
+
+
+def render(config: Path) -> None:
+    projects = json.loads(config.read_text(encoding="utf-8"))
+    graph = ["flowchart LR", "%% Generated by status_report"]
+    charts = []
+    for i, (project, settings) in enumerate(projects.items()):
+        nodes = load(config.parent / settings["file"], settings.get("names", {}))
+        charts.append(diagram(project, f"p{i}", nodes, graph))
+    page = TEMPLATE.replace("<!--charts-->", "".join(charts))
+    for name, marker in (
+        ("status.html", 'name="generator" content="status_report"'),
+        ("status.mmd", "%% Generated by status_report"),
+    ):
+        path = config.parent / name
+        if path.exists() and marker not in path.read_text(encoding="utf-8"):
+            raise ValueError(f"Refusing to replace unrelated {name}")
+    for name, text in (("status.mmd", "\n".join(graph) + "\n"), ("status.html", page)):
+        with NamedTemporaryFile(
+            "w", dir=config.parent, encoding="utf-8", delete=False
+        ) as stream:
+            stream.write(text)
+        Path(stream.name).replace(config.parent / name)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    args = parser.parse_args()
+    try:
+        render(args.config)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(str(error))
