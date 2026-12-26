@@ -12,6 +12,7 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
 REAL_DATE="$(command -v date)"
 export FLEET_RUNTIME=container
+unset FLEET_WAIT_MINUTES
 unset FLEET_BOARD FLEET_MAX_WORKERS FLEET_IMAGE FLEET_MODEL FLEET_REVIEW_MODEL FLEET_REPO_KEY FLEET_COPILOT_KEY COPILOT_GITHUB_TOKEN GH_TOKEN
 
 fail() {
@@ -90,6 +91,14 @@ cat >"${TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "gh $*" >>"$W/calls"
+if [ "$1 $2" = "auth token" ]; then cat "$W/token"; exit; fi
+if [ "$1 $2" = "api user" ]; then echo fixture; exit; fi
+if [ "$1 $2" = "api repos/example/project/issues/1" ] && [ -f "$W/token" ] &&
+  { [ "${GH_TOKEN:-}" != "$(cat "$W/token")" ] || [ -e "$W/rejected" ]; }; then
+  echo "gh: Bad credentials (HTTP 401) ${GH_TOKEN:-}" >&2
+  echo '{"message":"Bad credentials"}'
+  exit 1
+fi
 if [ -e "$W/github-down" ]; then echo "API rate limit exceeded" >&2; exit 1; fi
 case "$1 $2" in
   "auth login") [ "$(cat)" = secret-of-fleet-project ] ;;
@@ -144,16 +153,16 @@ case "$1 $2" in
     fi
     jq -c '.labels |= map(select(.name != "ready"))' "$issue_file" >"$W/new"; mv "$W/new" "$issue_file" ;;
   "label create") ;;
+  "api graphql")
+    jq -s '[{data:{node:{fields:{totalCount:length,nodes:map(if .name == "Harness status" then .options=[
+      {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
+      {id:"opt-done",name:"Done"},{id:"opt-review",name:"In review"},
+      {id:"opt-blocked",name:"Blocked"}] else . end)}}}}]' "$W/fields" ;;
   "project "*)
     [ ! -e "$W/board-down" ] || exit 1
     case "$2" in
       view) echo '{"id":"PROJECT"}' ;;
       field-create) jq -nc --arg name "$7" '{id:$name,name:$name}' | tee -a "$W/fields" ;;
-      field-list)
-        jq -s '{totalCount:length,fields:map(if .name == "Harness status" then .options=[
-          {id:"opt-todo",name:"To do"},{id:"opt-progress",name:"In progress"},
-          {id:"opt-done",name:"Done"},{id:"opt-review",name:"In review"},
-          {id:"opt-blocked",name:"Blocked"}] else . end)}' "$W/fields" ;;
       item-list) jq -s '{totalCount:length,items:.}' "$W/items" ;;
       item-add) jq -nc --arg id "item-${7##*/}" --arg url "$7" '{id:$id,content:{url:$url}}' | tee -a "$W/items" ;;
       item-edit)
@@ -271,6 +280,74 @@ expect_review_model() {
     fail "a session did not receive review model $1"
   fi
 }
+
+new_world
+issue 2 open 0 ready; issue 3 open 0 ready; issue 4 open 0 ready
+steps <<'SH'
+tool() {
+  jq -nc --arg t "$(cat "$W/clock")" --arg cmd "$2" --arg desc "$3" \
+    '{type:"tool.execution_start",timestamp:($t|tonumber|todateiso8601),
+      data:{toolCallId:$t,toolName:"bash",arguments:{command:$cmd,description:$desc}}}' >>"$W/box/fleet-project-$1/fleet/log.jsonl"
+}
+step_1() {
+  tool 1 'sleep 600' 'Wait for workers'
+  tool 2 'sleep 600' 'Wait for free CPU'
+  tool 3 'sleep 60' 'Wait for tests'
+  tool 4 './scripts/run-sensors.sh --gate pre-pr' 'Wait for final gate'
+  echo 1100 >"$W/clock"
+}
+step_2() {
+  tool 3 'git diff' 'Inspect work'
+  echo '{"type":"tool.execution_complete","timestamp":"1970-01-01T00:18:49Z","data":{"toolCallId":"1030"}}' >>"$W/box/fleet-project-4/fleet/log.jsonl"
+  tool 4 'sleep 900' 'Wait for final gate'
+  echo '{"type":"tool.execution_complete","timestamp":"1970-01-01T00:18:49Z","data":{"toolCallId":"1030"}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
+  echo '{"type":"tool.execution_start","timestamp":"1970-01-01T00:18:50Z","data":{"toolName":"read_bash","toolCallId":"read","arguments":{"delay":120}}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
+  echo 1160 >"$W/clock"
+}
+step_3() {
+  # Only the continuation is still in the event window.
+  log="$W/box/fleet-project-2/fleet/log.jsonl"
+  tail -n 1 "$log" >"$W/recent"; mv "$W/recent" "$log"
+  "$W_ROOT/scripts/fleet.sh" status 1 >"$W/status"
+}
+step_4() { tool 2 'git status' 'Check changes'; tool 2 'sleep 300' 'Wait for CI'; echo 1330 >"$W/clock"; }
+step_5() { cp "$W/out" "$W/early"; echo 1931 >"$W/clock"; }
+step_6() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/late"; echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
+SH
+FLEET_WAIT_MINUTES=2 fleet run 1 || fail "wait reporting interrupted work"
+for output in "$W/early" "$W/status"; do
+  grep -Ei '#1 .*2 min.*workers' "$output" >/dev/null || fail "missing orchestrator wait"
+  grep -Ei '#2 .*2 min.*free CPU' "$output" >/dev/null || fail "missing worker wait"
+  if grep -Ei '#[34] .* min.*(tests|gate)' "$output"; then fail "active work or budgeted gate reported"; fi
+done
+for output in "$W/out" "$W/late"; do
+  grep -Eq '#4 waiting .*final gate' "$output" || fail "missing over-budget wait"
+done
+[ "$(grep -Ec '#[0-9]+ waiting ' "$W/out")" = 4 ] || fail "expected one report per wait episode"
+grep -Eq '#2 waiting .*CI' "$W/out" || fail "new wait not reported"
+expect_started 1 1; expect_started 2 1
+
+new_world
+mkdir -p "$W_ROOT/scripts/lib"
+cp "$ROOT/scripts/lib/github-identity-lib.sh" "$W_ROOT/scripts/lib/"
+echo HARNESS_GIT_EMAIL=fixture@example.invalid >>"$W_ROOT/.github/harness-identity.env"
+echo synthetic-first >"$W/token"
+issue 2 open 0 ready
+steps <<'SH'
+step_1() { echo synthetic-second >"$W/token"; }
+step_2() { touch "$W/rejected"; }
+step_3() { rm "$W/rejected"; ends 1; ends 2; echo closed >"$W/parent"; }
+SH
+fleet run 1 || fail "renewal interrupted launcher"
+expect_started 2 1
+[ "$(grep -c '^gh auth token ' "$W/calls")" = 3 ] || fail "expected startup and one refresh per rejection"
+[ "$(grep -c '^gh api repos/example/project/issues/1$' "$W/calls")" = 7 ] || fail "expected one retry per 401"
+grep -Ei 'invalid.*login.*gh auth login' "$W/out" >/dev/null || fail "missing login advice"
+if grep -Eq 'synthetic-|GitHub did not answer' "$W/out" "$W_ROOT/.copilot-tracking/fleet/1/events.log"; then
+  fail "credential disclosed or login mistaken for outage"
+fi
+rm "$W_ROOT/scripts/lib/github-identity-lib.sh"
+echo HARNESS_GH_ACCOUNT=fixture >"$W_ROOT/.github/harness-identity.env"
 
 # --- A complete parent: parallel, blocked, stopped, continued, closed --------------
 new_world

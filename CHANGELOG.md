@@ -2,6 +2,84 @@
 
 <!-- version list -->
 
+## v0.69.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#696**: Cut Projects inventory read costs
+  ([#716](https://github.com/weijen/agent-delivery-harness/pull/716),
+  [`8ccd491`](https://github.com/weijen/agent-delivery-harness/commit/8ccd4917a603c82046a43ffc87b8ef585720acd7))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.69.0
+  ([`2c674de`](https://github.com/weijen/agent-delivery-harness/commit/2c674dee32d20b73847d504968349371f9b002c6))
+
+
+## v0.69.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#709**: Keep gate budget across wait polls
+  ([#714](https://github.com/weijen/agent-delivery-harness/pull/714),
+  [`537d7a8`](https://github.com/weijen/agent-delivery-harness/commit/537d7a88cc245959ec9b43a9c819b3fb27fbb950))
+
+- **#709**: Recover fleet login and report long waits
+  ([#714](https://github.com/weijen/agent-delivery-harness/pull/714),
+  [`537d7a8`](https://github.com/weijen/agent-delivery-harness/commit/537d7a88cc245959ec9b43a9c819b3fb27fbb950))
+
+- **#709**: Renew launcher login on HTTP 401
+  ([#714](https://github.com/weijen/agent-delivery-harness/pull/714),
+  [`537d7a8`](https://github.com/weijen/agent-delivery-harness/commit/537d7a88cc245959ec9b43a9c819b3fb27fbb950))
+
+- **#709**: Retain wait reasons across tool reads
+  ([#714](https://github.com/weijen/agent-delivery-harness/pull/714),
+  [`537d7a8`](https://github.com/weijen/agent-delivery-harness/commit/537d7a88cc245959ec9b43a9c819b3fb27fbb950))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.68.0
+  ([`68304ae`](https://github.com/weijen/agent-delivery-harness/commit/68304aeaf528e0fa43dc0fb1a426e1a83df7d6ed))
+
+### Features
+
+- **#709**: Report prolonged fleet waits
+  ([#714](https://github.com/weijen/agent-delivery-harness/pull/714),
+  [`537d7a8`](https://github.com/weijen/agent-delivery-harness/commit/537d7a88cc245959ec9b43a9c819b3fb27fbb950))
+
+
+## v0.68.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#683**: Check linked repository privacy
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Verify the initial work item state
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.67.1
+  ([`ff91ac2`](https://github.com/weijen/agent-delivery-harness/commit/ff91ac214fb0d5cb820c99a3dec735e8ef8cc3fe))
+
+### Features
+
+- **#683**: Add opt-in Azure Boards sync
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Preview Azure Boards mappings
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+- **#683**: Reconcile Azure Boards work items
+  ([#702](https://github.com/weijen/agent-delivery-harness/pull/702),
+  [`dd16722`](https://github.com/weijen/agent-delivery-harness/commit/dd16722c6f6eb0f6070d8e49c21c7eaad691bcbc))
+
+
 ## v0.67.1 (2026-12-26)
 
 ### Bug Fixes

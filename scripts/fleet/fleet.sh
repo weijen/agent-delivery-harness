@@ -23,10 +23,38 @@ if [ -f scripts/lib/github-identity-lib.sh ]; then
   source scripts/lib/github-identity-lib.sh
   harness_identity_activate "$PWD"
 fi
-REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 STATE=".copilot-tracking/fleet/${PARENT}"
 mkdir -p "$STATE"
 echo '*' >"${STATE%/*}/.gitignore" # session logs must never be committed
+log() { printf '%s  %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${STATE}/events.log"; }
+
+# Run in the launcher shell so a verified replacement survives the next poll.
+gh_output="$(mktemp "${STATE}/gh.XXXXXX")"
+trap 'rm -f "$gh_output"' EXIT
+github() { # <output variable> <gh arguments...>
+  local destination="$1" diagnostic attempt
+  shift
+  invalid_login=0
+  for attempt in 1 2; do
+    if declare -F harness_identity_activate >/dev/null && [ -z "${GH_TOKEN:-}" ]; then
+      harness_identity_activate "$PWD" 2>/dev/null || break
+    fi
+    if diagnostic="$(gh "$@" 2>&1 >"$gh_output")"; then
+      printf -v "$destination" '%s' "$(<"$gh_output")"
+      return 0
+    fi
+    [[ "$diagnostic" =~ HTTP[[:space:]]+401([^0-9]|$) ]] || return 1
+    if [ "$attempt" = 2 ] || ! declare -F harness_identity_activate >/dev/null; then break; fi
+    unset GH_TOKEN
+  done
+  invalid_login=1
+  log "Invalid GitHub login; run gh auth login --hostname github.com for the project's account" >&2
+  return 1
+}
+github REPO repo view --json nameWithOwner --jq .nameWithOwner || {
+  echo "error: cannot identify the GitHub repository" >&2
+  exit 1
+}
 
 # A parent keeps the runtime it started with: a second one could start a child twice.
 used=""
@@ -34,6 +62,11 @@ if [ -f "${STATE}/runtime" ]; then read -r used <"${STATE}/runtime"
 elif [ -f "${STATE}/events.log" ]; then used=container; fi # started before there was a choice
 RUNTIME="${FLEET_RUNTIME:-${used:-process}}"
 FLEET_MAX_WORKERS="${FLEET_MAX_WORKERS:-5}"
+FLEET_WAIT_MINUTES="${FLEET_WAIT_MINUTES:-20}"
+if ! [[ "$FLEET_WAIT_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
+  echo "error: FLEET_WAIT_MINUTES must be a positive integer" >&2
+  exit 1
+fi
 FLEET_MODEL="${FLEET_MODEL-gpt-6.3-astra}"
 FLEET_REVIEW_MODEL="${FLEET_REVIEW_MODEL-claude-opus-5.6}"
 REVIEW_NOTE="For initial and repair reviews only, invoke code-review-subagent: model=${FLEET_REVIEW_MODEL:-current session}."
@@ -46,8 +79,6 @@ if [ -n "$used" ] && [ "$RUNTIME" != "$used" ]; then
   echo "error: parent #${PARENT} started with FLEET_RUNTIME=${used}; finish it that way" >&2
   exit 1
 fi
-
-log() { printf '%s  %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${STATE}/events.log"; }
 
 batch_worker_count() { # <batch issue>
   local batch="$1" directory number previous_state="$STATE"
@@ -123,6 +154,59 @@ last_message() { # <issue>
         | .data.content // "" | select(length > 0)] | last // "no message" | .[0:1500]' || true
 }
 
+report_wait() { # <issue> <run|status>
+  local file="${STATE}/$1.wait" since reason now elapsed previous=0 reported=0 last=0 latest gate=false
+  local saved="" done_waiting=false
+  if [ -s "$file" ]; then read -r previous last reported gate done_waiting saved <"$file" || return 0; fi
+  # Keep the start across the rolling event window. Any intervening work
+  # starts a new episode, even if the agent waits again before the next poll.
+  IFS=$'\t' read -r since latest gate done_waiting reason < <(events "$1" 'tool.execution_(start|complete)' | jq -Rnr \
+    --argjson previous "$previous" --argjson last "$last" --argjson gate "$gate" \
+    --argjson completed "$done_waiting" --arg saved "$saved" '
+    reduce (inputs | fromjson? | select(.agentId == null)) as $event
+      ({since:$previous,latest:$last,gate:$gate,reason:$saved,done:$completed};
+        ($event.timestamp | strings | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601?) as $time |
+        ($event.data.arguments // {}) as $args |
+        ($args.description // "") as $desc |
+        ($args.command // "") as $cmd |
+        if $event.type == "tool.execution_complete" then
+          if .id != null and .id == $event.data.toolCallId then .done = true else . end
+        elif $time < $last then .
+        elif ($cmd | test("run-sensors.sh +--gate|validation/validate.sh")) then
+          {since:$time,reason:"final validation",gate:true}
+        elif $event.data.toolName == "read_bash" and .since != 0 then .
+        elif ($cmd | test("^\\s*sleep\\s+[0-9]")) or
+             ($desc | test("^wait(ing)? (for|until) "; "i")) then
+          if .since == 0 then .since = $time else . end |
+          .reason = (if $desc != "" then $desc else "sleep" end)
+        else {since:0} end |
+        if $event.type == "tool.execution_start" and $time >= $last then
+          .latest = $time | .id = $event.data.toolCallId | .done = false
+        else . end)
+    | [.since,.latest,(.gate // false),(.done // false),
+      ((.reason // "") | gsub("[[:cntrl:]]";" ") | .[0:120])] | join("\t")') || return 0
+  if [ "$since" = 0 ]; then
+    if [ "$2" = run ] && [ -f "$file" ]; then rm -f "$file"; fi
+    return 0
+  fi
+  if [ "$since" != "$previous" ]; then reported=0; fi
+  now="$(date +%s)"
+  elapsed=$((now - since))
+  if [ "$done_waiting" = false ] && [ -n "$reason" ] &&
+    { [ "$reported" = 1 ] || [ "$elapsed" -gt "$((60 * FLEET_WAIT_MINUTES))" ]; } &&
+    { [ "$gate" != true ] || [ "$elapsed" -gt 900 ]; }; then
+    if [ "$2" = status ]; then
+      printf '#%s waiting %s min: %s\n' "$1" "$((elapsed / 60))" "$reason"
+    elif [ "$reported" = 0 ]; then
+      log "#$1 waiting $((elapsed / 60)) min: $reason"
+      reported=1
+    fi
+  fi
+  if [ "$2" = run ]; then
+    printf '%s %s %s %s %s %s\n' "$since" "$latest" "$reported" "$gate" "$done_waiting" "$reason" >"$file"
+  fi
+}
+
 update_board() { # <changed children> — lines of: number, status, url
   local number
   local -a args=(sync --tool github --owner "${REPO%%/*}" --repo "$REPO" --project "$FLEET_BOARD")
@@ -142,7 +226,7 @@ waiting_children() { # <children JSON>
       printf '#%s waits for your answer: %s\n' "$number" "$url"
     fi
     if [ "$blockers" -gt 0 ]; then
-      if ! blocker_issues="$(gh api "repos/${REPO}/issues/${number}/dependencies/blocked_by")"; then
+      if ! github blocker_issues api "repos/${REPO}/issues/${number}/dependencies/blocked_by"; then
         printf '#%s waits for %s open blocked-by issue(s), but their details could not be fetched: %s\n' \
           "$number" "$blockers" "$url"
         continue
@@ -182,17 +266,17 @@ run() {
   done
   rm -f "${STATE}"/*.retry
   echo "$RUNTIME" >"${STATE}/runtime"
-  gh label create ready --description "The fleet launcher can start this child" >/dev/null 2>&1 || true
+  github ignored label create ready --description "The fleet launcher can start this child" || true
   log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}; FLEET_MODEL=${FLEET_MODEL:-Copilot chooses}"
   if [ "$RUNTIME" = container ]; then
-    if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
+    if ! github parent_issue api "repos/${REPO}/issues/${PARENT}" \
       || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then
       log "error: cannot verify container compatibility before session recovery"
       return 1
     fi
     if [ "$batch" = true ]; then
-      if ! has_large="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100" \
-        --jq 'any(.[]; any(.labels[]?; .name == "large"))')"; then
+      if ! github has_large api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100" \
+        --jq 'any(.[]; any(.labels[]?; .name == "large"))'; then
         log "error: cannot verify container compatibility before session recovery"
         return 1
       fi
@@ -209,12 +293,16 @@ run() {
       sleep 60
       continue
     fi
+    while read -r number session; do
+      if [ "$session" = running ]; then report_wait "$number" run
+      elif [ -f "${STATE}/${number}.wait" ]; then rm -f "${STATE}/${number}.wait"; fi
+    done <<<"$sessions"
     # Two requests per round. GitHub's limit is shared by everything the account does.
-    if ! parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" \
+    if ! github parent_issue api "repos/${REPO}/issues/${PARENT}" \
       || ! parent="$(jq -er '.state | select(. == "open" or . == "closed")' <<<"$parent_issue")" \
       || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")" \
-      || ! children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")"; then
-      log "GitHub did not answer; waiting 2 minutes"
+      || ! github children api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100"; then
+      if [ "$invalid_login" = 0 ]; then log "GitHub did not answer; waiting 2 minutes"; fi
       sleep 120
       continue
     fi
@@ -289,7 +377,7 @@ run() {
         fi
         # After the start, so that a restart of the launcher cannot lose the child.
         if [ "$ready" = true ]; then
-          gh issue edit "$number" --remove-label ready >/dev/null || log "#${number} label ready was not removed"
+          github ignored issue edit "$number" --remove-label ready || log "#${number} label ready was not removed"
         fi
       elif [ "$session" = ended ]; then
         ended="${ended} ${number}"
@@ -345,17 +433,19 @@ run() {
 }
 
 status() {
-  local number parent_issue children nested_status
+  local number parent_issue children nested_status state
   if [ -f "${STATE}/waiting" ]; then cat "${STATE}/waiting"; fi
   session_numbers | sort -n | while read -r number; do
-    printf '#%s %s\n' "$number" "$(session "$number")"
+    state="$(session "$number")"
+    printf '#%s %s\n' "$number" "$state"
+    if [ "$state" = running ]; then report_wait "$number" status; fi
     events "$number" tool.execution_start | jq -Rrs '
       [split("\n")[] | fromjson?] | (last | select(. != null) | "  \(.timestamp[11:19]) \(.data.toolName) \(.data.arguments | objects | .description // .command // .path // "" | tostring | .[0:100] | gsub("\n"; " "))")' || true
     printf '  %s\n' "$(last_message "$number" | tr '\n' ' ' | cut -c1-250)"
   done
-  parent_issue="$(gh api "repos/${REPO}/issues/${PARENT}")" || return 1
+  github parent_issue api "repos/${REPO}/issues/${PARENT}" || return 1
   if jq -e 'any(.labels[]?; .name == "batch")' <<<"$parent_issue" >/dev/null; then
-    children="$(gh api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100")" || return 1
+    github children api "repos/${REPO}/issues/${PARENT}/sub_issues?per_page=100" || return 1
     while IFS= read -r number; do
       printf '#%s (large child launcher)\n' "$number"
       nested_status="$("${FLEET_DIR}/../fleet.sh" status "$number")" || return 1
