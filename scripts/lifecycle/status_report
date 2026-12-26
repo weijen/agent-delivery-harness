@@ -175,10 +175,10 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
             )
         svg.append(
             f'<text class="state" x="{x + 16}" y="{y + height - 12}">{node.status}</text>'
-            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{n}</text></g>'
+            f'<text class="number" x="{x + width - 10}" y="{y + height - 12}">#{node.number}</text></g>'
         )
         graph.append(
-            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{n}'
+            f'{key}["{mermaid(node.name)}<br/>{node.status} · #{node.number}'
             f'{("<br/>" + mermaid(note)) if note else ""}"]'
         )
         graph.append(f"style {key} stroke:{MERMAID_COLORS[color]},stroke-width:3px")

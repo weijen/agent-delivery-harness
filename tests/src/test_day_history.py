@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 
 COMMAND = (
@@ -149,6 +151,48 @@ def test_replay(tmp_path: Path) -> None:
         if hour == 6:
             assert issues[ONE]["pull_request"] == "demo/one#8"
     assert frame["help"] == {"human": 0, "coordinator": "not recorded"}
+
+
+def test_frame_sequence(tmp_path: Path) -> None:
+    result = collect(tmp_path)
+    assert result.returncode == 0, result.stderr
+    history = tmp_path / "history.json"
+    history.write_text(result.stdout)
+    frames = tmp_path / "frames"
+    command = [
+        sys.executable,
+        str(COMMAND.with_name("day_frames.py")),
+        str(history),
+        "--output",
+        str(frames),
+        "--html",
+    ]
+    for hour in range(2, 9):
+        command.extend(["--at", at(hour)])
+    rendered = subprocess.run(command, capture_output=True, text=True)
+    assert rendered.returncode == 0, rendered.stderr
+    for i, hour in enumerate(range(2, 9)):
+        page = (frames / f"{i:04}.html").read_text()
+        assert all(
+            s not in page for s in ("demo/", "PRIVATE", str(tmp_path), "file://")
+        )
+        assert f"2025-01-01 {hour:02}:00:00 UTC" in page
+        assert f"New {int(hour >= 3)} · Finished {int(hour >= 6)}" in page
+        svg = ET.fromstring(re.findall(r"<svg .*?</svg>", page, re.S)[0])
+        cards = [
+            [text.text for text in node.findall("text")] for node in svg.findall("g")
+        ]
+        state = "In progress" if hour < 4 else "Done" if hour in (6, 7) else "In review"
+        expected = [["P1 Build", state, "#1"]]
+        if hour >= 3:
+            expected.append(
+                ["P2 parent P1#1", "not recorded" if hour < 5 else "Blocked", "#1"]
+            )
+        assert cards == expected, hour
+        assert [edge.get("class") for edge in svg.findall("polyline")] == {
+            5: ["open"],
+            6: ["done"],
+        }.get(hour, []), hour
 
 
 def test_missing_timeline_is_not_empty_history(tmp_path: Path) -> None:
