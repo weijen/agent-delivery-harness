@@ -277,6 +277,7 @@ class Report:
         )
         beginnings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
         endings: dict[Call, list[tuple[Point, str, str]]] = defaultdict(list)
+        aborts: dict[tuple[int, str], list[Point]] = defaultdict(list)
         attempt = 0
         usage: list[tuple[Point, int, str]] = []
         for point, row in self.rows(path, name):
@@ -309,6 +310,9 @@ class Report:
                 continue
             call = data.get("toolCallId")
             agent = str(row.get("agentId") or "")
+            if kind == "abort" and agent:
+                aborts[attempt, agent].append(point)
+                continue
             if not isinstance(call, str) or not call.strip():
                 if kind == "subagent.started" and data.get("agentName") == REVIEWER:
                     self.exclusions[point.source] = "missing reviewer call"
@@ -357,6 +361,14 @@ class Report:
                 self.starts[first.source] = first
             ends = endings[key]
             native = [end for end in ends if end[1] != "failed tool"]
+            if reviewer:
+                abort = min(
+                    (p for p in aborts[key[1], reviewer] if p.at >= first.at),
+                    default=None,
+                )
+                if abort and all(abort.at <= end.at for end, _, _ in native or ends):
+                    self.add(category, first, abort)
+                    continue
             if len(native or ends) != 1:
                 self.exclusions[first.source] = "missing or ambiguous terminal"
                 continue

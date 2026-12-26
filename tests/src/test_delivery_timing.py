@@ -354,3 +354,19 @@ def test_resume_does_not_join_old_calls_or_duplicate_interventions(
     report = run(tmp_path, "--events", "log", "--events", "log")
     assert report["unknown_intervals_us"] == [[0, 23_000_000], [30_000_000, 60_000_000]]
     assert report["recovery_interventions"] is None
+
+
+def test_reviewer_abort_bounds_later_failed_tool(tmp_path: Path) -> None:
+    started = json.loads(review(0, "started", "r"))
+    history = [
+        json.dumps(started | {"agentId": "a"}),
+        json.dumps(
+            {"timestamp": stamp(2), "type": "abort", "agentId": "a", "data": {}}
+        ),
+        event(60, "tool.execution_complete", "r", success=False),
+    ]
+    (tmp_path / "log").write_text("\n".join(history))
+    report = run(tmp_path, "--events", "log")
+
+    assert report["wall_us"]["independent_review"] <= 2_000_000
+    assert report["wall_us"]["unknown"] >= 58_000_000
