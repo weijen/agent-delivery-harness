@@ -134,9 +134,10 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
             _gh("api", f"{path}/dependencies/blocked_by", "--paginate", "--slurp")
         )
         for b in page
-        if b["state"] == "open"
     ]
-    assert any(item["number"] == blocker_number for item in blockers)
+    assert [item["number"] for item in blockers] == [blocker_number]
+    assert blockers[0]["state"] in ("open", "closed")
+    active = [blocker_number] if blockers[0]["state"] == "open" else []
     parent = json.loads(_gh("api", f"repos/{repository}/issues/{issue_number}/parent"))
     timeline = [
         event
@@ -197,14 +198,17 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert first_result["changed"] > 0
         assert first_result["items"][0]["url"] == issue["html_url"]
         assert first_result["items"][0]["status"] == "To do"
-        assert first_result["items"][0]["waits_for"] == [blocker_number]
+        assert first_result["items"][0]["waits_for"] == active
 
         board_item = _wait_for_item(project_number, owner, issue["html_url"])
         content = board_item.get("content")
         waits_for = board_item.get("waits for")
         assert isinstance(content, dict) and content.get("title") == issue["title"]
         assert board_item.get("harness status") == "To do"
-        assert isinstance(waits_for, str) and f"#{blocker_number}" in waits_for
+        if active:
+            assert isinstance(waits_for, str) and f"#{blocker_number}" in waits_for
+        else:
+            assert waits_for in (None, "")
         assert board_item.get("parent") == parent["html_url"]
         assert board_item.get("pull request", "") == pull_request_url
 
@@ -284,7 +288,10 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         assert text_item["title"] == content["title"]
         assert text_item["url"] == issue["html_url"]
         assert text_item["status"] == board_item.get("harness status")
-        assert text_item["waits_for"] == [blocker_number]
+        assert text_item["waits_for"] == active
+        assert text_item.pop("completed_prerequisites", []) == (
+            [] if active else [blocker_number]
+        )
         assert text_item["parent"] == board_item.get("parent")
         assert text_item["pull_request"] == board_item.get("pull request", "")
         assert_card(board_item, text_item)
@@ -299,7 +306,7 @@ def test_real_issue_sync_shows_status_and_blocker_idempotently(tmp_path: Path) -
         source["parent"] = {"html_url": parent["html_url"]}
         if pull_request_url:
             source["pull_request"] = {"html_url": pull_request_url}
-        links = [{"number": b["number"], "html_url": b["html_url"]} for b in blockers]
+        links = [{k: b[k] for k in ("number", "html_url", "state")} for b in blockers]
         env = _fake_environment(tmp_path, _fake_gh(tmp_path, source, links))
         replay = _github_command(tmp_path)
         replay[-1] = str(issue_number)

@@ -53,19 +53,26 @@ def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
         n, status, waits = item["number"], item["status"], item["waits_for"]
         if type(n) is not int or n < 1 or n in nodes or status not in STATUSES:
             raise ValueError("Invalid or duplicate issue number or unknown status")
-        if not isinstance(waits, list) or any(
-            type(w) is not int or w < 1 for w in waits
+        completed = item.get("completed_prerequisites", [])
+        if (
+            not isinstance(waits, list)
+            or not isinstance(completed, list)
+            or any(type(w) is not int or w < 1 for w in waits + completed)
         ):
             raise ValueError(f"Invalid dependencies for #{n}")
         name = (
             names.get(str(n), "").strip() or item["title"] + " (outcome name missing)"
         )
         nodes[n] = Node(
-            n, " ".join(name.split()), STATUSES[status], sorted(set(waits)), []
+            n,
+            " ".join(name.split()),
+            STATUSES[status],
+            sorted(set(waits + completed)),
+            sorted(set(waits)),
         )
     for node in nodes.values():
         node.waits = [
-            w for w in node.prerequisites if w not in nodes or nodes[w].status != "Done"
+            w for w in node.waits if w not in nodes or nodes[w].status != "Done"
         ]
         if node.status == "Done":
             node.waits = []

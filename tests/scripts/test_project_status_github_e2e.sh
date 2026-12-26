@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness-sensor-stage: boundary
 # harness-sensor-trigger: relevant
 # harness-sensor-depends: scripts/lifecycle/project_status tests/src/test_project_status_e2e.py tests/src/project_status_fixture.py tests/src/test_project_status.py
 set -euo pipefail
@@ -17,4 +18,4 @@ cd "$ROOT"
 # shellcheck source=scripts/lib/github-identity-lib.sh
 source scripts/lib/github-identity-lib.sh
 harness_identity_activate "$ROOT"
-exec uv run pytest -q tests/src/test_project_status.py tests/src/test_project_status_e2e.py
+exec uv run pytest -q tests/src/test_project_status_e2e.py

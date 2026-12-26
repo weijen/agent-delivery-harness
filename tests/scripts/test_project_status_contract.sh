@@ -3,4 +3,4 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$ROOT"
-exec uv run pytest -q tests/src/test_project_status_contract.py
+exec uv run pytest -q tests/src/test_project_status.py tests/src/test_project_status_contract.py

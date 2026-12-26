@@ -199,6 +199,40 @@ def test_owner_groups(tmp_path: Path) -> None:
     assert "prefers-color-scheme: dark" in page and 'html[data-theme="dark"]' in page
 
 
+def test_synced_completed_dependency(tmp_path: Path) -> None:
+    from project_status_fixture import _fake_environment, _fake_gh
+
+    command = fixture(tmp_path)
+    issue = dict(
+        number=41,
+        title="Print",
+        state="open",
+        html_url="example/issues/41",
+        labels=[{"name": "status:todo"}],
+    )
+    blockers = [dict(number=4, state="closed", html_url="example/issues/4")]
+    env = _fake_environment(tmp_path, _fake_gh(tmp_path, issue, blockers))
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT.with_name("project_status")),
+            "sync",
+            "--tool",
+            "text-file",
+            "--repo",
+            "example/project",
+            "--file",
+            str(tmp_path / "East"),
+            "--issue",
+            "41",
+        ],
+        env=env,
+        check=True,
+    )
+    page, graph = generate(command, tmp_path)
+    assert "p0n4 --> p0n41" in graph and "p0n4 --&gt; p0n41" in page
+
+
 def test_watch(tmp_path: Path) -> None:
     command = fixture(tmp_path)
     snapshot = tmp_path / "East"
