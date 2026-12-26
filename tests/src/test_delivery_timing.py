@@ -406,3 +406,35 @@ def test_parallel_wait_does_not_hide_missing_reviewer_timing(tmp_path: Path) -> 
     assert report["wall_us"]["independent_review"] == 0
     assert "worker1:3" in report["exclusions"]
     assert report["confidence"] == "limited"
+
+
+def test_reviewer_abort_preserves_detection_and_linked_retry(tmp_path: Path) -> None:
+    history = [
+        event(0, "session.start", "", sessionId=SESSION),
+        json.dumps(json.loads(review(10, "started", "r")) | {"agentId": "a"}),
+        json.dumps(
+            {"timestamp": stamp(12), "type": "abort", "agentId": "a", "data": {}}
+        ),
+        event(15, "tool.execution_complete", "r", success=False),
+        review(24, "started", "retry"),
+        review(30, "completed", "retry"),
+    ]
+    (tmp_path / "log").write_text("\n".join(history))
+    (tmp_path / "alerts").write_text(
+        f"{stamp(17)} #42 Paused or cancelled · check owner intent · "
+        f"last activity 2026-01-01 00:00:12 UTC · incident {INCIDENT}\n"
+    )
+    report = run(
+        tmp_path,
+        "--events",
+        "log",
+        "--alerts",
+        "alerts",
+        "--recovery",
+        f"{INCIDENT}=worker1:5",
+    )
+
+    assert report["recovery_interventions"] == 1
+    assert report["incidents"][0]["termination_to_detection_us"] == 5_000_000
+    assert report["incidents"][0]["detection_to_recovery_us"] == 7_000_000
+    assert report["confirmed_avoidable_us"] is None

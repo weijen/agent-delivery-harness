@@ -37,7 +37,7 @@ and line number, starting at 1.
 | --- | --- |
 | `--events FILE` (repeat per worker) | Native CLI JSONL, including Fleet `log.jsonl`. `worker1`, `worker2`, etc. follow argument order. Starts and terminals must match the same call within a session attempt. |
 | `--trace FILE` | Issue [v1 trace](observability-and-trace-schema.md). Timed preflight, feature-list and review gates count as validation, not independent review. The timestamp marks the end, to the precision of the writer. |
-| `--alerts FILE` | [Fleet](parent-issues.md#run-the-children-with-the-launcher) `events.log`. Reviewer failures join by incident ID from session, call and start time. For `log.jsonl`, the adjacent `id` supplies the session if the log does not. A worker exit alert has no precise termination time. |
+| `--alerts FILE` | [Fleet](parent-issues.md#run-the-children-with-the-launcher) `events.log`. Reviewer failures and cancellations join by incident ID from session, call and start time. For `log.jsonl`, the adjacent `id` supplies the session if the log does not. A worker exit alert has no precise termination time. |
 | `--ci-job FILE` | Local GitHub Actions job JSON for the initial candidate. The completed job's `started_at` and `completed_at` bound CI. `first_pass_ci` describes only this job: success or failure on `run_attempt: 1`, never a retry or the whole PR. |
 | `--sensors FILE` (repeat per run) | [Sensor diagnostics](HARNESS.md#sensor-diagnostics) `sensors.tsv`. `unplaced_sensors` preserves elapsed milliseconds and exit codes separately. Without absolute timestamps these cannot establish wall time or window membership. |
 
@@ -47,6 +47,8 @@ reviewer's `subagent.started` line, or `session.start` / `session.resume` for
 a worker exit. Check that it resumes the same task. The report counts distinct
 linked starts as recovery interventions. It reports termination to detection
 and detection to recovery separately. These durations are not extra wall time.
+For a matching `Paused or cancelled` alert, detection latency starts at the
+reviewer abort or cancellation, not a later tool failure.
 Only add `--avoidable 669d29b3d7b3bff4` if independent evidence confirms the
 whole detection-to-restart gap was unnecessary. The report references this
 judgment as `confirmation:1`. Silence, cancellation and a review label do not

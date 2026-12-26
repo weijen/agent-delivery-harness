@@ -110,7 +110,7 @@ class Report:
     end: int
     evidence: list[Interval] = field(default_factory=list)
     exclusions: dict[str, str] = field(default_factory=dict)
-    failures: dict[str, Point] = field(default_factory=dict)
+    terminations: dict[str, Point] = field(default_factory=dict)
     starts: dict[str, Point] = field(default_factory=dict)
     incidents: list[Row] = field(default_factory=list)
     unplaced: list[Row] = field(default_factory=list)
@@ -392,8 +392,7 @@ class Report:
                     default=None,
                 )
                 if abort and all(abort.at <= end.at for end, _, _ in native or ends):
-                    self.add(category, first, abort)
-                    continue
+                    native = [(abort, "subagent.cancelled", reviewer)]
             if len(native or ends) != 1:
                 self.exclusions[first.source] = "missing or ambiguous terminal"
                 continue
@@ -414,10 +413,16 @@ class Report:
                     )
                     continue
             self.add(category, first, last)
-            if outcome in ("subagent.failed", "failed tool") and first.at <= last.at:
+            if first.at <= last.at and outcome in (
+                "subagent.failed",
+                "subagent.cancelled",
+                "failed tool",
+            ):
                 # Match the process observer's Session.attempt(), not its display label.
                 token = f"{key[0]}:{key[3]}:{first.at / 1_000_000}"
-                self.failures[hashlib.sha256(token.encode()).hexdigest()[:16]] = last
+                self.terminations[hashlib.sha256(token.encode()).hexdigest()[:16]] = (
+                    last
+                )
 
     def interruptions(self, args: argparse.Namespace) -> None:
         alerts: dict[str, Point] = {}
@@ -426,7 +431,8 @@ class Report:
             with args.alerts.open() as stream:
                 for line, text in enumerate(stream, 1):
                     match = re.match(
-                        rf"(\S+) #{self.issue} (Review interrupted|Worker exited) .* · incident ([a-f0-9]{{16}})$",
+                        rf"(\S+) #{self.issue} (Review interrupted|Paused or cancelled|Worker exited)"
+                        r" .* · incident ([a-f0-9]{16})$",
                         text,
                     )
                     if not match:
@@ -444,8 +450,8 @@ class Report:
                         alerts[match[3]] = min(
                             alerts.get(match[3], observation), observation
                         )
-        for incident in sorted(self.failures.keys() | exits):
-            stop = self.failures.get(incident)
+        for incident in sorted(self.terminations.keys() | exits):
+            stop = self.terminations.get(incident)
             alert = alerts.get(incident)
             if stop and stop.at < self.start and not alert:
                 continue
@@ -490,7 +496,7 @@ class Report:
                     detection_to_recovery_us=recovery,
                 )
             )
-        for key in alerts.keys() - self.failures.keys() - exits:
+        for key in alerts.keys() - self.terminations.keys() - exits:
             self.exclusions[alerts[key].source] = "no matching termination"
 
 
