@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
+import shutil
 import subprocess
 import sys
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,73 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ["github", "text-file", "standard", "custom", *PROCESSES]
 SCRIPT = ROOT / "scripts" / "lifecycle" / "project_status"
 CLOCK = str(Path(__file__).with_name("status_clock.py"))
+
+
+def install_pebble(tmp_path: Path) -> Path:
+    root = tmp_path / "tools"
+    shutil.copytree(SCRIPT.parent, root)
+    boards = root / "boards"
+    boards.mkdir(exist_ok=True)
+    shutil.copy(Path(__file__).parent / "fixtures/boards/pebble", boards)
+    return root
+
+
+def test_project_auto_enrols_children_when_parent_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core = runpy.run_path(str(SCRIPT))["core"]
+    adapter = core["adapter"]("github")
+    parent = core["Issue"](1, "Parent", "local/1", "To do", ())
+    child = core["Issue"](2, "Child", "local/2", "To do", (), parent.url)
+    enrolled: set[str] = set()
+
+    class Project:
+        def sync(self, issue: object) -> int:
+            url = getattr(issue, "url")
+            assert url not in enrolled, "unowned automatic card"
+            enrolled.add(url)
+            if url == parent.url:
+                enrolled.add(child.url)
+            return 1
+
+    monkeypatch.setitem(
+        adapter.write.__globals__, "GitHubProjectsTranslator", lambda *args: Project()
+    )
+    args = Namespace(owner="example", project="7", state_dir=tmp_path)
+    assert adapter.write(args, [parent, child]) == 2
+
+
+def test_drop_in_reader_to_snapshot(tmp_path: Path) -> None:
+    root = install_pebble(tmp_path)
+    expected = {
+        "number": 41,
+        "title": "Map",
+        "url": "local/41",
+        "status": "In progress",
+        "waits_for": [40],
+        "parent": "local/39",
+        "pull_request": "",
+    }
+    repo = tmp_path / "input"
+    repo.write_text(json.dumps(expected))
+    config = tmp_path / "projects.json"
+    config.write_text(
+        json.dumps(
+            {
+                "Maps": {
+                    "source": "pebble",
+                    "repo": str(repo),
+                    "issues": [41],
+                    "file": "map",
+                }
+            }
+        )
+    )
+    subprocess.run(
+        [sys.executable, str(root / "status_report"), str(config)], check=True
+    )
+    assert json.loads((tmp_path / "map").read_text())["items"] == [expected]
+    assert "Map" in (tmp_path / "status.html").read_text()
 
 
 @pytest.mark.parametrize("key", ["harness status", "parent", "pull request"])
@@ -124,7 +194,7 @@ def test_text_file_translator_writes_normalized_issue_idempotently(
     assert json.loads(board_file.read_text()) == saved
 
 
-@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("tool", [*TOOLS, "pebble"])
 @pytest.mark.parametrize(
     ("label", "state", "expected_status"),
     [
@@ -176,7 +246,25 @@ def test_shared_status_and_relationship_contract(
         "--format",
         "json",
     ]
-    if tool in PROCESSES:
+    if tool == "pebble":
+        command[1] = str(install_pebble(tmp_path) / SCRIPT.name)
+        repo = tmp_path / "input"
+        repo.write_text(
+            json.dumps(
+                dict(
+                    title=issue["title"],
+                    url=issue["html_url"],
+                    status=expected_status,
+                    waits_for=[40],
+                    parent="https://github.com/example/project/issues/39",
+                    pull_request="https://github.com/example/project/pull/42",
+                )
+            )
+        )
+        command[command.index("example/project")] = str(repo)
+        command.extend(["--source", tool, "--file", str(board_file)])
+        saved_path = board_file
+    elif tool in PROCESSES:
         saved_path = Path(env["BOARD_STATE"])
         command = confirmed(tmp_path, env, tool)
     elif tool == "github":
@@ -212,7 +300,7 @@ def test_shared_status_and_relationship_contract(
     saved = json.loads(saved_path.read_text())
     if tool in PROCESSES:
         board_item = observed(saved, PROCESSES[tool])
-    elif tool in ("github", "text-file"):
+    elif tool in ("github", "text-file", "pebble"):
         board_item = saved["items"][0]
     else:
         board_item = jira_observation(
@@ -229,7 +317,7 @@ def test_shared_status_and_relationship_contract(
         "parent": "https://github.com/example/project/issues/39",
         "pull_request": "https://github.com/example/project/pull/42",
     }
-    if tool == "text-file":
+    if tool in ("text-file", "pebble"):
         assert board_item == expected
     else:
         assert_card(board_item, expected)

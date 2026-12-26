@@ -24,8 +24,15 @@ fail() {
 mkdir -p "${TMP_DIR}/bin" "${TMP_DIR}/repo/scripts"
 export W_ROOT="${TMP_DIR}/repo"
 cp -R "${ROOT}/scripts/fleet" "${ROOT}/scripts/fleet.sh" "${TMP_DIR}/repo/scripts/"
+cat >"${TMP_DIR}/repo/scripts/status.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$*" = --no-open ] || exit 1
+echo "file:///synthetic/status.html"
+SH
+chmod +x "${TMP_DIR}/repo/scripts/status.sh"
 mkdir -p "${TMP_DIR}/repo/scripts/lifecycle"
-cp "${ROOT}/scripts/lifecycle/project_status" "${TMP_DIR}/repo/scripts/lifecycle/"
+cp -R "${ROOT}/scripts/lifecycle/"{project_status,status_core,boards} "${TMP_DIR}/repo/scripts/lifecycle/"
 git -C "${TMP_DIR}/repo" init -q
 git -C "${TMP_DIR}/repo" config user.name 'Harness Test'
 git -C "${TMP_DIR}/repo" config user.email 'harness-test@example.invalid'
@@ -315,6 +322,7 @@ step_5() { cp "$W/out" "$W/early"; echo 1931 >"$W/clock"; }
 step_6() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/late"; echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
 SH
 FLEET_WAIT_MINUTES=2 fleet run 1 || fail "wait reporting interrupted work"
+grep -q 'file:///synthetic/status.html' "$W/out" || fail "launcher did not print the status link"
 for output in "$W/early" "$W/status"; do
   grep -Ei '#1 .*2 min.*workers' "$output" >/dev/null || fail "missing orchestrator wait"
   grep -Ei '#2 .*2 min.*free CPU' "$output" >/dev/null || fail "missing worker wait"

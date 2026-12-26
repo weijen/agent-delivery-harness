@@ -268,6 +268,9 @@ run() {
   echo "$RUNTIME" >"${STATE}/runtime"
   github ignored label create ready --description "The fleet launcher can start this child" || true
   log "launcher started for parent #${PARENT}; FLEET_RUNTIME=${RUNTIME}; FLEET_MAX_WORKERS=${FLEET_MAX_WORKERS}; FLEET_MODEL=${FLEET_MODEL:-Copilot chooses}"
+  if ! "${FLEET_DIR}/../status.sh" --no-open; then
+    printf 'Warning: local status page unavailable; continuing without it.\n' >&2
+  fi
   if [ "$RUNTIME" = container ]; then
     if ! github parent_issue api "repos/${REPO}/issues/${PARENT}" \
       || ! batch="$(jq -r 'any(.labels[]?; .name == "batch")' <<<"$parent_issue")"; then

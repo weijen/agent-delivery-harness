@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import runpy
+import sys
+from dataclasses import dataclass
+from http.client import HTTPException
+from pathlib import Path
+from types import SimpleNamespace
+
+MANAGED_VALUE = "agent-delivery-harness"
+OPTIONS = ("To do", "In progress", "In review", "Blocked", "Done")
+TIMEOUT_SECONDS = 30
+
+
+class ProjectStatusError(RuntimeError):
+    """A project response or operation is not safe to continue."""
+
+
+@dataclass(frozen=True)
+class Blocker:
+    number: int
+    url: str
+    closed: bool
+
+
+@dataclass(frozen=True)
+class Issue:
+    number: int
+    title: str
+    url: str
+    status: str
+    blockers: tuple[Blocker, ...]
+    parent: str = ""
+    pull_request: str = ""
+    completed: tuple[int, ...] = ()
+    owner_question: str = ""
+    short_name: str = ""
+    remaining: tuple[str, ...] = ()
+
+
+def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
+    for text in [*(comment.get("body") for comment in reversed(comments)), body]:
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise ValueError("Invalid issue or comment body")
+        for line in reversed(text.splitlines()):
+            if line.lstrip().startswith(">"):
+                continue
+            question = re.sub(
+                r"^(?:owner question|question for (?:the )?owner|needs you):\s*",
+                "",
+                line.strip(),
+                flags=re.I,
+            )
+            for sentence in reversed(re.split(r"(?<=[.!?。！？])\s+", question)):
+                if sentence.endswith(("?", "？")):
+                    return sentence
+    return ""
+
+
+class RateLimit(ValueError):
+    def __init__(self, reset: int):
+        super().__init__("Source rate limit low")
+        self.reset = reset
+
+
+def issue_record(issue: Issue) -> dict[str, object]:
+    return {
+        "number": issue.number,
+        "title": issue.title,
+        "url": issue.url,
+        "status": issue.status,
+        "waits_for": [blocker.number for blocker in issue.blockers],
+        "parent": issue.parent,
+        "pull_request": issue.pull_request,
+    }
+
+
+def snapshot_record(issue: Issue) -> dict[str, object]:
+    record = issue_record(issue)
+    if issue.completed:
+        record["completed_prerequisites"] = list(issue.completed)
+    if issue.short_name:
+        record["short_name"] = issue.short_name
+    if issue.remaining:
+        record["remaining"] = list(issue.remaining)
+    return record
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Sync harness issues with a project board.", allow_abbrev=False
+    )
+    parser.add_argument("command", choices=("sync",))
+    parser.add_argument("--tool", default=os.environ.get("HARNESS_BOARD", DEFAULT_TOOL))
+    parser.add_argument("--source", default=DEFAULT_TOOL)
+    parser.add_argument("--owner")
+    parser.add_argument("--repo")
+    parser.add_argument("--project", default=os.environ.get("FLEET_BOARD"))
+    parser.add_argument("--allow-private-repo", action="store_true")
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--issue", type=int, action="append", default=[])
+    parser.add_argument(
+        "--state-dir", type=Path, default=Path(".copilot-tracking/project-status")
+    )
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    return parser
+
+
+def adapter(name: str) -> SimpleNamespace:
+    directory = Path(__file__).with_name("boards")
+    path = directory / name
+    if (
+        not re.fullmatch("[a-z][a-z0-9-]*", name)
+        or not path.is_file()
+        or path.is_symlink()
+    ):
+        raise ProjectStatusError(f"Unsupported board tool: {name}.")
+    shared = SimpleNamespace(
+        Issue=Issue,
+        Blocker=Blocker,
+        ProjectStatusError=ProjectStatusError,
+        RateLimit=RateLimit,
+        issue_record=issue_record,
+        snapshot_record=snapshot_record,
+        owner_question=owner_question,
+        OPTIONS=OPTIONS,
+        MANAGED_VALUE=MANAGED_VALUE,
+        TIMEOUT_SECONDS=TIMEOUT_SECONDS,
+    )
+    return SimpleNamespace(**runpy.run_path(str(path), init_globals={"shared": shared}))
+
+
+def read(args: argparse.Namespace) -> list[Issue]:
+    reader = adapter(args.source)
+    if not hasattr(reader, "read"):
+        raise ProjectStatusError(f"{args.source} does not support reading.")
+    return reader.read(args)
+
+
+def main(argv=None, *, tool=None) -> int:
+    try:
+        select = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        select.add_argument(
+            "--tool", default=tool or os.environ.get("HARNESS_BOARD", DEFAULT_TOOL)
+        )
+        selected, _ = select.parse_known_args(argv)
+        if tool and selected.tool != tool:
+            raise ProjectStatusError("Wrong board command.")
+        writer = adapter(selected.tool)
+        if not hasattr(writer, "write"):
+            raise ProjectStatusError(f"{selected.tool} does not support writing.")
+        parser = build_parser()
+        parser.set_defaults(tool=selected.tool)
+        if hasattr(writer, "configure"):
+            writer.configure(parser)
+        args = parser.parse_args(argv)
+        if hasattr(writer, "enabled") and not writer.enabled(args):
+            print(
+                '{"changed":0,"items":[]}'
+                if args.format == "json"
+                else "No board configured; unchanged."
+            )
+            return 0
+        if not args.issue:
+            raise ProjectStatusError("Sync requires at least one --issue.")
+        issues = read(args)
+        changed = writer.write(args, issues)
+        if args.format == "json":
+            result = {"changed": changed, "items": [issue_record(i) for i in issues]}
+            if hasattr(args, "plan"):
+                result["plan"] = args.plan
+            print(json.dumps(result, sort_keys=True))
+        elif not hasattr(args, "plan"):
+            print(f"Synced {len(issues)} issue(s), {changed} change(s).")
+        return 0
+    except ProjectStatusError as exc:
+        print(f"project-status: {exc}", file=sys.stderr)
+    except TimeoutError:
+        print("project-status: timeout waiting for response.", file=sys.stderr)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
+        print(
+            f"project-status: {type(exc).__name__}; check connection, response and local state.",
+            file=sys.stderr,
+        )
+    return 1

@@ -5,16 +5,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import runpy
+import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from email.parser import BytesHeaderParser
 from graphlib import CycleError, TopologicalSorter
 from html import escape
 from pathlib import Path
@@ -54,27 +54,6 @@ class Node:
     url: str = ""
     parent: int | None = None
     remaining: tuple[str, ...] = ()
-
-
-def owner_question(body: str | None, comments: list[dict[str, object]]) -> str:
-    for text in [*(comment.get("body") for comment in reversed(comments)), body]:
-        if text is None:
-            continue
-        if not isinstance(text, str):
-            raise ValueError("Invalid issue or comment body")
-        for line in reversed(text.splitlines()):
-            if line.lstrip().startswith(">"):
-                continue
-            question = re.sub(
-                r"^(?:owner question|question for (?:the )?owner|needs you):\s*",
-                "",
-                line.strip(),
-                flags=re.I,
-            )
-            for sentence in reversed(re.split(r"(?<=[.!?。！？])\s+", question)):
-                if sentence.endswith(("?", "？")):
-                    return sentence
-    return ""
 
 
 def load(path: Path, names: dict[str, str]) -> dict[int, Node]:
@@ -365,166 +344,32 @@ MERMAID_COLORS = dict(
 
 
 source = SimpleNamespace(
-    **runpy.run_path(str(Path(__file__).with_name("project_status")))
+    **runpy.run_path(str(Path(__file__).with_name("project_status")))["core"]
 )
-
-
-class RateLimit(ValueError):
-    def __init__(self, reset: int):
-        super().__init__("GitHub rate limit low")
-        self.reset = reset
-
-
-class GitHub:
-    def __init__(self, account: str) -> None:
-        if not re.fullmatch(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*", account):
-            raise ValueError("Invalid GitHub account")
-        env = os.environ.copy()
-        for key in ("GH_TOKEN", "GITHUB_TOKEN"):
-            env.pop(key, None)
-        result = subprocess.run(
-            ["gh", "auth", "token", "--hostname", "github.com", "--user", account],
-            env=env,
-            capture_output=True,
-            timeout=10,
-        )
-        if result.returncode or not result.stdout.strip():
-            raise ValueError("Cannot read the configured GitHub login")
-        self.env = dict(
-            env, GH_TOKEN=result.stdout.strip().decode("ascii"), GH_HOST="github.com"
-        )
-        self.cache: dict[str, tuple[str, dict | list]] = {}
-        self.questions: dict[str, tuple[str, str]] = {}
-        if self.get("/user")["login"] != account:
-            raise ValueError("GitHub login mismatch")
-
-    def get(self, path: str) -> dict | list:
-        args = ["gh", "api", "--hostname", "github.com", path, "--include"]
-        cached = self.cache.get(path)
-        if cached:
-            args.extend(["-H", f"If-None-Match: {cached[0]}"])
-        result = subprocess.run(
-            args,
-            env=self.env,
-            capture_output=True,
-            timeout=10,
-        )
-        head, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
-        headers = BytesHeaderParser().parsebytes(head.partition(b"\n")[2])
-        if int(headers.get("X-RateLimit-Remaining", "5000")) < 100:
-            raise RateLimit(int(headers.get("X-RateLimit-Reset", "0")))
-        # gh exits nonzero for HTTP 304 even though the cached page is current.
-        if cached and re.match(rb"HTTP/\S+ 304\b", head):
-            return cached[1]
-        if result.returncode or not separator:
-            raise ValueError("GitHub request failed")
-        data = json.loads(body)
-        if not isinstance(data, (dict, list)):
-            raise ValueError("Invalid GitHub response")
-        if etag := headers.get("ETag"):
-            self.cache[path] = (etag, data)
-        else:
-            self.cache.pop(path, None)
-        return data
-
-    def pages(self, path: str) -> list[dict]:
-        rows = []
-        page = 1
-        while True:
-            data = self.get(f"{path}?per_page=100&page={page}")
-            if not isinstance(data, list) or not all(
-                isinstance(row, dict) for row in data
-            ):
-                raise ValueError("Invalid GitHub list")
-            rows.extend(data)
-            if len(data) < 100:
-                return rows
-            page += 1
-
-    def question(self, endpoint: str, issue: dict) -> str:
-        updated = issue["updated_at"]
-        previous = self.questions.get(endpoint)
-        if previous and previous[0] == updated:
-            return previous[1]
-        comments = self.pages(f"{endpoint}/comments") if issue["comments"] else []
-        question = owner_question(issue.get("body"), comments)
-        self.questions[endpoint] = (updated, question)
-        return question
-
-
-def check_issue(data: dict, repo: str) -> int:
-    n = data["number"]
-    if (
-        type(n) is not int
-        or n < 1
-        or data["state"] not in ("open", "closed")
-        or not isinstance(data["html_url"], str)
-        or data["html_url"].lower() != f"https://github.com/{repo}/issues/{n}".lower()
-    ):
-        raise ValueError("Expected an issue in the configured repository")
-    return n
+RateLimit = source.RateLimit
+owner_question = source.owner_question
 
 
 def identity(settings: dict) -> dict:
-    return {key: settings[key] for key in ("repo", "account", "issues")}
+    return {
+        key: settings[key]
+        for key in ("source", "repo", "account", "issues")
+        if key in settings
+    }
 
 
-def sync(client: GitHub, settings: dict, path: Path) -> None:
-    repo, numbers = settings["repo"], settings["issues"]
-    if (
-        not re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
-        or not isinstance(numbers, list)
-        or not numbers
-    ):
-        raise ValueError("Expected owner/repository and issue numbers")
+def sync(args: argparse.Namespace, settings: dict, path: Path) -> None:
     if (
         path.exists()
         and json.loads(path.read_text()).get("managed_by") != source.MANAGED_VALUE
     ):
         raise ValueError("Refusing to replace unrelated snapshot")
-    base = f"/repos/{repo}/issues"
-    pending = []
-    for n in numbers:
-        if type(n) is not int or n < 1:
-            raise ValueError("Invalid issue number")
-        data = client.get(f"{base}/{n}")
-        if not isinstance(data, dict) or data["number"] != n:
-            raise ValueError("Expected configured issue")
-        pending.append(data)
     items = []
-    parents = {}
-    seen = set()
-    while pending:
-        data = pending.pop(0)
-        n = check_issue(data, repo)
-        if n in seen:
-            continue
-        seen.add(n)
-        endpoint = f"{base}/{n}"
-        if data["sub_issues_summary"]["total"]:
-            for child in client.pages(f"{endpoint}/sub_issues"):
-                parents[child["number"]] = data["html_url"]
-                pending.append(child)
-        blockers = []
-        if data["issue_dependencies_summary"]["total_blocked_by"]:
-            blockers = client.pages(f"{endpoint}/dependencies/blocked_by")
-            for blocker in blockers:
-                check_issue(blocker, repo)
-        if not isinstance(data["labels"], list) or not all(
-            isinstance(label, dict) and isinstance(label.get("name"), str)
-            for label in data["labels"]
-        ):
-            raise ValueError("Invalid GitHub issue labels")
-        if not any(label["name"].startswith("status:") for label in data["labels"]):
-            data = dict(data, labels=[{"name": "status:todo"}])
-        parsed = source.parse_issue(data, blockers)
-        item = source.snapshot_record(parsed)
-        if parsed.status == "Blocked" and (question := client.question(endpoint, data)):
-            item["owner_question"] = question
+    for issue in source.read(args):
+        item = source.snapshot_record(issue)
+        if issue.owner_question:
+            item["owner_question"] = issue.owner_question
         items.append(item)
-    for item in items:
-        if item["number"] in parents:
-            item["parent"] = parents[item["number"]]
     with NamedTemporaryFile(
         "w", dir=path.parent, encoding="utf-8", delete=False
     ) as stream:
@@ -567,7 +412,7 @@ def running_worker(fleet: Path, number: int) -> bool:
 
 
 def render(
-    config: Path, clients: dict[str, GitHub], resets: dict[str, int], watch: bool
+    config: Path, clients: dict[tuple, object], resets: dict[tuple, int], watch: bool
 ) -> None:
     projects = json.loads(config.read_text(encoding="utf-8"))
     paths = [(config.parent / p["file"]).resolve() for p in projects.values()]
@@ -576,16 +421,23 @@ def render(
     warnings = []
     unavailable = set()
     for project, settings in projects.items():
-        if "repo" not in settings:
+        if "repo" not in settings and "source" not in settings:
             continue
-        account = settings["account"]
+        tool = settings.get("source", source.DEFAULT_TOOL)
+        account = (tool, settings.get("account"))
         snapshot = config.parent / settings["file"]
         try:
             if resets.get(account, 0) > time.time():
                 raise RateLimit(resets[account])
-            if account not in clients:
-                clients[account] = GitHub(account)
-            sync(clients[account], settings, snapshot)
+            request = argparse.Namespace(
+                source=tool,
+                repo=settings.get("repo"),
+                settings=settings,
+                issue=settings["issues"],
+                client=clients.get(account),
+            )
+            sync(request, settings, snapshot)
+            clients[account] = request.client
         except ERRORS as error:
             if not watch:
                 raise
@@ -679,6 +531,8 @@ def render(
             )
         if visible:
             charts.append(diagram(project, f"p{i}", visible, graph))
+        elif not nodes:
+            charts.append(f"<section><h2>{escape(project)}</h2>No open work</section>")
     totals = "".join(
         f'<span style="--ink:var(--cp-{color})">{status} {counts[status]}</span>'
         for status, color in COLORS.items()
@@ -725,25 +579,36 @@ def render(
         Path(stream.name).replace(path)
 
 
+def stop_on_request() -> None:
+    if sys.stdin.readline() == "stop\n":
+        signal.raise_signal(signal.SIGTERM)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
+    parser.add_argument("--control", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--watch",
         action="store_true",
-        help="refresh GitHub projects every 75 seconds or local files every 30 seconds",
+        help="refresh remote projects every 75 seconds or local files every 30 seconds",
     )
     args = parser.parse_args()
     if args.config.parent.samefile(Path(__file__).resolve().parent):
         parser.error("Keep the configuration and output outside the tool directory")
-    clients: dict[str, GitHub] = {}
-    resets: dict[str, int] = {}
+    if args.control:
+        threading.Thread(target=stop_on_request, daemon=True).start()
+    clients: dict[tuple, object] = {}
+    resets: dict[tuple, int] = {}
     while True:
         started = time.monotonic()
         try:
             render(args.config, clients, resets, args.watch)
+            if args.control:
+                print("ready", flush=True)
+                args.control = False
         except ERRORS as error:
-            if not args.watch:
+            if not args.watch or args.control:
                 parser.error(str(error))
             print(f"Report update failed: {error}", file=sys.stderr)
         if not args.watch:

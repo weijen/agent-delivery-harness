@@ -258,6 +258,28 @@ through verified closeout and explicit narrower stopping points.
 Use its [review/recovery flow](HARNESS.md#review-and-recovery) when review,
 validation, CI or merge blocks. This page owns setup, not a second delivery procedure.
 
+### Show the status
+
+Ask your agent “show me the status” or run `./scripts/status.sh` from the
+project root. It uses the project's GitHub account to find open parents,
+batches and issues labelled `large`. It opens the page and prints a private
+`file://` link. The fleet launcher prints the same link. No web server runs.
+
+In this example, the team must finish the map before it can print the guide.
+
+```mermaid
+flowchart LR
+  map["Draw the map<br/>Being built · #7"] --> guide["Print the guide<br/>Waiting · #8"]
+  style map stroke:#b7791f,stroke-width:3px
+  style guide stroke:#64748b,stroke-width:3px
+```
+
+Run the command again to reopen the page. `./scripts/status.sh stop` stops
+updates. To include another checkout, stop updates, run
+`./scripts/status.sh configure ../routes`, then start again. The command
+prints the path to the [project settings](../.github/skills/project-status/references/text-file.md#read-issues-directly-from-github).
+Keep `"issues": "auto"` for discovery or list issue numbers.
+
 ## 7. Subagent permissions
 
 The harness uses one delivering agent plus the independent

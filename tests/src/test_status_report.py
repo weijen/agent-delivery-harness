@@ -1,5 +1,6 @@
 """Exercise both local report formats without a board or network."""
 
+import fcntl
 import json
 import os
 import re
@@ -19,6 +20,88 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_status_command(tmp_path: Path, multiple: bool) -> None:
+    repo = tmp_path / "maps project"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    subprocess.run(
+        [SCRIPT.parents[1] / "install-harness.sh", repo, "--write"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    (repo / ".github/harness-identity.env").write_text(
+        "HARNESS_GH_ACCOUNT=east\nHARNESS_GIT_EMAIL=test@example.invalid\n"
+    )
+    command = repo / "scripts/status.sh"
+    parent = dict(issue("east"), labels=[{"name": "batch"}])
+    gh = tmp_path / "gh"
+    gh.write_text(f"""#!/bin/sh
+case "$*" in
+  "auth token"*) echo synthetic-login; exit;;
+  "api user --jq .login") echo east; exit;;
+  "repo view"*) echo "east/$(cat project)"; exit;;
+esac
+test "$GH_TOKEN" = synthetic-login || exit 2
+printf 'HTTP/2 200 OK\\r\\n\\r\\n'
+case "$4" in
+  /user) echo '{{"login":"east"}}';;
+  /repos/east/maps/issues\\?*) echo '{json.dumps([issue("east", 2), parent])}';;
+  /repos/east/routes/issues\\?*) echo '[]';;
+  *) exit 3;;
+esac
+""")
+    gh.chmod(0o755)
+    browser = tmp_path / "browser"
+    browser.write_text('#!/bin/sh\necho "$1" >> "$OPENED"\n')
+    browser.chmod(0o755)
+    opened = tmp_path / "opened"
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        BROWSER=str(browser),
+        OPENED=str(opened),
+    )
+
+    def run(*args: str) -> str:
+        return subprocess.check_output(
+            [command, *args], env=env, text=True, timeout=15
+        ).strip()
+
+    state = repo / ".copilot-tracking/status"
+    page = state / "status.html"
+    (repo / "project").write_text("maps")
+    if multiple:
+        other = tmp_path / "routes"
+        subprocess.run(["git", "init", "-q", other], check=True)
+        (other / ".github").mkdir()
+        shutil.copy(repo / ".github/harness-identity.env", other / ".github")
+        (other / "project").write_text("routes")
+        config = state / "projects.json"
+        assert run("configure", str(other)) == str(config)
+        assert set(json.loads(config.read_text())) == {"east/maps", "east/routes"}
+    try:
+        if multiple:
+            assert run("--no-open") == page.as_uri() and not opened.exists()
+        assert run() == page.as_uri() == opened.read_text().strip()
+        assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        if multiple:
+            assert (
+                "east/routes" in page.read_text() and "retrying" not in page.read_text()
+            )
+        gh.write_text("#!/bin/sh\nexit 1\n")
+        assert run() == page.as_uri()
+        assert opened.read_text().splitlines() == [page.as_uri()] * 2
+        assert all(
+            "synthetic-login" not in p.read_text()
+            for p in state.iterdir()
+            if p.is_file()
+        )
+    finally:
+        run("stop")
+    with (state / "watch.lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def live_config(root: Path) -> Path:
@@ -529,7 +612,7 @@ def test_forks_and_joins(tmp_path: Path) -> None:
 
 def test_preserve_report_template(tmp_path: Path) -> None:
     command = fixture(tmp_path)
-    for name in ("status_report", "project_status", "status.html"):
+    for name in ("status_report", "project_status", "status_core", "status.html"):
         shutil.copy(SCRIPT.with_name(name), tmp_path)
     command[1] = str(tmp_path / SCRIPT.name)
     result = subprocess.run(command, capture_output=True, text=True)
