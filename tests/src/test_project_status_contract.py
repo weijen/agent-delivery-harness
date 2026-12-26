@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -33,6 +35,31 @@ def install_pebble(tmp_path: Path) -> Path:
     boards.mkdir(exist_ok=True)
     shutil.copy(Path(__file__).parent / "fixtures/boards/pebble", boards)
     return root
+
+
+def test_project_auto_enrols_children_when_parent_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core = runpy.run_path(str(SCRIPT))["core"]
+    adapter = core["adapter"]("github")
+    parent = core["Issue"](1, "Parent", "local/1", "To do", ())
+    child = core["Issue"](2, "Child", "local/2", "To do", (), parent.url)
+    enrolled: set[str] = set()
+
+    class Project:
+        def sync(self, issue: object) -> int:
+            url = getattr(issue, "url")
+            assert url not in enrolled, "unowned automatic card"
+            enrolled.add(url)
+            if url == parent.url:
+                enrolled.add(child.url)
+            return 1
+
+    monkeypatch.setitem(
+        adapter.write.__globals__, "GitHubProjectsTranslator", lambda *args: Project()
+    )
+    args = Namespace(owner="example", project="7", state_dir=tmp_path)
+    assert adapter.write(args, [parent, child]) == 2
 
 
 def test_drop_in_reader_to_snapshot(tmp_path: Path) -> None:
