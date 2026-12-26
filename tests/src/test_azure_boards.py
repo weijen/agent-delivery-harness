@@ -59,6 +59,22 @@ fi
         assert result.returncode == 0 and url in board.read_text()
 
 
+def test_unmapped_template_state_stops_before_creation(tmp_path: Path) -> None:
+    cmd, env = setup_board(tmp_path)
+    mapping = dict(zip(KEYS, AGILE, strict=True))
+    mapping["To do"] = "Active"
+    preview = subprocess.run(
+        cmd + ["--confirm-map", json.dumps(mapping)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    apply = subprocess.run(cmd + ["--apply"], env=env, capture_output=True, text=True)
+    assert not Path(env["BOARD_STATE"]).exists()
+    assert preview.returncode == apply.returncode == 1
+    assert "initial state" in preview.stderr
+
+
 def test_preview_requires_confirmation_and_rechecks_states(tmp_path: Path) -> None:
     cmd, env = setup_board(tmp_path)
     first = subprocess.run(cmd, env=env, capture_output=True, text=True)

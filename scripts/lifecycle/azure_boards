@@ -120,6 +120,16 @@ class Boards:
             raise Error(
                 "Incomplete mapping or unknown state. Check the project workflow."
             )
+        template = self.request("GET", f"workitems/${quote(self.kind)}").get("fields")
+        if (
+            not isinstance(template, dict)
+            or template.get("System.TeamProject") != self.project
+            or template.get("System.WorkItemType") != self.kind
+            or template.get("System.State") not in mapping.values()
+        ):
+            raise Error(
+                "Check the project, work item type and mapping for the initial state."
+            )
         self.mapping = mapping
         self.ids = self.local.get("items")
         if not isinstance(self.ids, dict) or any(

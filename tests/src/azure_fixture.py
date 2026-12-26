@@ -141,6 +141,14 @@ class Service:
             assert self.data["$expand"] == "Relations"
             found = [i for i in items if i["id"] in self.data["ids"]]
             result = {"count": len(found), "value": found}
+        elif self.method == "GET" and self.path.startswith("workitems/$"):
+            result = {
+                "fields": {
+                    "System.TeamProject": "Demo",
+                    "System.WorkItemType": kind,
+                    "System.State": "New",
+                }
+            }
         elif self.path.startswith("workitems/"):
             if self.method == "POST":
                 assert self.path == "workitems/$" + kind.replace(" ", "%20")
