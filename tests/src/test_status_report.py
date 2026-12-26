@@ -1,5 +1,6 @@
 """Exercise both local report formats without a board or network."""
 
+import fcntl
 import json
 import os
 import re
@@ -81,6 +82,9 @@ esac
     try:
         assert run() == page.as_uri() == opened.read_text().strip()
         assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        gh.write_text("#!/bin/sh\nexit 1\n")
+        assert run() == page.as_uri()
+        assert opened.read_text().splitlines() == [page.as_uri()] * 2
         assert all(
             "synthetic-login" not in p.read_text()
             for p in state.iterdir()
@@ -88,6 +92,8 @@ esac
         )
     finally:
         run("stop")
+    with (state / "watch.lock").open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def live_config(root: Path) -> Path:

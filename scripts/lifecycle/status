@@ -67,8 +67,7 @@ def manage(parser: argparse.ArgumentParser, action: str) -> None:
                 ) as stop:
                     stop.write("stop\n")
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                return
-            parser.error("Already running")
+            return
         if action == "stop":
             return
         config = STATE / "auto.json"
