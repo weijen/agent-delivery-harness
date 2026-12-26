@@ -106,8 +106,8 @@ def test_layout(tmp_path: Path) -> None:
         assert "textLength" not in markup and int(svg.attrib["height"]) < 600
         for (x, y, w, h), (a, b, c, d) in combinations(boxes.values(), 2):
             assert x + w < a or a + c < x or y + h < b or b + d < y
-        ports = set()
-        segments = []
+        ports: set[tuple[int, ...]] = set()
+        segments: list[tuple[int, int, int, int]] = []
         for edge in svg.findall(".//polyline"):
             points = [
                 tuple(map(int, p.split(","))) for p in edge.attrib["points"].split()
