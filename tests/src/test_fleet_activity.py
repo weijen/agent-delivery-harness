@@ -66,6 +66,35 @@ def test_retry_between_polls(tmp_path: Path) -> None:
     assert (root / "events.log").read_text().count("Review interrupted") == 2
 
 
+def test_prior_round_cannot_clear_a_later_attempt(tmp_path: Path) -> None:
+    trace = tmp_path / "trace.jsonl"
+    verdict = {
+        "harness.issue": 42,
+        "harness.lifecycle_step": "review_verdict",
+        "harness.review_event_id": "round-a",
+        "harness.reviewed_sha": "abcdef1" + "0" * 33,
+    }
+    trace.write_text(
+        '{"timestamp":"2026-01-01T00:00:00Z","harness.issue":42,"harness.commit":"abcdef1",'
+        '"gen_ai.tool.name":"create-pr.prepare","harness.outcome":"pass"}\n'
+        + json.dumps(dict(verdict, timestamp="2026-01-01T00:00:03Z"))
+        + "\n"
+        + json.dumps(dict(verdict, timestamp="2026-01-01T00:00:06Z"))
+        + "\n"
+    )
+    for terminal, expected in (("failed", "interrupted"), ("completed", "returned")):
+        log = tmp_path / "log.jsonl"
+        log.write_text(
+            review_event(1, "started", "a")
+            + review_event(2, "completed", "a")
+            + review_event(4, "started", "b")
+            + review_event(5, terminal, "b")
+        )
+        session = ACTIVITY["Session"]("fixture")
+        session.read(log)
+        assert session.observation(trace, 42, True)["state"] == expected
+
+
 def test_review_wait_and_delayed_handback(tmp_path: Path) -> None:
     trace = tmp_path / "trace.jsonl"
     trace.write_text(

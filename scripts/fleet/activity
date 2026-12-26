@@ -125,6 +125,7 @@ class Session:
 
     def review(self, trace, number, started, ended):
         revision = ""
+        rounds = set()
         if not trace.exists():
             return revision, False
         with trace.open("rb") as stream:
@@ -141,12 +142,24 @@ class Session:
                         "[0-9a-f]{7,40}", revision
                     ):
                         revision = ""
+                if row.get("harness.lifecycle_step") != "review_verdict":
+                    continue
+                # One review can write several findings, even after another attempt starts.
+                event = row.get("harness.review_event_id")
+                if isinstance(event, str) and event:
+                    if event in rounds:
+                        continue
+                    rounds.add(event)
+                elif len(self.reviews) > 1:
+                    continue
+                sha = row.get("harness.reviewed_sha")
                 if (
                     ended
                     and at >= int(ended)
                     and revision
-                    and row.get("harness.lifecycle_step") == "review_verdict"
-                    and str(row.get("harness.reviewed_sha", "")).startswith(revision)
+                    and isinstance(sha, str)
+                    and re.fullmatch("[0-9a-f]{40}", sha)
+                    and sha.startswith(revision)
                 ):
                     return revision, True
         return revision, False
@@ -180,7 +193,9 @@ class Session:
     def observation(self, trace, number, running):
         ended, result = self.terminal(self.call)
         revision, handed_back = (
-            self.review(trace, number, self.started, ended)
+            self.review(
+                trace, number, self.started, ended if result == "returned" else 0
+            )
             if self.call
             else ("", False)
         )
