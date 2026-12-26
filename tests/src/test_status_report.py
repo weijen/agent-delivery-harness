@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import sys
 import time
+import uuid
 from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
@@ -46,6 +47,30 @@ def generate(command: list[str], root: Path) -> tuple[str, str]:
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     return (root / "status.html").read_text(), (root / "status.mmd").read_text()
+
+
+def test_worker_status_is_live_and_project_local(tmp_path: Path) -> None:
+    command = fixture(tmp_path)
+    config = tmp_path / "projects.json"
+    settings = json.loads(config.read_text())
+    settings["East"]["fleet"] = "fleet"
+    config.write_text(json.dumps(settings))
+    session = str(uuid.uuid4())
+    for number in (4, 5):
+        folder = tmp_path / "fleet" / "9" / str(number)
+        folder.mkdir(parents=True)
+        (folder / "id").write_text(session + "\n")
+    with subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)", "--session-id", session]
+    ) as worker:
+        try:
+            page, graph = generate(command, tmp_path)
+            assert "Being built 3" in page and "Done 2" in page
+            assert "Being built · #5" in graph.split("subgraph p1")[0]
+            assert "Waiting · #5" in graph.split("subgraph p1")[1]
+        finally:
+            worker.terminate()
+    assert "Being built 2" in generate(command, tmp_path)[0]
 
 
 def test_same_graph(tmp_path: Path) -> None:
