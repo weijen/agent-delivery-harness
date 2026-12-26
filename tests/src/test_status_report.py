@@ -377,6 +377,13 @@ def test_frame_arrows(tmp_path: Path) -> None:
         for s, t in [(5, 4), (6, 4), (5, 6), (8, 6), (8, 7), (9, 7)]
     }
     assert all(edge in graph for edge in arrows)
+    ports: dict[str, list[int]] = {}
+    for edge in svg.findall("polyline"):
+        source, target = edge.attrib["aria-label"].split(" --> ")
+        ports.setdefault(source, []).append(int(edge.attrib["data-phone-start"]))
+        ports.setdefault(target, []).append(int(edge.attrib["data-phone-end"]))
+    for positions in ports.values():
+        assert all(abs(a - b) >= 12 for a, b in combinations(positions, 2))
     boxes = {g.attrib["id"]: g[0].attrib for g in svg.findall("g")}
     for parent in (4, 7):
         assert f'subgraph p0f{parent}["Route {parent}"]' in graph

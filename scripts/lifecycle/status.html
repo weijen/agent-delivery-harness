@@ -154,9 +154,8 @@ g:target rect { stroke-width:5 }
     }
     edges.forEach((edge, i) => {
       const [from, to] = edge.getAttribute("aria-label").split(" --> ");
-      const points = edge.points;
-      const start = points.getItem(0).y + offsets.get(from) - 3;
-      const end = points.getItem(points.numberOfItems - 1).y + offsets.get(to) + 3;
+      const start = Number(edge.dataset.phoneStart) + offsets.get(from);
+      const end = Number(edge.dataset.phoneEnd) + offsets.get(to);
       const x = 230 + 8 * i;
       const route = `210,${start} ${x},${start} ${x},${end} 210,${end}`;
       edge.setAttribute("points", route);

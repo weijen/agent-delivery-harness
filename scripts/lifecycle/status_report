@@ -217,7 +217,7 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
     width = 176
     labels = {n: textwrap.wrap(node.name, NAME_WIDTH) for n, node in nodes.items()}
     heights = {
-        n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * max(incoming[n], outgoing[n]))
+        n: max(84, 44 + 20 * len(labels[n]), 20 + 14 * (incoming[n] + outgoing[n]))
         for n in nodes
     }
     middle: dict[int, int] = {}
@@ -342,9 +342,13 @@ def diagram(project: str, prefix: str, nodes: dict[int, Node], graph: list[str])
         edge = f"{prefix}n{source} --> {prefix}n{target}"
         graph.append(edge)
         state = "done" if nodes[source].status == "Done" else "open"
+        # Phone arrows share the right edge: entries above, exits below.
+        phone_start = a + 7 * incoming[source]
+        phone_end = b - 7 * outgoing[target]
         svg.append(
             f'<path class="bridge" d="M{start},{a} L{bends} {end},{b}"/>'
             f'<polyline aria-label="{escape(edge)}" class="{state}" marker-end="url(#{prefix}{state})" '
+            f'data-phone-start="{phone_start}" data-phone-end="{phone_end}" '
             f'points="{start},{a} {bends} {end},{b}"/>'
         )
     graph.append("end")
