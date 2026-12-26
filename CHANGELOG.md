@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.71.1 (2026-12-26)
+
+### Bug Fixes
+
+- **#720**: Reuse passed pytest cases per gate
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+- **#720**: Run Python cases once per final gate
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.71.0
+  ([`541826b`](https://github.com/weijen/agent-delivery-harness/commit/541826bc4b20c1ea881692af24b265e5c82220b0))
+
+### Testing
+
+- **#720**: Accelerate status fixture waits
+  ([#722](https://github.com/weijen/agent-delivery-harness/pull/722),
+  [`2c388c7`](https://github.com/weijen/agent-delivery-harness/commit/2c388c7c7054222ee39e2cf94a0c8b697ad24de0))
+
+
 ## v0.71.0 (2026-12-26)
 
 ### Bug Fixes
