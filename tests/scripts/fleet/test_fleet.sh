@@ -287,21 +287,27 @@ steps <<'SH'
 tool() {
   jq -nc --arg t "$(cat "$W/clock")" --arg cmd "$2" --arg desc "$3" \
     '{type:"tool.execution_start",timestamp:($t|tonumber|todateiso8601),
-      data:{toolName:"bash",arguments:{command:$cmd,description:$desc}}}' >>"$W/box/fleet-project-$1/fleet/log.jsonl"
+      data:{toolCallId:$t,toolName:"bash",arguments:{command:$cmd,description:$desc}}}' >>"$W/box/fleet-project-$1/fleet/log.jsonl"
 }
 step_1() {
   tool 1 'sleep 600' 'Wait for workers'
-  tool 2 'sleep 60' 'Wait for free CPU'
+  tool 2 'sleep 600' 'Wait for free CPU'
   tool 3 'sleep 60' 'Wait for tests'
   tool 4 './scripts/run-sensors.sh --gate pre-pr' 'Wait for final gate'
   echo 1100 >"$W/clock"
 }
 step_2() {
   tool 3 'git diff' 'Inspect work'
-  tool 2 'sleep 60' 'Wait for free CPU'
+  echo '{"type":"tool.execution_complete","timestamp":"1970-01-01T00:18:49Z","data":{"toolCallId":"1030"}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
+  echo '{"type":"tool.execution_start","timestamp":"1970-01-01T00:18:50Z","data":{"toolName":"read_bash","toolCallId":"read","arguments":{"delay":120}}}' >>"$W/box/fleet-project-2/fleet/log.jsonl"
   echo 1160 >"$W/clock"
 }
-step_3() { "$W_ROOT/scripts/fleet.sh" status 1 >"$W/status"; }
+step_3() {
+  # Only the continuation is still in the event window.
+  log="$W/box/fleet-project-2/fleet/log.jsonl"
+  tail -n 1 "$log" >"$W/recent"; mv "$W/recent" "$log"
+  "$W_ROOT/scripts/fleet.sh" status 1 >"$W/status"
+}
 step_4() { tool 2 'git status' 'Check changes'; tool 2 'sleep 300' 'Wait for CI'; echo 1330 >"$W/clock"; }
 step_6() { echo closed >"$W/parent"; ends 1; ends 2; ends 3; ends 4; }
 SH
