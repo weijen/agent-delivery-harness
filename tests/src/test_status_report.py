@@ -1,6 +1,7 @@
 """Exercise both local report formats without a board or network."""
 
 import json
+import os
 import re
 import runpy
 import subprocess
@@ -13,6 +14,78 @@ from xml.etree import ElementTree as ET
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
+
+
+def live_config(root: Path) -> Path:
+    config = root / "projects.json"
+    config.write_text(
+        json.dumps(
+            {
+                name: {
+                    "repo": f"{name}/maps",
+                    "file": name,
+                    "account": name,
+                    "issues": [1],
+                }
+                for name in ("east", "west")
+            }
+        )
+    )
+    return config
+
+
+def issue(name: str, number: int = 1) -> dict:
+    return dict(
+        number=number,
+        title=f"{name} map",
+        state="open",
+        labels=[],
+        html_url=f"https://github.com/{name}/maps/issues/{number}",
+    )
+
+
+def github(name, path):
+    return issue(name)
+
+
+def live_run(root, api=github, watch=False):
+    config = live_config(root)
+
+    def gh(args, env, capture_output, timeout):
+        assert capture_output and timeout > 0 and "GITHUB_TOKEN" not in env
+        assert "synthetic-" not in str(args)
+        if args[1] == "auth":
+            assert "GH_TOKEN" not in env and args[-2] == "--user"
+            output = f"synthetic-{args[-1]}"
+        else:
+            name = env["GH_TOKEN"].removeprefix("synthetic-")
+            path = args[4]
+            assert path == "/user" or path.startswith(f"/repos/{name}/maps/issues/")
+            output = json.dumps({"login": name} if path == "/user" else api(name, path))
+        return subprocess.CompletedProcess(
+            args, 0, output.encode(), b"synthetic-diagnostic"
+        )
+
+    with (
+        patch.dict(os.environ, GH_TOKEN="ambient", GITHUB_TOKEN="other"),
+        patch.object(subprocess, "run", gh),
+        patch.object(
+            sys, "argv", [str(SCRIPT), str(config)] + (["--watch"] if watch else [])
+        ),
+    ):
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+
+
+def test_account_isolation(tmp_path: Path, capsys) -> None:
+    live_run(tmp_path)
+    assert (tmp_path / "status.html").exists()
+    for name in ("east", "west"):
+        assert (
+            json.loads((tmp_path / name).read_text())["items"][0]["title"]
+            == f"{name} map"
+        )
+    assert "synthetic-" not in str(capsys.readouterr())
+    assert all("synthetic-" not in p.read_text() for p in tmp_path.iterdir())
 
 
 def fixture(root: Path, size: int = 5) -> list[str]:
