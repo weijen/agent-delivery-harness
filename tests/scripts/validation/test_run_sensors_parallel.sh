@@ -168,10 +168,31 @@ git -C "$FIX" add tests/scripts/test_overlap_a.sh tests/scripts/test_overlap_b.s
 git -C "$FIX" commit -q -m overlap-fixtures
 rm -f "$PARALLEL_MARK/overlap.active" "$PARALLEL_MARK/overlap.max" \
   "$PARALLEL_MARK/overlap-a" "$PARALLEL_MARK/overlap-b" "$PARALLEL_MARK/overlap-active" "$PARALLEL_MARK/overlap-observed"
+mkdir "$TMP/bin"
+cat >"$TMP/bin/getconf" <<'SH'
+#!/usr/bin/env bash
+[[ "$1" == _NPROCESSORS_ONLN && -n "$TEST_CORES" ]] || exit 1
+printf '%s\n' "$TEST_CORES"
+SH
+chmod +x "$TMP/bin/getconf"
+check_default() {
+  local output
+  output="$(run env -u HARNESS_SENSOR_CONCURRENCY PATH="$TMP/bin:$PATH" TEST_CORES="$1" \
+    HARNESS_SENSOR_TEST_TIMEOUT=2 ./scripts/run-sensors.sh green --declared "$3" --diff HEAD 2>&1)" \
+    || fail "default run failed: $output"
+  grep -Fxq "Sensor concurrency: $2" <<<"$output" || fail "unexpected limit for ${1:-unavailable} cores: $output"
+}
+check_default 5 2 'tests/scripts/test_overlap_a.sh,tests/scripts/test_overlap_b.sh,tests/scripts/test_overlap_c.sh'
+[ "$(cat "$PARALLEL_MARK/overlap.max")" = 2 ] || fail "two-worker limit did not overlap exactly two sensors"
+check_default 32 8 tests/scripts/test_pass.sh
+check_default 1 1 tests/scripts/test_pass.sh
+check_default '' 1 tests/scripts/test_pass.sh
+
+rm -f "$PARALLEL_MARK/overlap.active" "$PARALLEL_MARK/overlap.max"
 run env HARNESS_SENSOR_CONCURRENCY=2 HARNESS_SENSOR_TEST_TIMEOUT=2 ./scripts/run-sensors.sh green \
   --declared 'tests/scripts/test_overlap_a.sh,tests/scripts/test_overlap_b.sh,tests/scripts/test_overlap_c.sh' --diff HEAD >/dev/null \
   || fail "two-worker overlap fixture failed"
-[ "$(cat "$PARALLEL_MARK/overlap.max")" = 2 ] || fail "two-worker limit did not overlap exactly two sensors"
+[ "$(cat "$PARALLEL_MARK/overlap.max")" = 2 ] || fail "explicit two-worker limit did not overlap exactly two sensors"
 
 rm -f "$PARALLEL_MARK/overlap.active" "$PARALLEL_MARK/overlap.max" \
   "$PARALLEL_MARK/overlap-a" "$PARALLEL_MARK/overlap-b" "$PARALLEL_MARK/overlap-active" "$PARALLEL_MARK/overlap-observed"
@@ -260,6 +281,7 @@ printf 'sensor\telapsed_ms\texit_status\tlog\ntests/scripts/test_second.sh\t2000
 out="$(run env HARNESS_SENSOR_CONCURRENCY=1 ./scripts/run-sensors.sh green \
   --declared 'tests/scripts/test_first.sh,tests/scripts/test_second.sh' --diff HEAD 2>&1)" \
   || { printf '%s\n' "$out"; fail "sequential mode regressed"; }
+grep -Fxq 'Sensor concurrency: 1' <<<"$out" || fail "sequential override not reported"
 grep -q '^SENSORS green .* scope=scoped ran=2 failed=0$' <<<"$out" \
   || fail "sequential summary or count changed"
 first_pos="$(grep -bn '^SENSOR tests/scripts/test_second.sh ' <<<"$out" | cut -d: -f1)"
