@@ -22,7 +22,8 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/lifecycle/status_report"
 STATES = ["In progress", "In review", "Blocked", "Done", "To do"]
 
 
-def test_status_command(tmp_path: Path) -> None:
+@pytest.mark.parametrize("multiple", [False, True])
+def test_status_command(tmp_path: Path, multiple: bool) -> None:
     repo = tmp_path / "maps project"
     subprocess.run(["git", "init", "-q", repo], check=True)
     (repo / ".github").mkdir()
@@ -50,13 +51,14 @@ def test_status_command(tmp_path: Path) -> None:
 case "$*" in
   "auth token"*) echo synthetic-login; exit;;
   "api user --jq .login") echo east; exit;;
-  "repo view"*) echo east/maps; exit;;
+  "repo view"*) echo "east/$(cat project)"; exit;;
 esac
 test "$GH_TOKEN" = synthetic-login || exit 2
 printf 'HTTP/2 200 OK\\r\\n\\r\\n'
 case "$4" in
   /user) echo '{{"login":"east"}}';;
   /repos/east/maps/issues\\?*) echo '{json.dumps([issue("east", 2), parent])}';;
+  /repos/east/routes/issues\\?*) echo '[]';;
   *) exit 3;;
 esac
 """)
@@ -79,9 +81,22 @@ esac
 
     state = repo / ".copilot-tracking/status"
     page = state / "status.html"
+    (repo / "project").write_text("maps")
+    if multiple:
+        other = tmp_path / "routes"
+        subprocess.run(["git", "init", "-q", other], check=True)
+        shutil.copytree(repo / ".github", other / ".github")
+        (other / "project").write_text("routes")
+        config = state / "projects.json"
+        assert run("configure", str(other)) == str(config)
+        assert set(json.loads(config.read_text())) == {"east/maps", "east/routes"}
     try:
         assert run() == page.as_uri() == opened.read_text().strip()
         assert "east map" in page.read_text() and "To do 1" in page.read_text()
+        if multiple:
+            assert (
+                "east/routes" in page.read_text() and "retrying" not in page.read_text()
+            )
         gh.write_text("#!/bin/sh\nexit 1\n")
         assert run() == page.as_uri()
         assert opened.read_text().splitlines() == [page.as_uri()] * 2

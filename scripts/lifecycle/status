@@ -11,14 +11,15 @@ import webbrowser
 from pathlib import Path
 
 COMMAND = Path(__file__).resolve().parents[1] / "status.sh"
-STATE = Path.cwd() / ".copilot-tracking/status"
+ROOT = Path(sys.argv[1])
+STATE = ROOT / ".copilot-tracking/status"
 PAGE = STATE / "status.html"
 CONTROL = STATE / "stop"
 
 
-def project() -> dict:
-    account, repo = subprocess.check_output(
-        [COMMAND, "--identify"], text=True
+def project(checkout: Path) -> dict:
+    root, account, repo = subprocess.check_output(
+        [COMMAND, "--identify", checkout.resolve()], text=True
     ).splitlines()
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(
         r"[\w-]+", account
@@ -29,16 +30,21 @@ def project() -> dict:
             repo=repo,
             account=account,
             issues="auto",
-            file="issues.json",
-            fleet="../fleet",
+            file=f"{repo.replace('/', '+')}.json",
+            fleet=str(Path(root) / ".copilot-tracking/fleet"),
         )
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "stop"], nargs="?", default="start")
-    args = parser.parse_args()
+    parser.add_argument(
+        "action", choices=["start", "stop", "configure"], nargs="?", default="start"
+    )
+    parser.add_argument("checkouts", nargs="*", type=Path)
+    args = parser.parse_args(sys.argv[2:])
+    if args.checkouts and args.action != "configure":
+        parser.error("Use configure to add checkouts")
     os.umask(0o077)
     if STATE.is_symlink() or STATE.parent.is_symlink():
         parser.error("Expected a private status directory")
@@ -48,19 +54,21 @@ def main() -> None:
         if any(path.is_symlink() for path in STATE.iterdir()):
             parser.error("Unexpected link in the status directory")
         (STATE / ".gitignore").write_text("*\n")
-        manage(parser, args.action)
+        manage(parser, args.action, args.checkouts)
     if args.action == "start":
         print(PAGE.as_uri())
         if not webbrowser.open(PAGE.as_uri()):
             print("No browser available; open the link manually.", file=sys.stderr)
 
 
-def manage(parser: argparse.ArgumentParser, action: str) -> None:
+def manage(parser: argparse.ArgumentParser, action: str, checkouts: list[Path]) -> None:
     # The child inherits this lock, so a crash never leaves a stale process ID.
     with (STATE / "watch.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if action == "configure":
+                parser.error("Stop the report before configuring projects")
             if action == "stop":
                 with os.fdopen(
                     os.open(CONTROL, os.O_WRONLY | os.O_NONBLOCK), "w"
@@ -70,8 +78,18 @@ def manage(parser: argparse.ArgumentParser, action: str) -> None:
             return
         if action == "stop":
             return
-        config = STATE / "auto.json"
-        config.write_text(json.dumps(project()))
+        config = STATE / "projects.json"
+        if action == "configure":
+            projects = project(ROOT)
+            for checkout in checkouts:
+                projects.update(project(checkout))
+            with config.open("x") as stream:
+                json.dump(projects, stream, indent=2)
+            print(config)
+            return
+        if not config.exists():
+            config = STATE / "auto.json"
+            config.write_text(json.dumps(project(ROOT)))
         CONTROL.unlink(missing_ok=True)
         os.mkfifo(CONTROL)
         with os.fdopen(os.open(CONTROL, os.O_RDWR), "rb") as control:
