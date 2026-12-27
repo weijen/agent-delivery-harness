@@ -3,10 +3,14 @@
 import hashlib
 import json
 import os
+import re
+import runpy
 import shutil
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,7 +41,9 @@ elif args[0]=='api':
     url=args[1]
     if Path('outage').exists():sys.exit(1)
     if 'comments' in url:print('[]')
-    elif 'sub_issues' in url:print(json.dumps([json.loads(Path('2').read_text())]))
+    elif 'sub_issues' in url:
+        if Path('restart').exists():Path('reconciled').write_text('ready')
+        print(json.dumps([json.loads(Path('2').read_text())]))
     else:print(Path(url.split('/')[-1]).read_text())
 elif args[0]=='pr':
     print(Path('pull.json').read_text() if Path('pull.json').exists() else '[]')
@@ -68,13 +74,11 @@ def message(text):
                           data={'content':text})),flush=True)
 message(sys.argv[4])
 while not (root/'end').exists():time.sleep(.02)
+if (root/'finish').exists():sys.exit(0)
 if (root/'new-pause').exists():message('Pause now. Do not resume.')
 if (root/'cancel').exists():record('abort')
 if (root/'untimed-abort').exists():
     print(json.dumps(dict(type='abort',data={'reason':'user'})),flush=True)
-if (root/'cleared').exists():
-    print(json.dumps(dict(type='tool.execution_start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                          data={'toolCallId':'wait','arguments':{'description':'Wait for dependency'}})),flush=True)
 if (root/'ambiguous').exists():
     record('abort')
     record('user.message')
@@ -149,6 +153,86 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
     raise AssertionError(f"missing {count} records in {path.name}")
 
 
+def signal_worker(worker: Path, kind: str, **data: object) -> None:
+    row = dict(type=kind, timestamp=datetime.now(UTC).isoformat(), data=data)
+    with (worker / "log.jsonl").open("a") as log:
+        print(json.dumps(row), file=log)
+
+
+def test_reviewer_exit_reaches_live_status(launcher: Path) -> None:
+    config = launcher / "projects.json"
+    config.write_text(
+        json.dumps({"Trial": {"file": "issues", "fleet": ".copilot-tracking/fleet"}})
+    )
+    issue = dict(
+        number=2,
+        title="Trial",
+        status="In review",
+        url="https://example.org/issues/2",
+        parent="",
+        pull_request="",
+        waits_for=[],
+    )
+    (launcher / "issues").write_text(
+        json.dumps({"managed_by": "agent-delivery-harness", "items": [issue]})
+    )
+    page = launcher / "status.html"
+    worker = launcher / ".copilot-tracking/fleet/1/2"
+    env = dict(
+        PATH=f"{launcher}/bin:{os.environ['PATH']}",
+        HOME=str(launcher),
+        FLEET_RECOVER_ONCE="1",
+    )
+    with (
+        subprocess.Popen(
+            ["./scripts/fleet.sh", "run", "1"],
+            cwd=launcher,
+            env=env,
+            stdout=subprocess.DEVNULL,
+        ) as process,
+        subprocess.Popen(
+            [
+                sys.executable,
+                ROOT / "scripts/lifecycle/status_report",
+                config,
+                "--watch",
+            ],
+            cwd=launcher,
+            env=env,
+        ) as report,
+    ):
+        try:
+            wait_for(launcher / "starts")
+            wait_for(page)
+            assert "Review interrupted" not in page.read_text()
+            reviewer = dict(agentName="code-review-subagent", toolCallId="review")
+            signal_worker(worker, "subagent.started", **reviewer)
+            changed = time.time()
+            signal_worker(worker, "subagent.failed", **reviewer)
+            while time.time() - changed < 60:
+                html = page.read_text()
+                if "Review interrupted" in html:
+                    break
+                assert report.poll() is None and process.poll() is None
+                time.sleep(0.1)
+            rendered = time.time()
+            assert "Review interrupted" in html
+            refresh = re.search(r'http-equiv="refresh" content="(\d+)"', html)
+            assert refresh and rendered - changed + int(refresh[1]) <= 60
+            alerts = (worker.parent / "events.log").read_text().splitlines()
+            (alert,) = [line for line in alerts if "#2 Review interrupted" in line]
+            detected = datetime.fromisoformat(alert.split()[0]).timestamp()
+            assert changed <= detected <= rendered
+            assert len((launcher / "starts").read_text().splitlines()) == 1
+            assert not (worker / "recovery.claim").exists()
+            print("reviewer-exit", changed, detected, rendered)
+        finally:
+            report.terminate()
+            (launcher / "finish").touch()
+            (launcher / "end").touch()
+            process.wait(timeout=10)
+
+
 def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
     scripts = launcher / "scripts"
     (launcher / "profiles").symlink_to(ROOT / "profiles", target_is_directory=True)
@@ -182,9 +266,10 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
         "harness.commit": sha,
         "harness.outcome": "pass",
     }
-    (issue / "trace.jsonl").write_text(
-        json.dumps(prepared) + "\n" + json.dumps(verdict) + "\n"
-    )
+    with (issue / "trace.jsonl").open("w") as trace:
+        print(json.dumps(prepared), file=trace)
+        if scenario != "no-verdict-ci":
+            print(json.dumps(verdict), file=trace)
     if scenario != "no-approval-ci":
         marker = tracking / "review-gate/issue-02/approved-head"
         marker.parent.mkdir(parents=True)
@@ -236,10 +321,12 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
         "old-approval-ci",
         "no-validation-ci",
         "old-validation-ci",
+        "no-verdict-ci",
         "dependency",
         "missing-count",
         "cleared",
         "handoff",
+        "restart",
         "reviewer",
         "live-peer",
     ],
@@ -271,13 +358,18 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
         )
         (launcher / "starts").write_text(f"{sid} 0\n")
     peer = None
-    with subprocess.Popen(
-        ["./scripts/fleet.sh", "run", "1"],
-        cwd=launcher,
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as process:
+
+    def launch() -> subprocess.Popen[bytes]:
+        return subprocess.Popen(
+            ["./scripts/fleet.sh", "run", "1"],
+            cwd=launcher,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    with ExitStack() as stack:
+        process = stack.enter_context(launch())
         try:
             first = wait_for(launcher / "starts")[0]
             expect_resume = scenario in (
@@ -286,6 +378,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 "handoff-ci",
                 "pending-ci",
                 "handoff",
+                "restart",
                 "cleared",
             )
             if scenario == "live-peer":
@@ -298,23 +391,36 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                         first.split()[0],
                     ]
                 )
+            elif scenario == "restart":
+                review = dict(agentName="code-review-subagent", toolCallId="first")
+                signal_worker(worker, "subagent.started", **review)
+                process.terminate()
+                process.wait(timeout=10)
+                signal_worker(worker, "subagent.completed", **review)
+                (launcher / "restart").touch()
+                process = stack.enter_context(launch())
+                wait_for(launcher / "reconciled")
+                assert len((launcher / "starts").read_text().splitlines()) == 1
             elif scenario == "owner_change":
                 path = launcher / "2"
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), body="Pause"))
                 )
-            elif scenario in ("dependency", "missing-count"):
+            elif scenario in ("dependency", "missing-count", "cleared"):
                 path = launcher / "2"
-                path.write_text(
-                    json.dumps(
-                        dict(
-                            json.loads(path.read_text()),
-                            issue_dependencies_summary={
-                                "blocked_by": 1 if scenario == "dependency" else None
-                            },
-                        )
+                item = json.loads(path.read_text())
+                blockers = item["issue_dependencies_summary"]
+                blockers["blocked_by"] = None if scenario == "missing-count" else 1
+                path.write_text(json.dumps(item))
+                if scenario == "cleared":
+                    signal_worker(
+                        worker,
+                        "tool.execution_start",
+                        toolCallId="wait",
+                        arguments={"description": "Wait for dependency"},
                     )
-                )
+                    blockers["blocked_by"] = 0
+                    path.write_text(json.dumps(item))
             elif scenario.endswith("-ci"):
                 sha = subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], cwd=launcher, text=True
@@ -325,24 +431,24 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                     (launcher / "handoff").touch()
                 check = (
                     {"status": "IN_PROGRESS"}
-                    if scenario == "pending-ci"
+                    if scenario in ("pending-ci", "green-ci")
                     else {"status": "COMPLETED", "conclusion": "SUCCESS"}
                 )
-                (launcher / "pull.json").write_text(
-                    json.dumps(
-                        [
-                            {
-                                "state": "OPEN",
-                                "isCrossRepository": False,
-                                "isDraft": False,
-                                "headRefOid": sha
-                                if scenario != "stale-ci"
-                                else "a" * 40,
-                                "statusCheckRollup": [check],
-                            }
-                        ]
-                    )
-                )
+                pull = launcher / "pull.json"
+                pr = {
+                    "state": "OPEN",
+                    "isCrossRepository": False,
+                    "isDraft": False,
+                    "headRefOid": sha if scenario != "stale-ci" else "a" * 40,
+                    "statusCheckRollup": [check],
+                }
+                pull.write_text(json.dumps([pr]))
+                if scenario == "green-ci":
+                    # CI finishes with no coordinator to issue another dispatch.
+                    process.terminate()
+                    process.wait(timeout=10)
+                    check.update(status="COMPLETED", conclusion="SUCCESS")
+                    pull.write_text(json.dumps([pr]))
             elif scenario == "rejected":
                 tracking = launcher / ".copilot-tracking/issues/issue-02"
                 tracking.mkdir(parents=True)
@@ -378,6 +484,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 (worker / "recovery.claim").write_text("previously dispatched")
             elif scenario != "crash":
                 (launcher / scenario).touch()
+            triggered = datetime.now(UTC).isoformat()
             stopped = time.monotonic()
             (launcher / "end").touch()
             expect_dispatch = expect_resume or scenario == "bad-confirmation"
@@ -387,6 +494,15 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 assert 0 <= float(second.split()[1]) - stopped <= 120
             evidence = wait_for(worker / "recovery.jsonl", 2 if expect_resume else 1)
             assert json.loads(evidence[-1])["action"] == "escalate"
+            action = json.loads(evidence[0])
+            print(
+                scenario,
+                triggered,
+                action["timestamp"],
+                action["action"],
+                action.get("step"),
+                action.get("delay_seconds"),
+            )
             if scenario == "bad-confirmation":
                 assert not any(
                     json.loads(row)["action"] == "resumed" for row in evidence
@@ -418,7 +534,20 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 ).read_text() == "keep this edit"
             if expect_resume:
                 assert json.loads(evidence[0])["action"] == "resumed"
-                if scenario in ("handoff", "handoff-ci"):
+                assert 0 <= action["delay_seconds"] <= 120
+                elapsed = datetime.fromisoformat(
+                    action["timestamp"]
+                ) - datetime.fromisoformat(triggered)
+                assert 0 <= elapsed.total_seconds() - action["delay_seconds"] <= 60
+                if scenario == "crash":
+                    activity = runpy.run_path(str(launcher / "scripts/fleet/activity"))
+                    now = time.time()
+                    snapshot = activity["observe"](worker.parent, {}, {}, now)
+                    assert "Worker resumed" in activity["describe"](snapshot["2"], now)
+                    (worker / "id").write_text(str(uuid4()))
+                    later = activity["observe"](worker.parent, {}, snapshot, now)
+                    assert "Worker resumed" not in activity["describe"](later["2"], now)
+                if scenario in ("handoff", "handoff-ci", "restart"):
                     assert json.loads(evidence[0])["step"] == "handback"
                     assert (
                         "Next step (handback)"

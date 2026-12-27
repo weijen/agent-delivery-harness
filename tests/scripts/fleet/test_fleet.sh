@@ -3,7 +3,7 @@
 # and failures, and updates the board (issue #645). Docker, GitHub, the keychain
 # and the clock are replaced; commands "in a container" run in a local folder.
 # Workers without containers (issue #656) are real processes of a fake copilot.
-# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh scripts/fleet/activity scripts/fleet/recovery tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py
+# harness-sensor-depends: scripts/fleet.sh scripts/fleet/fleet.sh scripts/fleet/processes.sh scripts/fleet/containers.sh scripts/fleet/activity scripts/fleet/recovery scripts/lifecycle/status_report scripts/lifecycle/status.html tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"

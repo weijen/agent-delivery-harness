@@ -12,6 +12,48 @@ Use the source checkout or a developer installation with the
 adopter install omits these tools. This guide stays in the source repository.
 For issue delivery, follow [HARNESS.md](HARNESS.md).
 
+## Exercise Fleet recovery before a field pilot
+
+Use a source checkout with the Python tools installed. This exercise runs
+disposable processes, not live Copilot sessions. It does not update a board.
+Keep the output local. Record `git rev-parse HEAD` and any uncommitted changes
+with the results. Use one validation budget for the exercise.
+
+```bash
+PYTEST_ADDOPTS=--capture=tee-sys ./scripts/validation/validate.sh bash -euc '
+  bash tests/scripts/fleet/test_fleet.sh
+  bash tests/scripts/test_delivery_timing.sh
+  bash tests/scripts/lifecycle/test_post_pr_guardrails.sh
+  bash tests/scripts/validation/test_verdict_currency_gate.sh
+'
+```
+
+Check the results for these ten scenarios:
+
+| Scenario | Evidence to check |
+| --- | --- |
+| Reviewer exits while the worker lives | `reviewer-exit`: event, alert and local HTML update in Unix seconds. One alert; no new worker. |
+| Worker crashes | `crash`: one confirmed resume in the same session. A second failure escalates. |
+| Healthy 30-minute review | The observer and timing report agree on independent review, not idle time. |
+| Legitimate 20-minute CI wait | The same controlled clock check attributes the interval to CI. |
+| CI finishes without the coordinator | `green-ci` returns to merge verification. `no-verdict-ci` must stop. |
+| Dependency finishes | `cleared` resumes. An unknown or positive blocker count stops recovery. |
+| Repeated failed checks | The post-PR test escalates repeated failures across revisions. `rejected` preserves the stop. |
+| Owner pauses or cancels | `pause`, `new-pause` and `cancel` do not restart work. |
+| Coordinator restarts during review | `restart` retains one worker and retrieves the returned review. |
+| GitHub is unavailable | `outage` escalates without a replacement. |
+
+The launcher rows give the injected stop time, recorded action time, action,
+next step and seconds from detection to confirmed resumption when applicable.
+The trigger precedes the actual process exit, so the difference between the
+two timestamps minus the recovery delay is an upper bound on detection time.
+Require detection and visible local status within 60 seconds of the event
+and recovery within 120 seconds of detection. The HTML check includes the
+page reload interval. For a live display measurement, also open the fixture
+page before the event and time the visible status row without manual reload.
+Do not count a hidden chart title or a file timestamp as browser visibility.
+Stop on duplicate work or a skipped gate. These trials are not field data.
+
 ## Compare delivery times offline
 
 From the source checkout with the Python tools installed, try this synthetic

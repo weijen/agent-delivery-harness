@@ -1,6 +1,7 @@
 """Offline delivery reports over synthetic, explicitly timed histories."""
 
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,44 @@ def run(root: Path, *args: str, end: int = 60) -> dict[str, Any]:
     assert result.returncode == 0, result.stderr
     assert "PRIVATE" not in result.stdout + result.stderr
     return dict(json.loads(result.stdout))
+
+
+@pytest.mark.parametrize(
+    ("category", "seconds", "state"),
+    [("independent_review", 1800, "reviewing"), ("ci", 1200, "ci")],
+)
+def test_healthy_fleet_wait(
+    tmp_path: Path, category: str, seconds: int, state: str
+) -> None:
+    observer = runpy.run_path(str(CLI.parents[3] / "scripts/fleet/activity"))
+    session = observer["Session"](SESSION)
+    if state == "reviewing":
+        start, finish = review(0, "started", "r"), review(seconds, "completed", "r")
+    else:
+        start, finish = tool(0, seconds, "ci", "Wait for CI")
+    log = tmp_path / "log.jsonl"
+    log.write_text(
+        event(0, "session.start", "", sessionId=SESSION) + "\n" + start + "\n"
+    )
+    session.read(log)
+    trace = tmp_path / "trace.jsonl"
+    observed = observer["stamp"](stamp(seconds))
+    item = session.observation(trace, 42, True)
+    assert observer["describe"](dict(item, observed=observed), observed).startswith(
+        observer["LABELS"][state]
+    )
+    assert not list(session.interruptions(trace, 42, set()))
+
+    with log.open("a") as stream:
+        print(finish, file=stream)
+    session.read(log)
+    assert session.observation(trace, 42, True)["state"] == (
+        "returned" if state == "reviewing" else "working"
+    )
+    report = run(tmp_path, "--events", log.name, end=seconds)
+    assert report["wall_us"][category] == seconds * 1_000_000
+    assert not report["incidents"] and not report["confirmed_avoidable_us"]
+    print(category, "controlled clock", stamp(0), stamp(seconds))
 
 
 def test_correlated_review_and_confirmed_restart(tmp_path: Path) -> None:
