@@ -66,6 +66,8 @@ message(sys.argv[4])
 while not (root/'end').exists():time.sleep(.02)
 if (root/'new-pause').exists():message('Pause now. Do not resume.')
 if (root/'cancel').exists():record('abort')
+if (root/'untimed-abort').exists():
+    print(json.dumps(dict(type='abort',data={'reason':'user'})),flush=True)
 if (root/'cleared').exists():
     print(json.dumps(dict(type='tool.execution_start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                           data={'toolCallId':'wait','arguments':{'description':'Wait for dependency'}})),flush=True)
@@ -194,6 +196,7 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
     [
         "crash",
         "cancel",
+        "untimed-abort",
         "retained-cancel",
         "new-pause",
         "ambiguous",

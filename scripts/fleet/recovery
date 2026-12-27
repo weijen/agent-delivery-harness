@@ -219,6 +219,24 @@ def event(folder, action, reason, **details):
         print(f"{now} #{folder.name} {action}: {reason}", file=log)
 
 
+def worker_records(stream):
+    # The display observer skips incomplete events. Recovery cannot assume they were safe.
+    for line in stream:
+        row = json.loads(line)
+        if not line.endswith(b"\n") or not isinstance(row, dict):
+            raise Hold("coordinator must check incomplete worker history")
+        at = activity["stamp"](row.get("timestamp"))
+        if (
+            not at
+            or not isinstance(row.get("type"), str)
+            or not isinstance(row.get("data"), dict)
+        ):
+            raise Hold("coordinator must check incomplete worker history")
+        if row["type"] in ("abort", "subagent.cancelled", "session.task_complete"):
+            raise Hold("worker stopped; require fresh authorisation")
+        yield at, row
+
+
 def confirmed(log, offset, sid, child, detected):
     # Popen succeeding proves only that the CLI executable was found.
     with log.open("rb") as stream:
@@ -298,26 +316,19 @@ def run(folder, repo, args):
         with log.open("rb") as stream:
             identified = False
             prompt = args[3]
-            for _, row in activity["records"](stream):
-                if row["type"] in ("abort", "subagent.cancelled"):
-                    raise Hold("cancellation observed; require fresh authorisation")
+            for at, row in worker_records(stream):
+                history.consume(at, row)
                 if row["type"] == "user.message" and not row.get("agentId"):
-                    data = row.get("data")
-                    if (
-                        not prompt
-                        or not isinstance(data, dict)
-                        or data.get("content") != prompt
-                    ):
+                    if not prompt or row["data"].get("content") != prompt:
                         raise Hold("coordinator must reconcile new worker instructions")
                     prompt = None
                 if row["type"] in ("session.start", "session.resume"):
-                    data = row.get("data")
-                    if not isinstance(data, dict) or data.get("sessionId") != sid:
+                    if row["data"].get("sessionId") != sid:
                         raise Hold("conflicting worker session identity")
                     identified = True
             if not identified:
                 raise Hold("worker session identity not confirmed")
-        history.read(log)
+            history.offset = stream.tell()
         observation = history.observation(target / "trace.jsonl", number, True)
         if (
             history.stopped
