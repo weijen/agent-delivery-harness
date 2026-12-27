@@ -2,6 +2,54 @@
 
 <!-- version list -->
 
+## v0.77.0 (2026-12-26)
+
+### Bug Fixes
+
+- **#736**: Expose contradictory review clocks
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Join calls by timestamped attempt
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Retain aborted review incidents
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Stop review time at reviewer abort
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Surface unmatched review terminals
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.76.0
+  ([`adaae4a`](https://github.com/weijen/agent-delivery-harness/commit/adaae4adae3489dfad9c02e1b39199d3a9a0e81b))
+
+### Features
+
+- **#736**: Correlate local delivery intervals
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Measure delivery time from local evidence
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Reconcile observed wall time
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+- **#736**: Report observed delivery signals
+  ([#739](https://github.com/weijen/agent-delivery-harness/pull/739),
+  [`04a82ee`](https://github.com/weijen/agent-delivery-harness/commit/04a82ee7b001817d68e4453bb561bf0191ddbf3e))
+
+
 ## v0.76.0 (2026-12-26)
 
 ### Bug Fixes

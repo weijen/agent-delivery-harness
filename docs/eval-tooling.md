@@ -12,6 +12,79 @@ Use the source checkout or a developer installation with the
 adopter install omits these tools. This guide stays in the source repository.
 For issue delivery, follow [HARNESS.md](HARNESS.md).
 
+## Compare delivery times offline
+
+From the source checkout with the Python tools installed, try this synthetic
+example. It measures 2.333 seconds of file editing in a 12-second window.
+The remaining 9.667 seconds are **unknown**, not idle.
+
+```bash
+uv run --frozen --offline python tests/evals/bin/delivery_timing.py \
+  --issue 42 --start 2026-03-15T14:00:00Z --finish 2026-03-15T14:00:12Z \
+  --events tests/fixtures/copilot-log-review/cli-events-1.0.72-1.jsonl
+```
+
+Use `--cutoff` instead of `--finish` for an unfinished run. Include a time
+zone. Use the same observation boundaries and input types for comparisons.
+Keep inputs and stdout private. The [reporter](../tests/evals/bin/delivery_timing.py)
+does not call services, save a report, or print prompts, paths or tool output.
+It cannot verify that the files you select belong to the same run.
+
+Supply only evidence for one issue. Each source reference gives the input
+and line number, starting at 1.
+
+| Option | What it measures |
+| --- | --- |
+| `--events FILE` (repeat per worker) | Native CLI JSONL, including Fleet `log.jsonl`. `worker1`, `worker2`, etc. follow argument order. Starts and terminals must match the same call within a session attempt. |
+| `--trace FILE` | Issue [v1 trace](observability-and-trace-schema.md). Timed preflight, feature-list and review gates count as validation, not independent review. The timestamp marks the end, to the precision of the writer. |
+| `--alerts FILE` | [Fleet](parent-issues.md#run-the-children-with-the-launcher) `events.log`. Reviewer failures and cancellations join by incident ID from session, call and start time. For `log.jsonl`, the adjacent `id` supplies the session if the log does not. A worker exit alert has no precise termination time. |
+| `--ci-job FILE` | Local GitHub Actions job JSON for the initial candidate. The completed job's `started_at` and `completed_at` bound CI. `first_pass_ci` describes only this job: success or failure on `run_attempt: 1`, never a retry or the whole PR. |
+| `--sensors FILE` (repeat per run) | [Sensor diagnostics](HARNESS.md#sensor-diagnostics) `sensors.tsv`. `unplaced_sensors` preserves elapsed milliseconds and exit codes separately. Without absolute timestamps these cannot establish wall time or window membership. |
+
+To measure recovery, match an alert to the actual retry, not a plan to retry.
+For example, `--recovery 669d29b3d7b3bff4=worker1:6` identifies the new
+reviewer's `subagent.started` line, or `session.start` / `session.resume` for
+a worker exit. Check that it resumes the same task. The report counts distinct
+linked starts as recovery interventions. It reports termination to detection
+and detection to recovery separately. These durations are not extra wall time.
+For a matching `Paused or cancelled` alert, detection latency starts at the
+reviewer abort or cancellation, not a later tool failure.
+Only add `--avoidable 669d29b3d7b3bff4` if independent evidence confirms the
+whole detection-to-restart gap was unnecessary. The report references this
+judgment as `confirmation:1`. Silence, cancellation and a review label do not
+establish avoidability.
+
+Read `wall_us` for non-overlapping microseconds. Its order breaks ties:
+validation, independent review, repair, implementation, CI, owner wait,
+dependency wait, then confirmed avoidable delay. Thus time during another
+worker's active check does not increase avoidable waiting. `evidence` retains
+overlaps for inspection. Interval offsets are relative to `start`.
+
+Native edit tools count as implementation. A paired tool description starting
+with `Repair review finding` identifies a repair. Direct sensor, init,
+validation and pytest commands identify checks. `Wait for CI`, `Wait for
+owner` and `Wait for dependency` identify waits; direct `gh pr checks` and
+`gh run watch` calls also count as CI. Reviewer time requires correlated
+`code-review-subagent` events in the same timestamped attempt. A matching
+reviewer abort ends activity even if its tool wrapper fails later. If native
+`durationMs` disagrees with the timestamp interval by at least one millisecond,
+the report excludes the interval and identifies both records. A verdict is a
+point, not a duration.
+
+Inspect `exclusions` and `unknown_intervals_us`. Terminals after the observation
+end cannot complete a call. Confidence is limited when time is missing or
+records are excluded. Coverage divides attributed time by **all** elapsed time.
+`meets_95_percent` is descriptive, never a gate. The synthetic parallel pilot
+in `tests/src/test_delivery_timing.py` attributes 95 of 100 seconds at the
+threshold and checks both sides.
+
+A zero in `wall_us` means no time allocated, not proof of inactivity. `null`
+means a signal is unavailable. [Review rounds](observability-and-trace-schema.md#retained-reporting-helpers)
+group verdicts, not attempts. Actionable failed rounds are a defect signal,
+not a defect count. Per-worker cost is the cumulative nano-AIU change from
+the last checkpoint at or before start to the last observed sample inside
+the window. Missing baselines and counter resets give `null`, not zero.
+
 ## Commands
 
 Work from the checkout or developer installation root with Bash, Git and
