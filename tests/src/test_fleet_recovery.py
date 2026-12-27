@@ -58,6 +58,9 @@ if resuming and Path('refuse').exists():sys.exit(2)
 if resuming:Path("resume-prompt").write_text(sys.argv[4])
 with open('starts','a') as f:print(sys.argv[2],time.monotonic(),file=f)
 assert 'GH_TOKEN' not in os.environ
+def foreign_without_time():
+    print(json.dumps(dict(type='session.start',data={'sessionId':'00000000-0000-4000-8000-000000000003'})),flush=True)
+if resuming and (root/'bad-confirmation').exists():foreign_without_time()
 record('session.resume' if resuming else 'session.start')
 def message(text):
     print(json.dumps(dict(type='user.message',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -76,6 +79,7 @@ if (root/'ambiguous').exists():
     record('user.message')
 if (root/'partial').exists():
     print(json.dumps(dict(type='abort',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),data=None)),flush=True)
+if (root/'untimed-foreign').exists():foreign_without_time()
 if (root/'foreign').exists():
     print(json.dumps(dict(type='session.start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                           data={'sessionId':'00000000-0000-4000-8000-000000000003'})),flush=True)
@@ -202,6 +206,8 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
         "ambiguous",
         "partial",
         "foreign",
+        "untimed-foreign",
+        "bad-confirmation",
         "branch-drift",
         "prepared-drift",
         "owner_change",
@@ -359,12 +365,17 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 (launcher / scenario).touch()
             stopped = time.monotonic()
             (launcher / "end").touch()
-            if expect_resume:
+            expect_dispatch = expect_resume or scenario == "bad-confirmation"
+            if expect_dispatch:
                 second = wait_for(launcher / "starts", 2)[1]
                 assert first.split()[0] == second.split()[0]
                 assert 0 <= float(second.split()[1]) - stopped <= 120
             evidence = wait_for(worker / "recovery.jsonl", 2 if expect_resume else 1)
             assert json.loads(evidence[-1])["action"] == "escalate"
+            if scenario == "bad-confirmation":
+                assert not any(
+                    json.loads(row)["action"] == "resumed" for row in evidence
+                )
             if scenario == "cancel":
                 process.wait(timeout=10)
                 with (worker / "log.jsonl").open("a") as output:
@@ -399,7 +410,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                     assert json.loads(evidence[0])["step"] == expected
                     assert expected in (launcher / "resume-prompt").read_text()
             assert len((launcher / "starts").read_text().splitlines()) == (
-                2 if expect_resume else 1
+                2 if expect_dispatch else 1
             )
         finally:
             if peer is not None:

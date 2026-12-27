@@ -243,13 +243,11 @@ def confirmed(log, offset, sid, child, detected):
         stream.seek(offset)
         while True:
             resumed = False
-            for _, row in activity["records"](stream):
-                if row.get("type") in ("session.start", "session.resume"):
-                    data = row.get("data")
+            for _, row in worker_records(stream):
+                if row["type"] in ("session.start", "session.resume"):
                     if (
                         row["type"] != "session.resume"
-                        or not isinstance(data, dict)
-                        or data.get("sessionId") != sid
+                        or row["data"].get("sessionId") != sid
                     ):
                         return False
                     resumed = True
@@ -323,7 +321,10 @@ def run(folder, repo, args):
                         raise Hold("coordinator must reconcile new worker instructions")
                     prompt = None
                 if row["type"] in ("session.start", "session.resume"):
-                    if row["data"].get("sessionId") != sid:
+                    if (
+                        row["type"] != "session.start"
+                        or row["data"].get("sessionId") != sid
+                    ):
                         raise Hold("conflicting worker session identity")
                     identified = True
             if not identified:
