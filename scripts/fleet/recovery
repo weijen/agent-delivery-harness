@@ -123,6 +123,42 @@ def retained_candidate(number, initial, target):
     return branch, sha
 
 
+def require_merge_evidence(number, sha):
+    work = Path(".worktrees") / f"issue-{number:02d}"
+    marker = Path(".copilot-tracking/review-gate") / work.name / "approved-head"
+    # An ordinary review check can carry approval over documentation edits.
+    # Recovery must only consume an existing approval for this exact revision.
+    approvals = [path for path in (work / marker, marker) if path.is_file()]
+    if not approvals or any(
+        path.read_text().partition("\n")[0] != sha for path in approvals
+    ):
+        raise Hold("coordinator must verify current review approval")
+
+    gates = Path("scripts/validation").resolve()
+    for command in (
+        [gates / "review-gate.sh", "check"],
+        [
+            gates / "verify-sensor-evidence.sh",
+            str(number),
+            "--head",
+            sha,
+            "--mode",
+            "pre-pr",
+        ],
+    ):
+        result = subprocess.run(
+            command,
+            cwd=work,
+            timeout=20,
+            capture_output=True,
+            env=dict(
+                os.environ, TRACE_ISSUE=str(number), REVIEW_GATE_ISSUE=str(number)
+            ),
+        )
+        if result.returncode:
+            raise Hold("coordinator must check review and pre-PR evidence")
+
+
 def next_step(repo, branch, sha, observation):
     pulls = github(
         "pr",
@@ -284,6 +320,8 @@ def run(folder, repo, args):
         if observation["revision"] and not sha.startswith(observation["revision"]):
             raise Hold("review candidate changed")
         step = next_step(repo, branch, sha, observation)
+        if step == "verify-merge":
+            require_merge_evidence(number, sha)
         if instructions != authority(repo, parent, number):
             raise Hold("owner instructions changed")
         if (target / "green-freeze").exists() or (

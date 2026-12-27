@@ -1,5 +1,6 @@
 """Exercise the real process launcher with disposable Git, worker and GitHub stand-ins."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -136,6 +137,53 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
     raise AssertionError(f"missing {count} records in {path.name}")
 
 
+def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
+    scripts = launcher / "scripts"
+    (launcher / "profiles").symlink_to(ROOT / "profiles", target_is_directory=True)
+    shutil.copytree(ROOT / "scripts/validation", scripts / "validation")
+    shutil.copytree(
+        ROOT / "scripts/lib",
+        scripts / "lib",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("github-identity-lib.sh"),
+    )
+    tracking = launcher / ".copilot-tracking"
+    issue = tracking / "issues/issue-02"
+    issue.mkdir(parents=True, exist_ok=True)
+    feature = dict(
+        id="one", title="Example", steps=[], passes=True, verification="Fixture"
+    )
+    (issue / "feature_list.json").write_text(json.dumps({"features": [feature]}))
+    verdict = {
+        "span": "agent",
+        "harness.issue": 2,
+        "harness.lifecycle_step": "review_verdict",
+        "harness.outcome": "pass",
+        "harness.feature_id": "one",
+        "harness.reviewed_sha": sha,
+    }
+    (issue / "trace.jsonl").write_text(json.dumps(verdict) + "\n")
+    if scenario != "no-approval-ci":
+        marker = tracking / "review-gate/issue-02/approved-head"
+        marker.parent.mkdir(parents=True)
+        marker.write_text(("b" * 40 if scenario == "old-approval-ci" else sha) + "\n")
+    if scenario != "no-validation-ci":
+        head = "b" * 40 if scenario == "old-validation-ci" else sha
+        stamp = "2026-01-01T00:00:00Z"
+        fields = f"v1|{head}|pre-pr|applicable|1|0|{stamp}"
+        row = dict(
+            schema_version=1,
+            head=head,
+            mode="pre-pr",
+            scope="applicable",
+            ran=1,
+            failed=0,
+            timestamp=stamp,
+            checksum="sha256:" + hashlib.sha256(fields.encode()).hexdigest(),
+        )
+        (issue / "sensor-evidence.jsonl").write_text(json.dumps(row) + "\n")
+
+
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -156,6 +204,10 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "rejected",
         "pending-ci",
         "green-ci",
+        "no-approval-ci",
+        "old-approval-ci",
+        "no-validation-ci",
+        "old-validation-ci",
         "dependency",
         "missing-count",
         "cleared",
@@ -220,6 +272,8 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 sha = subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], cwd=launcher, text=True
                 ).strip()
+                if scenario not in ("pending-ci", "stale-ci"):
+                    prepare_gates(launcher, sha, scenario)
                 check = (
                     {"status": "IN_PROGRESS"}
                     if scenario == "pending-ci"
