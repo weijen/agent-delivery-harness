@@ -2,6 +2,82 @@
 
 <!-- version list -->
 
+## v0.78.0 (2026-12-27)
+
+### Bug Fixes
+
+- **#735**: Bind retries to retained candidates
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Consume the original dispatch once
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Hold on incomplete worker history
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Hold on new worker instructions
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Hold when a peer owns the session
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Prioritise review handbacks
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Reject retained worker dispatches
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Reject unknown dependency counts
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Require consistent session IDs
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Require merge handoff evidence
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Resume cleared dependency waits
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Retain cancellation across messages
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Verify every session transition
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.77.0
+  ([`35218b4`](https://github.com/weijen/agent-delivery-harness/commit/35218b4e29f926ec32dd068f84011a64849b032e))
+
+### Features
+
+- **#735**: Bound process crash recovery
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Recover interrupted Fleet handoffs safely
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+- **#735**: Resume the eligible handoff only
+  ([#740](https://github.com/weijen/agent-delivery-harness/pull/740),
+  [`dd7c80d`](https://github.com/weijen/agent-delivery-harness/commit/dd7c80d7a85fc5280858c55632e3603e0b282b35))
+
+
 ## v0.77.0 (2026-12-26)
 
 ### Bug Fixes
