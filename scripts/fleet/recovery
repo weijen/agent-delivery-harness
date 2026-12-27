@@ -1,0 +1,411 @@
+"""Keep a process worker's slot while checking a single optional crash recovery."""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import runpy
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+activity = runpy.run_path(str(Path(__file__).with_name("activity")))
+CRASHES = {signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGABRT}
+ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+
+STEPS = {
+    "continue": "Use the saved progress to identify the next incomplete step.",
+    "handback": "Retrieve the completed independent result before considering another review.",
+    "review": "Check for a late verdict and confirm no reviewer is live before requesting review.",
+    "wait-ci": "Resume watching the existing PR only. Never resubmit a pending check.",
+    "verify-merge": "Recheck CI, approvals and candidate with the merge wrapper, never merge directly.",
+    "closeout": "Verify the existing merge and resume closeout only. Do not publish again.",
+}
+
+
+class Hold(Exception):
+    """A fixed, non-sensitive reason for requiring the coordinator."""
+
+
+def github(*args):
+    # The supervisor, like its worker, must not inherit the launcher's token.
+    command = 'source scripts/lib/github-identity-lib.sh && harness_identity_activate "$PWD" && exec gh "$@"'
+    return json.loads(
+        subprocess.check_output(
+            ["bash", "-c", command, "recovery", *args],
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+    )
+
+
+def authority(repo, parent, number):
+    digest = hashlib.sha256()
+    for issue in (parent, number):
+        path = f"repos/{repo}/issues/{issue}"
+        item = github("api", path)
+        labels = {row["name"] for row in item["labels"]}
+        if (
+            item["number"] != issue
+            or item["state"] != "open"
+            or "pull_request" in item
+            or labels & {"status:blocked", "status:done", "paused", "cancelled"}
+        ):
+            raise Hold("issue no longer eligible")
+        blockers = item["issue_dependencies_summary"]["blocked_by"]
+        if type(blockers) is not int or blockers < 0:
+            raise Hold("dependency state unavailable")
+        if blockers:
+            raise Hold("dependency still open")
+        comments = github(
+            "api", f"{path}/comments?per_page=100", "--paginate", "--slurp"
+        )
+        instructions = [item["title"], item["body"], comments]
+        digest.update(json.dumps(instructions, sort_keys=True).encode())
+    return digest.digest()
+
+
+def candidate(number):
+    work = Path(".worktrees") / f"issue-{number:02d}"
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", work, *args], stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+
+    branch = git("branch", "--show-current")
+    if not re.fullmatch(f"feature/issue-{number:02d}-.+", branch) or git(
+        "status", "--porcelain"
+    ):
+        raise Hold("check branch and retained edits")
+    if (
+        Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+        != Path(".git").resolve()
+    ):
+        raise Hold("worktree identity changed")
+    return branch, git("rev-parse", "HEAD")
+
+
+def retained_candidate(number, initial, target):
+    branch, sha = candidate(number)
+    if initial is not None and initial != (branch, sha):
+        raise Hold("worker branch or revision changed during dispatch")
+    trace = target / "trace.jsonl"
+    prepared = None
+    if trace.exists():
+        with trace.open("rb") as stream:
+            for _, row in activity["records"](stream):
+                if (
+                    row.get("harness.issue") == number
+                    and row.get("gen_ai.tool.name") == "create-pr.prepare"
+                    and row.get("harness.outcome") == "pass"
+                ):
+                    prepared = row.get("harness.commit", "")
+    if initial is None:
+        # A new worker normally creates the worktree after the launcher starts it.
+        path = (
+            Path(".worktrees") / target.name / ".copilot-tracking/issues" / target.name
+        )
+        saved = json.loads((path / "feature_list.json").read_text())
+        if saved["issue"] != number or saved["branch"] != branch or not prepared:
+            raise Hold("no retained branch and candidate evidence")
+    if prepared is not None and (
+        not isinstance(prepared, str)
+        or not re.fullmatch("[0-9a-f]{7,40}", prepared)
+        or not sha.startswith(prepared)
+    ):
+        raise Hold("prepared revision changed")
+    return branch, sha
+
+
+def require_merge_evidence(number, sha):
+    work = Path(".worktrees") / f"issue-{number:02d}"
+    marker = Path(".copilot-tracking/review-gate") / work.name / "approved-head"
+    # An ordinary review check can carry approval over documentation edits.
+    # Recovery must only consume an existing approval for this exact revision.
+    approvals = [path for path in (work / marker, marker) if path.is_file()]
+    if not approvals or any(
+        path.read_text().partition("\n")[0] != sha for path in approvals
+    ):
+        raise Hold("coordinator must verify current review approval")
+
+    gates = Path("scripts/validation").resolve()
+    for command in (
+        [gates / "review-gate.sh", "check"],
+        [
+            gates / "verify-sensor-evidence.sh",
+            str(number),
+            "--head",
+            sha,
+            "--mode",
+            "pre-pr",
+        ],
+    ):
+        result = subprocess.run(
+            command,
+            cwd=work,
+            timeout=20,
+            capture_output=True,
+            env=dict(
+                os.environ, TRACE_ISSUE=str(number), REVIEW_GATE_ISSUE=str(number)
+            ),
+        )
+        if result.returncode:
+            raise Hold("coordinator must check review and pre-PR evidence")
+
+
+def next_step(repo, branch, sha, observation):
+    pulls = github(
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--head",
+        branch,
+        "--state",
+        "all",
+        "--limit",
+        "2",
+        "--json",
+        "state,isCrossRepository,isDraft,headRefOid,statusCheckRollup",
+    )
+    if not isinstance(pulls, list) or len(pulls) > 1:
+        raise Hold("ambiguous pull request history")
+    if pulls:
+        pr = pulls[0]
+        if (
+            pr["headRefOid"] != sha
+            or pr["isCrossRepository"] is not False
+            or pr["isDraft"] is not False
+        ):
+            raise Hold("check pull request identity or draft state")
+    if observation["handback_pending"]:
+        return "handback"
+    if not pulls:
+        if observation["state"] == "ci":
+            raise Hold("cannot find the expected pull request")
+        return "review" if observation["state"] == "interrupted" else "continue"
+    if observation["state"] == "interrupted":
+        raise Hold("coordinator must reconcile interrupted review before PR work")
+    if pr["state"] == "MERGED":
+        return "closeout"
+    if pr["state"] != "OPEN":
+        raise Hold("pull request closed without merge")
+    checks = pr["statusCheckRollup"]
+    if not isinstance(checks, list) or not checks:
+        raise Hold("check CI evidence")
+    pending = False
+    for check in checks:
+        state = check.get("status", check.get("state"))
+        if state in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"):
+            pending = True
+        elif state != "SUCCESS" and not (
+            state == "COMPLETED" and check.get("conclusion") == "SUCCESS"
+        ):
+            raise Hold("CI is not confirmed healthy; investigate before resuming")
+    return "wait-ci" if pending else "verify-merge"
+
+
+def event(folder, action, reason, **details):
+    now = datetime.now(timezone.utc).isoformat()
+    with (folder / "recovery.jsonl").open("a") as log:
+        print(
+            json.dumps(dict(timestamp=now, action=action, reason=reason, **details)),
+            file=log,
+        )
+    with (folder.parent / "events.log").open("a") as log:
+        print(f"{now} #{folder.name} {action}: {reason}", file=log)
+
+
+def worker_records(stream):
+    # The display observer skips incomplete events. Recovery cannot assume they were safe.
+    for line in stream:
+        row = json.loads(line)
+        if not line.endswith(b"\n") or not isinstance(row, dict):
+            raise Hold("coordinator must check incomplete worker history")
+        at = activity["stamp"](row.get("timestamp"))
+        if (
+            not at
+            or not isinstance(row.get("type"), str)
+            or not isinstance(row.get("data"), dict)
+        ):
+            raise Hold("coordinator must check incomplete worker history")
+        if row["type"] in ("abort", "subagent.cancelled", "session.task_complete"):
+            raise Hold("worker stopped; require fresh authorisation")
+        yield at, row
+
+
+def confirmed(log, offset, sid, child, detected):
+    # Popen succeeding proves only that the CLI executable was found.
+    with log.open("rb") as stream:
+        stream.seek(offset)
+        while True:
+            resumed = False
+            for _, row in worker_records(stream):
+                if row["type"] in ("session.start", "session.resume"):
+                    if (
+                        row["type"] != "session.resume"
+                        or row["data"].get("sessionId") != sid
+                    ):
+                        return False
+                    resumed = True
+            if resumed:
+                return time.monotonic() - detected <= 120
+            if child.poll() is not None or time.monotonic() - detected >= 120:
+                return False
+            time.sleep(0.25)
+
+
+def require_no_peer(sid):
+    probe = subprocess.run(
+        ["pgrep", "-f", f"[-]-session-id[[:space:]]+{sid}([[:space:]]|$)"],
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    if probe.returncode == 1 and not probe.stdout:
+        return
+    if probe.returncode != 0 or not probe.stdout.strip():
+        raise Hold("worker ownership unavailable")
+    if any(int(pid) != os.getpid() for pid in probe.stdout.splitlines()):
+        raise Hold("another process owns the session")
+
+
+def run(folder, repo, args):
+    number, parent = int(folder.name), int(folder.parent.name)
+    sid = str(UUID(args[1]))
+    target = folder.parents[2] / "issues" / f"issue-{number:02d}"
+    lock = folder.parents[1] / f".worker-{number}.lock"
+    with lock.open("a") as owner:
+        try:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Hold("another supervisor owns this issue") from None
+        if (folder / "pause").exists() or (folder / "recovery.claim").exists():
+            raise Hold("check pause or existing recovery claim before starting")
+        instructions = authority(repo, parent, number)
+        require_no_peer(sid)
+        initial = (
+            candidate(number) if (Path(".worktrees") / target.name).exists() else None
+        )
+        log = folder / "log.jsonl"
+        if log.stat().st_size or (folder / "id").read_text().strip() != sid:
+            raise Hold("retained session; coordinator must verify authority")
+        # A replayed ready label is not a fresh instruction, even before a retry.
+        try:
+            with (folder / "dispatch.claim").open("x") as dispatch:
+                print(sid, file=dispatch)
+        except FileExistsError:
+            raise Hold(
+                "dispatch already consumed; coordinator must check authority"
+            ) from None
+        child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
+        result = child.wait()
+        if result == 0:
+            return
+        detected = time.monotonic()
+        if -result not in CRASHES:
+            raise Hold("exit is not a confirmed crash; check owner intent")
+
+        branch, sha = retained_candidate(number, initial, target)
+        history = activity["Session"](sid)
+        with log.open("rb") as stream:
+            identified = False
+            prompt = args[3]
+            for at, row in worker_records(stream):
+                history.consume(at, row)
+                if row["type"] == "user.message" and not row.get("agentId"):
+                    if not prompt or row["data"].get("content") != prompt:
+                        raise Hold("coordinator must reconcile new worker instructions")
+                    prompt = None
+                if row["type"] in ("session.start", "session.resume"):
+                    if (
+                        row["type"] != "session.start"
+                        or row["data"].get("sessionId") != sid
+                    ):
+                        raise Hold("conflicting worker session identity")
+                    identified = True
+            if not identified:
+                raise Hold("worker session identity not confirmed")
+            history.offset = stream.tell()
+        observation = history.observation(target / "trace.jsonl", number, True)
+        if (
+            history.stopped
+            or not history.resumed
+            # The retained slot may continue after authority() confirms zero live blockers.
+            or observation["state"]
+            not in ("working", "returned", "interrupted", "ci", "dependency")
+        ):
+            raise Hold("check session intent and reviewer state")
+        if observation["revision"] and not sha.startswith(observation["revision"]):
+            raise Hold("review candidate changed")
+        step = next_step(repo, branch, sha, observation)
+        if step == "verify-merge":
+            require_merge_evidence(number, sha)
+        if instructions != authority(repo, parent, number):
+            raise Hold("owner instructions changed")
+        if (target / "green-freeze").exists() or (
+            target / "ci-red-history.tsv"
+        ).exists():
+            raise Hold("check existing delivery guardrails")
+        if (
+            (folder / "id").read_text().strip() != sid
+            or log.stat().st_size != history.offset
+            or retained_candidate(number, initial, target) != (branch, sha)
+            or (folder / "pause").exists()
+        ):
+            raise Hold("session, candidate or owner direction changed")
+        require_no_peer(sid)
+        if time.monotonic() - detected >= 120:
+            raise Hold("recovery window expired")
+        # Claim before dispatch: an interrupted claim is never permission for a second try.
+        try:
+            with (folder / "recovery.claim").open("x") as claim:
+                print(sha, observation["attempt"], file=claim)
+        except FileExistsError:
+            raise Hold("automatic attempt already consumed") from None
+        args[3] += (
+            f" Recover this existing session at {sha}. Read current owner instructions, "
+            "progress, evidence and guardrails first. Preserve work. Resume only the next "
+            "authorised unfinished step. Never duplicate a live reviewer, repeat a valid "
+            "handback, reset a budget, release a cap or bypass a gate. Stop if uncertain. "
+            f"Next step ({step}): {STEPS[step]}"
+        )
+        child = subprocess.Popen(["copilot", *args], pass_fds=(owner.fileno(),))
+        if not confirmed(log, history.offset, sid, child, detected):
+            raise Hold(
+                "resumption not confirmed; check session before any further action"
+            )
+        event(
+            folder,
+            "resumed",
+            "confirmed worker crash",
+            revision=sha,
+            step=step,
+            attempt=observation["attempt"],
+            delay_seconds=time.monotonic() - detected,
+        )
+        if child.wait():
+            raise Hold("automatic attempt ended unsuccessfully")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    directory = Path(sys.argv[1])
+    try:
+        run(directory, sys.argv[2], sys.argv[3:])
+    except Hold as exc:
+        event(directory, "escalate", str(exc))
+        sys.exit(1)
+    except ERRORS:
+        event(
+            directory,
+            "escalate",
+            "host or issue evidence unavailable; coordinator must check",
+        )
+        sys.exit(1)
