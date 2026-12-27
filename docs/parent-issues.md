@@ -155,6 +155,10 @@ review without a matching verdict still needs the delivering agent. Waits
 use the tool's description (`Wait for CI`, `Wait for dependency` or `Wait for
 owner`) until that call finishes. A long silence alone is not an exit.
 
+After a confirmed automatic restart, the local status page shows when the
+worker resumed alongside its current state. The time describes a past event,
+not proof that the worker is still running.
+
 The private `activity.json` snapshot contains identifiers, times and states,
 not prompts, tool output or failure text. Stopping the launcher stops local
 observation. Restart it to reconcile retained events; a gap is not evidence

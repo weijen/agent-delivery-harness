@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -418,6 +419,14 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 ).read_text() == "keep this edit"
             if expect_resume:
                 assert json.loads(evidence[0])["action"] == "resumed"
+                if scenario == "crash":
+                    activity = runpy.run_path(str(launcher / "scripts/fleet/activity"))
+                    now = time.time()
+                    snapshot = activity["observe"](worker.parent, {}, {}, now)
+                    assert "Worker resumed" in activity["describe"](snapshot["2"], now)
+                    (worker / "id").write_text(str(uuid4()))
+                    later = activity["observe"](worker.parent, {}, snapshot, now)
+                    assert "Worker resumed" not in activity["describe"](later["2"], now)
                 if scenario in ("handoff", "handoff-ci"):
                     assert json.loads(evidence[0])["step"] == "handback"
                     assert (

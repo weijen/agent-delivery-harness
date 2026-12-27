@@ -385,6 +385,7 @@ def run(folder, repo, args):
             folder,
             "resumed",
             "confirmed worker crash",
+            session=sid,
             revision=sha,
             step=step,
             attempt=observation["attempt"],

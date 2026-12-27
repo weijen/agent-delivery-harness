@@ -262,6 +262,10 @@ def describe(item, now):
         text += " · review returned before handback"
     if item.get("revision"):
         text += f" · {item['revision']}"
+    if item.get("resumed_at"):
+        text += datetime.fromtimestamp(item["resumed_at"], timezone.utc).strftime(
+            " · Worker resumed %Y-%m-%d %H:%M:%S UTC"
+        )
     if item.get("last"):
         text += datetime.fromtimestamp(item["last"], timezone.utc).strftime(
             " · last activity %Y-%m-%d %H:%M:%S UTC"
@@ -298,6 +302,16 @@ def observe(folder, sessions, previous, now):
             )
             item = reader.observation(trace, int(key), probe.returncode == 0)
             incidents = list(reader.interruptions(trace, int(key), notified))
+            # A supervisor can finish recovery between two observations.
+            recovery = path.with_name("recovery.jsonl")
+            if recovery.is_file():
+                with recovery.open("rb") as stream:
+                    for at, row in records(stream):
+                        if (
+                            row.get("action") == "resumed"
+                            and row.get("session") == session
+                        ):
+                            item["resumed_at"] = at
         except (ValueError, OSError, subprocess.TimeoutExpired):
             item = dict(state="unknown", last=old.get("last", 0))
         gap = bool(old and now - old["observed"] > STALE)
