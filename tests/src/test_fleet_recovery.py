@@ -194,6 +194,7 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
     [
         "crash",
         "cancel",
+        "retained-cancel",
         "new-pause",
         "ambiguous",
         "partial",
@@ -230,6 +231,24 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
         GH_TOKEN="synthetic",
     )
     worker = launcher / ".copilot-tracking/fleet/1/2"
+    if scenario == "retained-cancel":
+        worker.mkdir(parents=True)
+        sid = "00000000-0000-4000-8000-000000000002"
+        (worker / "id").write_text(sid)
+        (worker / "log.jsonl").write_text(
+            "".join(
+                json.dumps(
+                    dict(
+                        type=kind,
+                        timestamp="2026-01-01T00:00:00Z",
+                        data={"sessionId": sid},
+                    )
+                )
+                + "\n"
+                for kind in ("session.start", "abort")
+            )
+        )
+        (launcher / "starts").write_text(f"{sid} 0\n")
     peer = None
     with subprocess.Popen(
         ["./scripts/fleet.sh", "run", "1"],

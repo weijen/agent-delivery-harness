@@ -61,6 +61,11 @@ start() { # <issue> <prompt> — start or continue a session; it outlives this l
   local dir="${STATE}/$1" state
   local runner=(copilot)
   mkdir -p "$dir"
+  if [ "${FLEET_RECOVER_ONCE:-0}" = 1 ] && [ "$1" != "$PARENT" ] && \
+    [ -e "$dir/id" ] && [ ! -s "$dir/log.jsonl" ]; then
+    log "#$1 retained session without history; coordinator must verify authority"
+    return 1
+  fi
   if [ ! -s "${dir}/id" ]; then
     { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } | tr '[:upper:]' '[:lower:]' >"${dir}/id"
   fi

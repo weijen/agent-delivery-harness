@@ -275,7 +275,8 @@ def run(folder, repo, args):
             candidate(number) if (Path(".worktrees") / target.name).exists() else None
         )
         log = folder / "log.jsonl"
-        offset = log.stat().st_size
+        if log.stat().st_size or (folder / "id").read_text().strip() != sid:
+            raise Hold("retained session; coordinator must verify authority")
         # A replayed ready label is not a fresh instruction, even before a retry.
         try:
             with (folder / "dispatch.claim").open("x") as dispatch:
@@ -295,7 +296,6 @@ def run(folder, repo, args):
         branch, sha = retained_candidate(number, initial, target)
         history = activity["Session"](sid)
         with log.open("rb") as stream:
-            stream.seek(offset)
             identified = False
             prompt = args[3]
             for _, row in activity["records"](stream):
