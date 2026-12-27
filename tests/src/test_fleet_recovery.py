@@ -59,7 +59,12 @@ if resuming:Path("resume-prompt").write_text(sys.argv[4])
 with open('starts','a') as f:print(sys.argv[2],time.monotonic(),file=f)
 assert 'GH_TOKEN' not in os.environ
 record('session.resume' if resuming else 'session.start')
+def message(text):
+    print(json.dumps(dict(type='user.message',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          data={'content':text})),flush=True)
+message(sys.argv[4])
 while not (root/'end').exists():time.sleep(.02)
+if (root/'new-pause').exists():message('Pause now. Do not resume.')
 if (root/'cancel').exists():record('abort')
 if (root/'cleared').exists():
     print(json.dumps(dict(type='tool.execution_start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -189,6 +194,7 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
     [
         "crash",
         "cancel",
+        "new-pause",
         "ambiguous",
         "partial",
         "foreign",

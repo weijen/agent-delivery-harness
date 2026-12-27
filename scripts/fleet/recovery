@@ -297,9 +297,19 @@ def run(folder, repo, args):
         with log.open("rb") as stream:
             stream.seek(offset)
             identified = False
+            prompt = args[3]
             for _, row in activity["records"](stream):
                 if row["type"] in ("abort", "subagent.cancelled"):
                     raise Hold("cancellation observed; require fresh authorisation")
+                if row["type"] == "user.message" and not row.get("agentId"):
+                    data = row.get("data")
+                    if (
+                        not prompt
+                        or not isinstance(data, dict)
+                        or data.get("content") != prompt
+                    ):
+                        raise Hold("coordinator must reconcile new worker instructions")
+                    prompt = None
                 if row["type"] in ("session.start", "session.resume"):
                     data = row.get("data")
                     if not isinstance(data, dict) or data.get("sessionId") != sid:
