@@ -276,7 +276,9 @@ def run(folder, repo, args):
         if (
             history.stopped
             or not history.resumed
-            or observation["state"] not in ("working", "returned", "interrupted", "ci")
+            # The retained slot may continue after authority() confirms zero live blockers.
+            or observation["state"]
+            not in ("working", "returned", "interrupted", "ci", "dependency")
         ):
             raise Hold("check session intent and reviewer state")
         if observation["revision"] and not sha.startswith(observation["revision"]):

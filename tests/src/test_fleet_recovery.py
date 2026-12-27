@@ -60,6 +60,9 @@ assert 'GH_TOKEN' not in os.environ
 record('session.resume' if resuming else 'session.start')
 while not (root/'end').exists():time.sleep(.02)
 if (root/'cancel').exists():record('abort')
+if (root/'cleared').exists():
+    print(json.dumps(dict(type='tool.execution_start',timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          data={'toolCallId':'wait','arguments':{'description':'Wait for dependency'}})),flush=True)
 if (root/'ambiguous').exists():
     record('abort')
     record('user.message')
@@ -155,6 +158,7 @@ def wait_for(path: Path, count: int = 1) -> list[str]:
         "green-ci",
         "dependency",
         "missing-count",
+        "cleared",
         "handoff",
         "reviewer",
         "live-peer",
@@ -178,7 +182,13 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
     ) as process:
         try:
             first = wait_for(launcher / "starts")[0]
-            expect_resume = scenario in ("crash", "green-ci", "pending-ci", "handoff")
+            expect_resume = scenario in (
+                "crash",
+                "green-ci",
+                "pending-ci",
+                "handoff",
+                "cleared",
+            )
             if scenario == "live-peer":
                 peer = subprocess.Popen(
                     [
