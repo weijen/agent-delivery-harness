@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.78.1 (2026-12-27)
+
+### Bug Fixes
+
+- **#737**: Show quick recoveries and test ten failures
+  ([#742](https://github.com/weijen/agent-delivery-harness/pull/742),
+  [`e8ba79a`](https://github.com/weijen/agent-delivery-harness/commit/e8ba79a407afb06adbfa66ece00a1cf0caf997ad))
+
+- **#737**: Show recoveries between polls
+  ([#742](https://github.com/weijen/agent-delivery-harness/pull/742),
+  [`e8ba79a`](https://github.com/weijen/agent-delivery-harness/commit/e8ba79a407afb06adbfa66ece00a1cf0caf997ad))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.78.0
+  ([`65474a8`](https://github.com/weijen/agent-delivery-harness/commit/65474a899e05ad8aa0579892aeefef97a4ff0e5b))
+
+### Testing
+
+- **#737**: Exercise Fleet recovery handoffs
+  ([#742](https://github.com/weijen/agent-delivery-harness/pull/742),
+  [`e8ba79a`](https://github.com/weijen/agent-delivery-harness/commit/e8ba79a407afb06adbfa66ece00a1cf0caf997ad))
+
+
 ## v0.78.0 (2026-12-27)
 
 ### Bug Fixes
