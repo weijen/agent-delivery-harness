@@ -173,9 +173,9 @@ Only a confirmed fatal process signal (abort, bus error, illegal instruction,
 arithmetic exception or segmentation fault) can trigger recovery. The
 supervisor compares the parent and issue instructions with the originals,
 checks dependencies, the issue worktree and current PR, then reserves one
-attempt. New instructions, edits, a changed candidate, a guardrail stop or
-missing evidence require a coordinator check. Ordinary exits, deliberate
-stops and missing heartbeats do not grant permission.
+attempt. A retained session, a later user message, incomplete events, edits,
+a changed candidate or a guardrail stop require a coordinator check.
+Ordinary exits, deliberate stops and missing heartbeats do not grant permission.
 
 To prevent an automatic retry, create an empty `pause` file in the worker's
 `.copilot-tracking/fleet/<parent>/<issue>/` directory. This does not kill
@@ -190,8 +190,9 @@ reviewer, so an interrupted handoff needs coordinator attention.
 
 Only a matching native session resume within 120 seconds counts as recovery.
 The worker's private `recovery.jsonl` records the outcome, candidate and
-next step. For an open PR, resume the CI watch or recheck the existing
-merge gates; green checks alone are not merge authority. A merged PR needs
+next step. Retrieve an outstanding review result before acting on the PR,
+even if CI is green. For an open PR, resume the CI watch or verify the
+existing approval and final validation for that exact commit. A merged PR needs
 only verified closeout. Recovery never replaces the existing approval,
 validation, CI or escalation controls.
 

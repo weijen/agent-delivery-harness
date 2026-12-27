@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -166,6 +167,7 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
     )
     (issue / "feature_list.json").write_text(json.dumps({"features": [feature]}))
     verdict = {
+        "timestamp": "2026-01-01T00:00:01Z",
         "span": "agent",
         "harness.issue": 2,
         "harness.lifecycle_step": "review_verdict",
@@ -173,7 +175,16 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
         "harness.feature_id": "one",
         "harness.reviewed_sha": sha,
     }
-    (issue / "trace.jsonl").write_text(json.dumps(verdict) + "\n")
+    prepared = {
+        "timestamp": "2026-01-01T00:00:00Z",
+        "gen_ai.tool.name": "create-pr.prepare",
+        "harness.issue": 2,
+        "harness.commit": sha,
+        "harness.outcome": "pass",
+    }
+    (issue / "trace.jsonl").write_text(
+        json.dumps(prepared) + "\n" + json.dumps(verdict) + "\n"
+    )
     if scenario != "no-approval-ci":
         marker = tracking / "review-gate/issue-02/approved-head"
         marker.parent.mkdir(parents=True)
@@ -220,6 +231,7 @@ def prepare_gates(launcher: Path, sha: str, scenario: str) -> None:
         "rejected",
         "pending-ci",
         "green-ci",
+        "handoff-ci",
         "no-approval-ci",
         "old-approval-ci",
         "no-validation-ci",
@@ -242,7 +254,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
     worker = launcher / ".copilot-tracking/fleet/1/2"
     if scenario == "retained-cancel":
         worker.mkdir(parents=True)
-        sid = "00000000-0000-4000-8000-000000000002"
+        sid = str(uuid4())
         (worker / "id").write_text(sid)
         (worker / "log.jsonl").write_text(
             "".join(
@@ -271,6 +283,7 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
             expect_resume = scenario in (
                 "crash",
                 "green-ci",
+                "handoff-ci",
                 "pending-ci",
                 "handoff",
                 "cleared",
@@ -308,6 +321,8 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 ).strip()
                 if scenario not in ("pending-ci", "stale-ci"):
                     prepare_gates(launcher, sha, scenario)
+                if scenario == "handoff-ci":
+                    (launcher / "handoff").touch()
                 check = (
                     {"status": "IN_PROGRESS"}
                     if scenario == "pending-ci"
@@ -403,9 +418,13 @@ def test_opted_in_worker_recovery(launcher: Path, scenario: str) -> None:
                 ).read_text() == "keep this edit"
             if expect_resume:
                 assert json.loads(evidence[0])["action"] == "resumed"
-                if scenario == "handoff":
+                if scenario in ("handoff", "handoff-ci"):
                     assert json.loads(evidence[0])["step"] == "handback"
-                if scenario.endswith("-ci"):
+                    assert (
+                        "Next step (handback)"
+                        in (launcher / "resume-prompt").read_text()
+                    )
+                elif scenario.endswith("-ci"):
                     expected = "wait-ci" if scenario == "pending-ci" else "verify-merge"
                     assert json.loads(evidence[0])["step"] == expected
                     assert expected in (launcher / "resume-prompt").read_text()

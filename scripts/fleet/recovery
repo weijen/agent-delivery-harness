@@ -176,19 +176,22 @@ def next_step(repo, branch, sha, observation):
     )
     if not isinstance(pulls, list) or len(pulls) > 1:
         raise Hold("ambiguous pull request history")
+    if pulls:
+        pr = pulls[0]
+        if (
+            pr["headRefOid"] != sha
+            or pr["isCrossRepository"] is not False
+            or pr["isDraft"] is not False
+        ):
+            raise Hold("check pull request identity or draft state")
+    if observation["handback_pending"]:
+        return "handback"
     if not pulls:
         if observation["state"] == "ci":
             raise Hold("cannot find the expected pull request")
-        if observation["handback_pending"]:
-            return "handback"
         return "review" if observation["state"] == "interrupted" else "continue"
-    pr = pulls[0]
-    if (
-        pr["headRefOid"] != sha
-        or pr["isCrossRepository"] is not False
-        or pr["isDraft"] is not False
-    ):
-        raise Hold("check pull request identity or draft state")
+    if observation["state"] == "interrupted":
+        raise Hold("coordinator must reconcile interrupted review before PR work")
     if pr["state"] == "MERGED":
         return "closeout"
     if pr["state"] != "OPEN":
