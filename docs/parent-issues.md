@@ -1,6 +1,6 @@
 # Deliver big work as parent and child issues
 
-Use this guide when one issue is too big for one session. An **orchestrator**
+Use this guide when an issue needs a split or parallel work would save time. An **orchestrator**
 splits the parent issue into child issues, and one **worker** session delivers each
 child with the normal [lifecycle](../.github/instructions/harness.instructions.md).
 The rule of one delivering agent and one reviewer still applies inside each issue.
@@ -23,8 +23,10 @@ Each child has exactly one of these labels: `status:todo`, `status:in-progress`,
 
 ## Plan
 
-1. Read the parent issue, its comments and everything it links to. If one session
-   can finish it, do not split it. Use the normal lifecycle.
+1. Read the parent issue, its comments and everything it links to.
+   [Assess parallel work](../.github/instructions/workflow-tiers.instructions.md#assess-parallel-work)
+   even if one session can finish it. Keep one issue if a split is neither
+   required nor worthwhile.
 2. Check that the finished parent will work by itself and that one reviewer can
    understand all of it. If not, propose more than one parent.
 3. Split the parent. Each child is a useful result that one session can finish and
