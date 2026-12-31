@@ -122,6 +122,7 @@ fi
 # 1. Required CLIs ------------------------------------------------------------
 echo "[1/6] Required tools"
 gh_identity_ready=1
+verified_login=""
 for tool in git gh; do
   if command -v "$tool" >/dev/null 2>&1; then
     note_ok "$tool found"
@@ -137,6 +138,8 @@ if [ -f "${SCRIPT_DIR}/lib/github-identity-lib.sh" ] && command -v gh >/dev/null
     note_fail \
       "repository-bound GitHub account is unavailable" \
       "authenticate the account named in .github/harness-identity.env"
+  else
+    verified_login="$HARNESS_GH_ACCOUNT"
   fi
 fi
 # uv / az are soft until the project needs them.
@@ -178,7 +181,7 @@ echo "[2/6] GitHub authentication"
 if [ "$gh_identity_ready" -eq 0 ]; then
   :
 elif gh auth status >/dev/null 2>&1; then
-  note_ok "gh authenticated ($(gh api user --jq .login 2>/dev/null || echo '?'))"
+  note_ok "gh authenticated (${verified_login:-$(gh api user --jq .login 2>/dev/null || echo '?')})"
 elif [ "${ALLOW_GH_UNAUTH:-0}" = "1" ]; then
   note_warn "gh not authenticated (allowed for devcontainer bootstrap)" "run: gh auth login"
 else
@@ -189,8 +192,8 @@ fi
 # Local docs / harness work should not be blocked by an expired Azure session.
 # Foundry, Terraform, and deploy work must opt in with REQUIRE_AZ=1 ./scripts/init.sh.
 echo "[3/6] Azure authentication"
-if command -v az >/dev/null 2>&1 && az account show >/dev/null 2>&1; then
-  note_ok "az logged in (sub: $(az account show --query name -o tsv 2>/dev/null || echo '?'))"
+if command -v az >/dev/null 2>&1 && subscription="$(az account show --query name -o tsv 2>/dev/null)"; then
+  note_ok "az logged in (sub: ${subscription:-?})"
 elif [ "${REQUIRE_AZ:-0}" = "1" ]; then
   note_fail "az not authenticated (REQUIRE_AZ=1)" "install az + run: az login"
 else

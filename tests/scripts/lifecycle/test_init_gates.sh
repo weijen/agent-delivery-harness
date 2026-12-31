@@ -132,6 +132,8 @@ cp "${ROOT}/scripts/validation/python-gates.sh" "${TMP_DIR}/repo/scripts/validat
 cp -R "${ROOT}/profiles" "${TMP_DIR}/repo/profiles"
 cat > "${TMP_DIR}/fakebin/gh" <<'SH'
 #!/usr/bin/env bash
+printf 'gh %s\n' "$*" >> "$GATE_LOG"
+if [ "$1 $2" = "auth token" ]; then echo fixture; exit 0; fi
 case "$1" in
 	auth) exit 0 ;;
 	api) printf 'fixture-user\n' ;;
@@ -140,7 +142,7 @@ SH
 cat > "${TMP_DIR}/fakebin/az" <<'SH'
 #!/usr/bin/env bash
 if [ "$1" = "account" ] && [ "$2" = "show" ]; then
-	if [ "${AZURE_CONFIG_DIR:-}" ]; then :; fi
+	printf 'az %s\n' "$*" >> "$GATE_LOG"
 	printf 'fixture-sub\n'
 	exit 0
 fi
@@ -201,6 +203,9 @@ chmod +x "${TMP_DIR}/fakebin"/*
 cd "${TMP_DIR}/repo"
 git init -q -b main
 git config commit.gpgsign false
+mkdir -p .github
+cp "$ROOT/scripts/lib/github-identity-lib.sh" scripts/lib/
+printf 'HARNESS_GH_ACCOUNT=fixture-user\nHARNESS_GIT_EMAIL=test@example.invalid\n' >.github/harness-identity.env
 printf '[project]\nname = "fixture"\nversion = "0.1.0"\n' > pyproject.toml
 printf '{"scripts":{"format":"true","lint":"true","test":"true"}}\n' > package.json
 printf 'lockfileVersion: "9.0"\n' > pnpm-lock.yaml
@@ -262,9 +267,14 @@ git commit -qm 'test: preflight checkout fixture'
 git worktree add -q -b feature/issue-07-preflight "${TMP_DIR}/linked"
 for checkout in "${TMP_DIR}/repo" "${TMP_DIR}/linked"; do
 	for entry in scripts/init.sh scripts/lifecycle/init.sh; do
+		: > "${TMP_DIR}/gate.log"
 		(cd "$TMP_DIR" && REQUIRE_AZ=0 GATE_LOG="${TMP_DIR}/gate.log" \
 			PATH="${TMP_DIR}/fakebin:${PATH}" "${checkout}/${entry}") >"$OUT" 2>&1 \
 			|| { cat "$OUT"; echo "cwd-independent preflight failed: ${entry}"; exit 1; }
+		for probe in 'gh api user' 'gh auth status' 'az account show' 'uv run pytest'; do
+			[ "$(grep -c "^$probe" "${TMP_DIR}/gate.log")" = 1 ] \
+				|| { cat "${TMP_DIR}/gate.log"; echo "expected one fresh $probe per preflight"; exit 1; }
+		done
 		for surface in Python Node Terraform; do
 			grep -q "${surface} surface detected" "$OUT" \
 				|| { cat "$OUT"; echo "preflight inspected caller cwd instead of ${checkout}"; exit 1; }
