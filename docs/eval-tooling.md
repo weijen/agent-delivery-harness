@@ -12,6 +12,21 @@ Use the source checkout or a developer installation with the
 adopter install omits these tools. This guide stays in the source repository.
 For issue delivery, follow [HARNESS.md](HARNESS.md).
 
+## Choose the least costly sufficient evidence
+
+Start with the acceptance criteria, not the file extension. From the source
+checkout, use `uv run python tests/evals/bin/evaluation.py plan link` for a
+corrected link. Open the target and check the anchor. For `wording`, review
+the meaning in context. Neither correction alone needs a model trial.
+
+If you change how an agent handles broken links, use `plan behavior`.
+Run the regression check and exercise the real runtime. Add
+`--require-comparison` to **any** plan that requires live comparison.
+This offline tool returns `blocked` and exits 1 in that case. Keep the
+criterion open until you have valid, separately authorized live evidence.
+`planned` lists work to do, not checks that passed. Record the checks you
+ran, their results and any missing evidence in issue progress.
+
 ## Exercise Fleet recovery before a field pilot
 
 Use a source checkout with the Python tools installed. This exercise runs
