@@ -10,6 +10,16 @@ body:
         run `./scripts/start-issue.sh <N>` from the main checkout to scaffold a worktree.
 
   - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Describe the intended outcome and what done looks like in a short, standalone instruction.
+      placeholder: |
+        <What should be true when this deliverable is done?>
+    validations:
+      required: true
+
+  - type: textarea
     id: context
     attributes:
       label: Context

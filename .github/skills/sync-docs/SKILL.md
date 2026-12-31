@@ -101,9 +101,12 @@ Editing rules:
 - If a fix could affect runtime behavior, credentials, deployment, legal/compliance text, or public API commitments, flag it instead of auto-fixing.
 
 8. Verify the fixes.
+   - If the audit is report-only or makes no edits, do not run post-edit checks. State which relevant checks were skipped and why.
+   - After edits, verify changed references and corrected targets with the smallest relevant check.
+   - Re-run an earlier checker only when it supplies needed evidence not already available for the current changes or project policy requires it. Do not repeat an unrelated inventory merely because it ran earlier.
+   - Preserve intentional historical exceptions and report them without changing them.
    - Re-search for stale strings that were replaced in living docs.
    - Re-check corrected links and file paths.
-   - Re-run any lightweight command inventory or link checker that was used before, when practical.
    - If stale strings remain in Tier 3 docs, report them as surface-only findings.
    - If stale strings remain in Tier 2 docs and they are historical prose rather than link/path breakage, report that they were intentionally left unchanged.
 
