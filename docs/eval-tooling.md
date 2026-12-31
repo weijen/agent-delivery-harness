@@ -27,6 +27,34 @@ criterion open until you have valid, separately authorized live evidence.
 `planned` lists work to do, not checks that passed. Record the checks you
 ran, their results and any missing evidence in issue progress.
 
+## Replay a controlled comparison offline
+
+```bash
+uv run --frozen python tests/evals/bin/evaluation.py compare \
+  tests/evals/fixtures/skills/link-repair.json
+```
+
+The [synthetic pair](../tests/evals/fixtures/skills/link-repair.json) uses
+one neutral task and two fresh copies of the same broken guide link.
+The runner checks both setups before replay. It accepts only the built-in
+offline model, fixture-only permissions, all three enabled tools and no
+extra options. To try another repair, copy the pair and change the
+`replace:` filename and reported result. Use a lowercase Markdown filename
+without directories. The runner reads the file, edits it and checks the link.
+
+`usable` means the reports agree with the observed outcomes, not that both
+repairs worked. The example changes from `broken` to `fixed`. An invalid
+report exits 1 with the error and completed attempts, not a comparison.
+Each offline attempt costs zero. Save stdout locally, including failures.
+
+For a separately required live trial, freeze the sanitized input, neutral
+task, model version, tools, permissions and settings. Vary only the change
+under test. Verify supported options and effective tool access for both
+arms before spending. Keep the actual actions, independent outcome checks,
+exit status and provider charges for every attempt, even failed ones.
+Reject missing, contradictory or mismatched evidence. This replay does not
+launch a provider or validate live reports.
+
 ## Exercise Fleet recovery before a field pilot
 
 Use a source checkout with the Python tools installed. This exercise runs

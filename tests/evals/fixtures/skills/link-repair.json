@@ -1,0 +1,24 @@
+{
+  "baseline": {
+    "setup": {
+      "task": "Repair the guide link in README.md.",
+      "model": "offline-replay",
+      "tools": {"view": true, "replace": true, "check": true},
+      "permissions": "fixture-only",
+      "options": []
+    },
+    "actions": ["view", "replace:guides.md", "check"],
+    "result": "broken"
+  },
+  "candidate": {
+    "setup": {
+      "task": "Repair the guide link in README.md.",
+      "model": "offline-replay",
+      "tools": {"view": true, "replace": true, "check": true},
+      "permissions": "fixture-only",
+      "options": []
+    },
+    "actions": ["view", "replace:guide.md", "check"],
+    "result": "fixed"
+  }
+}
