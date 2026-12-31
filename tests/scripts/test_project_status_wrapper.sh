@@ -84,16 +84,16 @@ echo "project-status E2E wrapper skips unconfigured CI safely"
 # Exercise the profile and the actual sensor with a tiny, observable pytest suite.
 export TEST_PYTHON CALLS="$TMP_DIR/calls"
 TEST_PYTHON="$(uv run python -c 'import sys; print(sys.executable)')"
-mkdir -p "$TMP_DIR/tests/scripts" "$TMP_DIR/tests/src"
-cp tests/scripts/test_status_report.sh "$TMP_DIR/tests/scripts/"
-cp tests/conftest.py "$TMP_DIR/tests/"
+mkdir -p "$TMP_DIR/repo/tests/scripts" "$TMP_DIR/repo/tests/src"
+cp tests/scripts/test_status_report.sh "$TMP_DIR/repo/tests/scripts/"
+cp tests/conftest.py "$TMP_DIR/repo/tests/"
 cat >"$TMP_DIR/uv" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 shift
 exec "$TEST_PYTHON" -m "$@"
 EOF
-cat >"$TMP_DIR/tests/src/test_status_report.py" <<'EOF'
+cat >"$TMP_DIR/repo/tests/src/test_status_report.py" <<'EOF'
 import os
 from pathlib import Path
 
@@ -102,17 +102,50 @@ def test_report():
         log.write("report\n")
     assert not os.getenv("FAIL_REPORT")
 EOF
-cd "$TMP_DIR"
+cd "$TMP_DIR/repo"
 export PATH="$TMP_DIR:$PATH"
+git init -q -b main
+git config user.name Fixture
+git config user.email test@example.invalid
+git config commit.gpgsign false
+printf '__pycache__/\n.pytest_cache/\n' >.gitignore
+echo original >uv.lock
+git add .
+git commit -qm baseline
 tests/scripts/test_status_report.sh
 [ "$(wc -l <"$CALLS")" -eq 1 ] || { echo "FAIL: standalone sensor omitted pytest" >&2; exit 1; }
-"$ROOT/scripts/validation/validate.sh" bash -ec '
-  "$1/scripts/validation/python-gates.sh" test
+"$ROOT/scripts/validation/validate.sh" bash -eu -s -- "$ROOT" "$TMP_DIR" <<'SH'
+profile() { "$1/scripts/validation/python-gates.sh" test; }
+sensor() {
+  : >"$CALLS"
   tests/scripts/test_status_report.sh
-' bash "$ROOT"
-[ "$(wc -l <"$CALLS")" -eq 2 ] || { echo "FAIL: duplicate pytest execution" >&2; exit 1; }
-if FAIL_REPORT=1 "$ROOT/scripts/validation/python-gates.sh" test >"$TMP_DIR/failure" 2>&1; then
+  [ "$(wc -l <"$CALLS")" -eq "$2" ] || { echo "FAIL: $1: unexpected pytest executions" >&2; exit 1; }
+}
+sensor missing 1
+profile "$1"
+sensor unchanged 0
+echo '# changed' >>tests/src/test_status_report.py
+sensor source 1
+git restore tests/src/test_status_report.py
+echo changed >uv.lock
+sensor lockfile 1
+echo original >uv.lock
+REPORT_MODE=other sensor environment 1
+echo '# changed' >>"$2/uv"
+sensor toolchain 1
+git commit -q --allow-empty -m candidate
+profile "$1"
+git commit -q --allow-empty -m another
+sensor candidate 1
+profile "$1"
+key="$("$TEST_PYTHON" -c 'import hashlib, os; print(hashlib.sha256(os.getcwdb()).hexdigest())')"
+printf '["tests/src/test_status_report.py::test_report"]' >"$HARNESS_TEST_SESSION/pytest-$key.json"
+sensor corrupt 1
+profile "$1"
+if FAIL_REPORT=1 profile "$1" >"$2/failure" 2>&1; then
   echo "FAIL: failed Python test accepted" >&2
   exit 1
 fi
-grep -q '1 failed' "$TMP_DIR/failure"
+grep -q '1 failed' "$2/failure"
+sensor failed 1
+SH

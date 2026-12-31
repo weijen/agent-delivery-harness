@@ -2,7 +2,11 @@
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 from hashlib import sha256
+from importlib.metadata import distributions
 from pathlib import Path
 
 import pytest
@@ -10,6 +14,7 @@ import pytest
 _session = os.environ.get("HARNESS_TEST_SESSION")
 _phase = os.environ.get("HARNESS_PYTEST_PHASE")
 _passed: set[str] = set()
+_start: str | None = None
 
 
 def _evidence(config: pytest.Config) -> Path:
@@ -18,14 +23,70 @@ def _evidence(config: pytest.Config) -> Path:
     return Path(os.environ["HARNESS_TEST_SESSION"]) / f"pytest-{root}.json"
 
 
+def _inputs(config: pytest.Config) -> str | None:
+    # Only clean candidates can be identified by HEAD. Never persist environment values.
+    root = config.rootpath
+    uv = shutil.which("uv")
+    if not uv:
+        return None
+    try:
+        head = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=root,
+            stderr=subprocess.DEVNULL,
+        )
+        if subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=root
+        ):
+            return None
+        tools = []
+        for name in (sys.executable, uv):
+            stat = Path(name).stat()
+            tools.append((name, stat.st_dev, stat.st_ino, stat.st_ctime_ns))
+        packages = sorted((d.name, d.version) for d in distributions())
+    except OSError, subprocess.CalledProcessError:
+        return None
+    # These describe the shell, budget worker and its private scratch directory.
+    transient = {
+        "_",
+        "SHLVL",
+        "OLDPWD",
+        "HARNESS_PYTEST_PHASE",
+        "HARNESS_TEST_ACTIVE",
+        "HARNESS_SENSOR_CONCURRENCY",
+        "TMPDIR",
+    }
+    env = sorted((k, v) for k, v in os.environ.items() if k not in transient)
+    return sha256(head + json.dumps([tools, packages, env]).encode()).hexdigest()
+
+
+def _digest(inputs: str, cases: list[str]) -> str:
+    return sha256((inputs + json.dumps(cases)).encode()).hexdigest()
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    global _start
+    if _session and _phase == "profile":
+        _evidence(session.config).unlink(missing_ok=True)
+        _passed.clear()
+        _start = _inputs(session.config)
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     if _phase == "profile" and report.when == "call" and report.passed:
         _passed.add(report.nodeid)
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    if _session and _phase == "profile" and exitstatus == pytest.ExitCode.OK:
-        _evidence(session.config).write_text(json.dumps(sorted(_passed)))
+    if (
+        _start
+        and exitstatus == pytest.ExitCode.OK
+        and _start == _inputs(session.config)
+    ):
+        cases = sorted(_passed)
+        _evidence(session.config).write_text(
+            json.dumps([_digest(_start, cases), cases])
+        )
 
 
 def pytest_collection_modifyitems(
@@ -34,9 +95,19 @@ def pytest_collection_modifyitems(
     if not _session or _phase == "profile":
         return
     path = _evidence(config)
-    if not path.exists():
+    try:
+        record = json.loads(path.read_bytes())
+    except OSError, ValueError:
         return
-    passed = set(json.loads(path.read_text()))
+    if not isinstance(record, list) or len(record) != 2:
+        return
+    digest, cases = record
+    if not isinstance(cases, list) or not all(isinstance(case, str) for case in cases):
+        return
+    current = _inputs(config)
+    if not current or digest != _digest(current, cases):
+        return
+    passed = set(cases)
     for item in items:
         if item.nodeid in passed:
             item.add_marker(
