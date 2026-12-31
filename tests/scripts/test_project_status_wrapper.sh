@@ -85,11 +85,33 @@ echo "project-status E2E wrapper skips unconfigured CI safely"
 export TEST_PYTHON CALLS="$TMP_DIR/calls"
 TEST_PYTHON="$(uv run python -c 'import sys; print(sys.executable)')"
 mkdir -p "$TMP_DIR/repo/tests/scripts" "$TMP_DIR/repo/tests/src"
+mkdir -p "$TMP_DIR/repo/scripts/"{lib,lifecycle,validation} "$TMP_DIR/repo/.github"
+cp scripts/init.sh "$TMP_DIR/repo/scripts/"
+cp scripts/lifecycle/init.sh "$TMP_DIR/repo/scripts/lifecycle/"
+cp scripts/lib/{test-budget,github-identity}-lib.sh "$TMP_DIR/repo/scripts/lib/"
+cp scripts/validation/python-gates.sh "$TMP_DIR/repo/scripts/validation/"
+cp -R profiles "$TMP_DIR/repo/"
+cat >"$TMP_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "auth token") echo fixture ;;
+  "api user") echo fixture-user ;;
+  "auth status") exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP_DIR/az"
+chmod +x "$TMP_DIR/gh" "$TMP_DIR/az"
 cp tests/scripts/test_status_report.sh "$TMP_DIR/repo/tests/scripts/"
 cp tests/conftest.py "$TMP_DIR/repo/tests/"
 cat >"$TMP_DIR/uv" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+case "$*" in
+  "run pytest"*) ;;
+  "run python"*) echo configured; exit 0 ;;
+  *) exit 0 ;;
+esac
 shift
 exec "$TEST_PYTHON" -m "$@"
 EOF
@@ -98,6 +120,7 @@ import os
 from pathlib import Path
 
 def test_report():
+    assert "GH_TOKEN" not in os.environ
     with Path(os.environ["CALLS"]).open("a") as log:
         log.write("report\n")
     assert not os.getenv("FAIL_REPORT")
@@ -108,10 +131,14 @@ git init -q -b main
 git config user.name Fixture
 git config user.email test@example.invalid
 git config commit.gpgsign false
-printf '__pycache__/\n.pytest_cache/\n' >.gitignore
+printf '__pycache__/\n.pytest_cache/\n.github/harness-identity.env\n' >.gitignore
+printf 'HARNESS_GH_ACCOUNT=fixture-user\nHARNESS_GIT_EMAIL=test@example.invalid\n' >.github/harness-identity.env
 echo original >uv.lock
+printf '[project]\nname = "agent-delivery-harness-trace-tools"\n' >pyproject.toml
+touch tests/harness-dev-sensors.txt
 git add .
 git commit -qm baseline
+unset GH_TOKEN GITHUB_TOKEN PROJECT_STATUS_LIVE_TARGET
 tests/scripts/test_status_report.sh
 [ "$(wc -l <"$CALLS")" -eq 1 ] || { echo "FAIL: standalone sensor omitted pytest" >&2; exit 1; }
 "$ROOT/scripts/validation/validate.sh" bash -eu -s -- "$ROOT" "$TMP_DIR" <<'SH'
@@ -122,6 +149,11 @@ sensor() {
   [ "$(wc -l <"$CALLS")" -eq "$2" ] || { echo "FAIL: $1: unexpected pytest executions" >&2; exit 1; }
 }
 sensor missing 1
+unset CI REQUIRE_AZ GH_TOKEN GITHUB_TOKEN HARNESS_GH_ACCOUNT HARNESS_GIT_NAME HARNESS_GIT_EMAIL
+unset UV_FROZEN UV_PROJECT_ENVIRONMENT UV_OFFLINE
+./scripts/init.sh
+sensor after-init 0
+PROJECT_STATUS_LIVE_TARGET=fixture sensor live 1
 profile "$1"
 sensor unchanged 0
 echo '# changed' >>tests/src/test_status_report.py

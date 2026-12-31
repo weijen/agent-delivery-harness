@@ -66,9 +66,32 @@ def _digest(inputs: str, cases: list[str]) -> str:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     global _start
-    if _session and _phase == "profile":
+    if not _session:
+        return
+    if _phase == "profile":
         _evidence(session.config).unlink(missing_ok=True)
         _passed.clear()
+        _start = None
+    if os.getenv("PROJECT_STATUS_LIVE_TARGET"):
+        return
+    # Offline cases run with synthetic identities, never the login exported by init.
+    for key in (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "HARNESS_GH_ACCOUNT",
+        "HARNESS_GIT_NAME",
+        "HARNESS_GIT_EMAIL",
+    ):
+        os.environ.pop(key, None)
+    if (
+        not os.getenv("CI")
+        and (session.config.rootpath / "tests/harness-dev-sensors.txt").is_file()
+    ):
+        # Match the harness profile's local tool policy for child processes too.
+        os.environ.setdefault("UV_PROJECT_ENVIRONMENT", ".venv")
+        os.environ.setdefault("UV_FROZEN", "1")
+        os.environ.setdefault("UV_OFFLINE", "1")
+    if _phase == "profile":
         _start = _inputs(session.config)
 
 
@@ -92,7 +115,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
-    if not _session or _phase == "profile":
+    if not _session or _phase == "profile" or os.getenv("PROJECT_STATUS_LIVE_TARGET"):
         return
     path = _evidence(config)
     try:
