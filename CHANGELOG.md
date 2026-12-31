@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.79.0 (2026-12-31)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.78.1
+  ([`05d4b40`](https://github.com/weijen/agent-delivery-harness/commit/05d4b40da359d9a459a23f73b17ec86127b43fa4))
+
+### Documentation
+
+- **#743**: Scope dead-code audit checks
+  ([#745](https://github.com/weijen/agent-delivery-harness/pull/745),
+  [`0391e53`](https://github.com/weijen/agent-delivery-harness/commit/0391e53eba2fa36066139f0cb7182c5a4ce579f5))
+
+- **#743**: Scope docs-sync check reruns
+  ([#745](https://github.com/weijen/agent-delivery-harness/pull/745),
+  [`0391e53`](https://github.com/weijen/agent-delivery-harness/commit/0391e53eba2fa36066139f0cb7182c5a4ce579f5))
+
+### Features
+
+- **#743**: Add standalone Goal issue field
+  ([#745](https://github.com/weijen/agent-delivery-harness/pull/745),
+  [`0391e53`](https://github.com/weijen/agent-delivery-harness/commit/0391e53eba2fa36066139f0cb7182c5a4ce579f5))
+
+
 ## v0.78.1 (2026-12-27)
 
 ### Bug Fixes
