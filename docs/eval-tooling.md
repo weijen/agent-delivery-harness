@@ -55,6 +55,41 @@ exit status and provider charges for every attempt, even failed ones.
 Reject missing, contradictory or mismatched evidence. This replay does not
 launch a provider or validate live reports.
 
+## Check one operation against an approved cap
+
+This local ledger does not grant spending authority or launch a model.
+Use it only with an explicit cumulative cap and a verified provider ceiling
+for the **entire next operation**, including any delegated work. A soft CLI
+limit, estimate or unknown cost is not a ceiling. Stop if you cannot verify
+the bound. Check the trial prerequisites first.
+
+One coordinator initializes one private local database per authorization.
+Start with known settled spend and no unrecorded commitments. Every worker,
+subagent, retry and resumed session must use that same absolute path, not a
+worktree copy. Do not reset it after a failure. Use a stable stream name for
+sequential work and a unique attempt ID for each launch.
+
+This offline example uses synthetic USD amounts. Run it from the source checkout.
+
+```bash
+ledger="$(mktemp -d)/budget.db"
+budget() { uv run --frozen python tests/evals/bin/evaluation_budget.py "$ledger" "$@"; }
+budget init 10 0.794175
+budget reserve pair baseline-1 --provider-bound 7.86
+budget settle baseline-1 1.345825 failed
+budget reserve pair baseline-2 --provider-bound 7.86
+budget status
+```
+
+Only a fresh `reserved` result with exit 0 permits one operation. The ledger
+adds settled charges, all outstanding maxima and the next bound. It accepts
+equality: the retry above commits exactly $10. It does not reserve a future
+candidate. Settle each attempt once with the confirmed actual charge and
+`completed` or `failed`. If the charge is unknown, leave the reservation open.
+After interruption, check `status` and reconcile with the provider. Never
+launch again from a saved receipt. A charge above its bound stays recorded
+and blocks new reservations. Keep the ledger with the private trial records.
+
 ## Exercise Fleet recovery before a field pilot
 
 Use a source checkout with the Python tools installed. This exercise runs
