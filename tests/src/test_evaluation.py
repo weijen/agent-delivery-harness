@@ -20,7 +20,9 @@ def run(*args: str, code: int = 0) -> dict[str, Any]:
         capture_output=True,
     )
     assert result.returncode == code, result.stderr
-    return json.loads(result.stdout)
+    report = json.loads(result.stdout)
+    assert isinstance(report, dict)
+    return report
 
 
 def test_evidence_plan_preserves_explicit_requirements() -> None:
