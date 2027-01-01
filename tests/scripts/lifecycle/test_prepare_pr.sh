@@ -6,8 +6,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "${ROOT}/tests/scripts/lib/fixture.sh"
 
 fail() { cat "$OUT" >&2; printf 'prepare-pr: %s\n' "$*" >&2; exit 1; }
-for mode in rebase merge merge-unproved conflict merge-conflict dirty; do
-  fixture_repo --with-scripts create-pr.sh,validation/review-gate.sh,lib/trace-lib.sh
+for mode in rebase merge merge-unproved conflict merge-conflict dirty missing incomplete; do
+  fixture_repo --with-scripts create-pr.sh,validation/check-feature-list.sh,validation/review-gate.sh,lib/trace-lib.sh
   REPO="$FIXTURE_REPO"
   OUT="${FIXTURE_TMP_DIR}/out"
   ORIGIN="${FIXTURE_TMP_DIR}/origin.git"
@@ -51,6 +51,27 @@ SH
   git -C "$REPO" add .
   git -C "$REPO" commit -qm 'test: feature candidate'
   before="$(git -C "$REPO" rev-parse HEAD)"
+  mkdir -p "${REPO}/.copilot-tracking/issues/issue-482"
+  if [ "$mode" != missing ]; then
+    cat >"${REPO}/.copilot-tracking/issues/issue-482/feature_list.json" <<'JSON'
+{
+  "issue": 482,
+  "features": [
+    {
+      "id": "fixture",
+      "title": "Fixture",
+      "steps": [],
+      "passes": true,
+      "verification": "fixture complete"
+    }
+  ]
+}
+JSON
+  fi
+  if [ "$mode" = incomplete ]; then
+    jq '.features[0].passes = false | del(.features[0].verification)' "${REPO}/.copilot-tracking/issues/issue-482/feature_list.json" >"${REPO}/feature_list.tmp"
+    mv "${REPO}/feature_list.tmp" "${REPO}/.copilot-tracking/issues/issue-482/feature_list.json"
+  fi
   marker="${REPO}/.copilot-tracking/review-gate/issue-482/approved-head"
   if [ "$mode" = merge ] || [ "$mode" = merge-unproved ]; then
     (cd "$REPO" && git fetch -q origin main && fixture_review_pass 482 &&
@@ -62,6 +83,8 @@ SH
   if [ "$mode" = dirty ]; then
     printf 'uncommitted\n' >>"${REPO}/README.md"
   fi
+  git -C "$REPO" fetch -q origin main
+  origin_main_before="$(git -C "$REPO" rev-parse origin/main)"
   rc=0
   (
     cd "$REPO"
@@ -72,6 +95,16 @@ SH
   ) >"$OUT" 2>&1 || rc=$?
   [ ! -s "$PREPARE_SENSOR_LOG" ] || fail "${mode}: preparation ran sensors"
   [ ! -s "$PREPARE_GH_LOG" ] || fail "${mode}: preparation contacted PR APIs"
+  if [ "$mode" = missing ] || [ "$mode" = incomplete ]; then
+    [ "$rc" -ne 0 ] || fail "${mode}: preparation accepted feature state"
+    grep -q "review must not start yet" "$OUT" || fail "${mode}: preparation did not explain the review precondition"
+    [ "$(git -C "$REPO" rev-parse HEAD)" = "$before" ] || fail "${mode}: refusal moved HEAD"
+    [ "$(git -C "$REPO" rev-parse origin/main)" = "$origin_main_before" ] || fail "${mode}: refusal moved origin/main"
+    if git --git-dir="$ORIGIN" show-ref --verify --quiet refs/heads/feature/issue-482-prepare; then
+      fail "${mode}: preparation pushed"
+    fi
+    continue
+  fi
   if git --git-dir="$ORIGIN" show-ref --verify --quiet refs/heads/feature/issue-482-prepare; then
     fail "${mode}: preparation pushed"
   fi

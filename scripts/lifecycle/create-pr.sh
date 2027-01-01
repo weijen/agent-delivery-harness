@@ -143,6 +143,24 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
+# --- 0a. Require completed feature state before preparation -------------------
+if [ "$PREPARE_ONLY" -eq 1 ]; then
+  if ! issue="$(trace__resolve_issue)"; then
+    red "✗ Cannot resolve the issue for --prepare feature completion validation. Use an issue branch or TRACE_ISSUE."
+    exit 1
+  fi
+  feature_validator="${SCRIPT_DIR}/validation/check-feature-list.sh"
+  if [ ! -x "$feature_validator" ]; then
+    red "✗ Required feature validation unavailable: restore check-feature-list.sh, then retry."
+    exit 1
+  fi
+  if ! REQUIRE_FEATURES_COMPLETE=1 "$feature_validator" "$issue"; then
+    red "✗ review must not start yet: complete and verify the real items in .features before --prepare."
+    echo "  Fix .copilot-tracking/issues/issue-${issue}/feature_list.json and retry."
+    exit 1
+  fi
+fi
+
 # --- 0b. Post-PR termination guardrails (issue #450) --------------------------
 # G3 green-freeze: the last merge attempt failed WITH green CI (branch
 # protection, required approval, conflict). Every commit after green has only
