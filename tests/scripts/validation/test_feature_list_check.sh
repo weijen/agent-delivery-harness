@@ -118,12 +118,27 @@ if ! run_check; then cat "$CHECK_OUT"; fail "incomplete feature should warn (exi
 grep -qi 'incomplete' "$CHECK_OUT" || fail "default mode should report incomplete features as a warning"
 emit "incomplete feature warns (exit 0) in default mode"
 
-# 7b. More than five features warns without becoming a hard failure.
-set_features '{"features":[{"id":"a","title":"A","steps":[],"passes":false},{"id":"b","title":"B","steps":[],"passes":false},{"id":"c","title":"C","steps":[],"passes":false},{"id":"d","title":"D","steps":[],"passes":false},{"id":"e","title":"E","steps":[],"passes":false},{"id":"f","title":"F","steps":[],"passes":false}]}'
-if ! run_check; then cat "$CHECK_OUT"; fail "oversized feature list should warn without failing"; fi
-grep -Fq '6 features exceeds the sizing guideline — consider splitting this issue.' "$CHECK_OUT" \
-  || fail "oversized feature list should report the sizing-guideline warning"
-emit "more than five features warns without failing"
+# 7b. Sizing remains advisory and excludes repair findings.
+for count in 1 5 6 10 11; do
+  set_features "$(jq -nc --argjson count "$count" '{features: [range($count) | {id: ("f" + tostring), title: "Criterion", steps: [], passes: false}]}')"
+  if ! run_check; then cat "$CHECK_OUT"; fail "sizing warning became a hard failure"; fi
+  if [ "$count" -le 5 ]; then
+    ! grep -qiE 'reviewable|split|sizing' "$CHECK_OUT" || fail "small issue received sizing warning"
+  elif [ "$count" -le 10 ]; then
+    if ! grep -qi 'continue' "$CHECK_OUT" || ! grep -qi 'reviewable' "$CHECK_OUT"; then
+      fail "six-to-ten features must continue with a reviewability rationale"
+    fi
+    ! grep -qi 'stop before' "$CHECK_OUT" || fail "soft limit asked for permission"
+  else
+    if ! grep -qi 'stop before implementation' "$CHECK_OUT" || ! grep -qi 'owner' "$CHECK_OUT"; then
+      fail "above ten must propose a split for the owner"
+    fi
+  fi
+done
+set_features "$(jq -nc '{features: ([range(5) | {id: ("f" + tostring), title: "Criterion", steps: [], passes: false}] + [range(6) | {id: ("r" + tostring), type: "repair", finding_fingerprint: ("finding-" + tostring), title: "Repair", steps: [], passes: false}])}')"
+run_check || fail "repair items affected sizing result"
+! grep -qiE 'reviewable|split|sizing' "$CHECK_OUT" || fail "repair findings counted toward sizing"
+emit "sizing boundaries stay warning-only and exclude repairs"
 
 # 8. Incomplete in HARD mode (REQUIRE_FEATURES_COMPLETE=1) must fail.
 if run_check_hard; then cat "$CHECK_OUT"; fail "incomplete feature should fail under REQUIRE_FEATURES_COMPLETE=1"; fi

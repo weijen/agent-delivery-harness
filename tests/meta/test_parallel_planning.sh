@@ -14,8 +14,10 @@ awk -F ' *[|] *' '
     facts = facts "," (overlap > cost ? "net savings" : "no net savings")
     next_step = "keep issue"
     for (i = 1; i <= n; i++) {
-      if (condition[i] == "> 5 features") {
-        if (count > 5) next_step = action[i]
+      if (condition[i] == "6–10 features") {
+        if (count > 5 && count <= 10) next_step = action[i]
+      } else if (condition[i] == "> 10 features") {
+        if (count > 10) next_step = action[i]
       } else if (!result && index("," facts ",", "," condition[i] ",")) {
         result = schedule[i] " / " condition[i]
         if (action[i] != "keep issue") next_step = action[i]
@@ -36,7 +38,11 @@ awk -F ' *[|] *' '
     check("unstable API", 2, "changing interface", 40, 5, "serial / changing interface / keep issue")
     check("timed benchmark", 2, "exclusive resource", 40, 5, "alone / exclusive resource / keep issue")
     check("extra CI consumes overlap", 2, "", 5, 5, "serial / no net savings / keep issue")
-    check("serial split", 6, "prerequisite", 40, 5, "serial / prerequisite" proposal)
+    rationale = " / continue; record why this remains one reviewable issue"
+    split_action = " / stop before implementation; propose a split for owner decision"
+    check("six coherent criteria", 6, "prerequisite", 40, 5, "serial / prerequisite" rationale)
+    check("ten coherent criteria", 10, "same file", 40, 5, "serial / same file" rationale)
+    check("serial split", 11, "prerequisite", 40, 5, "serial / prerequisite" split_action)
     exit failed
   }
 ' "$ROOT/.github/instructions/workflow-tiers.instructions.md"

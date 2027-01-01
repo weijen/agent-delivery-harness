@@ -120,7 +120,7 @@ emit "open repair item blocks completion"
 } > "${TMP_DIR}/s4a.json"
 rc="$(run_cfl "${TMP_DIR}/s4a.json")"
 [ "$rc" = "0" ] || fail "S4a: expected exit 0, got ${rc}"
-grep -q 'sizing guideline' "${TMP_DIR}/cfl.out" \
+grep -q 'reviewable issue' "${TMP_DIR}/cfl.out" \
   && fail "S4a: 5 features + 2 repair items must not trip the sizing guideline"
 
 {
@@ -130,8 +130,8 @@ grep -q 'sizing guideline' "${TMP_DIR}/cfl.out" \
   printf ']}\n'
 } > "${TMP_DIR}/s4b.json"
 run_cfl "${TMP_DIR}/s4b.json" >/dev/null
-grep -q 'sizing guideline' "${TMP_DIR}/cfl.out" \
-  || fail "S4b: 6 real features must trip the sizing guideline"
+grep -q 'reviewable issue' "${TMP_DIR}/cfl.out" \
+  || fail "S4b: 6 real features must request a reviewability rationale"
 emit "sizing guideline excludes repair items"
 
 # --- Checker fixtures ---------------------------------------------------------

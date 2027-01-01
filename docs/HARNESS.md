@@ -676,6 +676,15 @@ the same limit. Selection and assertions are not reduced to fit the deadline.
 exceed that target while retaining all required coverage; the hard limit remains
 900 seconds.
 
+Required test phases print `TEST_BUDGET` with cumulative `used_ms` and
+`remaining_ms` from the same shared accounting, including earlier phases.
+Parallel overlap counts once. The sensor runner compares the selected checks
+with its most recent diagnostic timings at the current concurrency. It warns
+before execution if the forecast exceeds the remaining time; incomplete or
+unavailable successful timings produce `TEST_BUDGET_ESTIMATE unavailable`.
+The forecast is advisory, not a guarantee or new gate. It never skips, removes
+or blocks a check, and does not change the hard deadline.
+
 The final gate sets the parallel test limit to half the online processor count,
 rounded down and limited to 1–8 (1 if the count is unavailable).
 Set `HARNESS_SENSOR_CONCURRENCY` to a positive integer to change the limit
@@ -803,8 +812,12 @@ Do not proceed while a necessary human decision is unresolved:
    when the issue already provides the needed decisions.
 3. **Author the breakdown.** Record each genuine criterion in `feature_list.json`,
    carrying its `regression_sensor` / `e2e_sensor`. One criterion is enough;
-   the upper sizing boundary (STOP and propose a split above 5) is single-sourced in
-   `harness.instructions.md` §3 step 1.
+   1–5 features continue; 6–10 continue with a recorded reason why the work is
+   one reviewable issue. Above 10, stop before implementation and propose a
+   split; the owner may retain one issue. Repair items do not count.
+   At any size, propose a split when risk or reviewability warrants it, and
+   never split without owner agreement. The authority is
+   `harness.instructions.md` §3 step 1; the validator only warns.
 4. **The GitHub issue stays the contract; `feature_list.json` is the derived breakdown.**
 
 This keeps decisions that need a human in front of the human *before* any breakdown is

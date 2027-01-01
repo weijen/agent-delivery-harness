@@ -115,10 +115,13 @@ Workflow per issue:
    [the breakdown flow](../../docs/HARNESS.md#the-breakdown-flow-plan--clarify--feature_list)
    before authoring a `feature_list.json` of criterion-sized
    features (one is sufficient for one genuine criterion; each mapped to executed regression assertions, plus runtime evidence when it
-   crosses a real runtime boundary). If the derived list exceeds 5 features, **STOP before
-   implementation** and propose splitting it into 2–3+ issues for the human to decide; include
-   footprint analysis to distinguish serial execution from genuinely parallel-safe work, and
-   never silently accept or silently self-split an oversized issue. To deliver it as
+   crosses a real runtime boundary). Count genuine features, not repair items:
+   1–5 features continue; 6–10 continue and record why this remains one reviewable
+   issue. Above 10, **STOP before implementation** and propose a split; the owner
+   may choose to retain one issue. At any size, propose a split when risk or
+   reviewability warrants it. Include footprint analysis to distinguish serial
+   work from genuinely parallel-safe work; never split without owner agreement.
+   To deliver it as
    child issues, follow [parent and child issues](../../docs/parent-issues.md).
 2. **Deliver features with TDD, one at a time.** Start with the smallest real path
    from input to the user's observable result, not complete defensive layers around
