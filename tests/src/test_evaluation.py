@@ -124,6 +124,9 @@ def test_concurrent_reservations_share_one_balance(tmp_path: Path) -> None:
             pool.map(lambda name: reserve(path, name, "6", name), ["a", "b"])
         )
     assert sorted(results) == [False, True]
+    assert not reserve(path, "third", "4", "c")
+    winner = ["a", "b"][results.index(True)]
+    budget(path, "settle", winner, "6", "completed").check_returncode()
     assert reserve(path, "third", "4", "c")
 
 

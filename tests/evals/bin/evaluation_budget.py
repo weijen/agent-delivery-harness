@@ -86,8 +86,10 @@ def transact(db: sqlite3.Connection, args: argparse.Namespace) -> dict[str, obje
     ):
         if actual is None:
             outstanding += maximum
-            if args.command == "reserve" and stream == args.stream:
-                raise ValueError("reconcile the previous attempt in this stream first")
+            if args.command == "reserve":
+                raise ValueError(
+                    "reconcile the previous attempt before reserving another"
+                )
         else:
             settled += actual
             overrun |= actual > maximum

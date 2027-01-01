@@ -84,7 +84,8 @@ budget status
 Only a fresh `reserved` result with exit 0 permits one operation. The ledger
 adds settled charges, all outstanding maxima and the next bound. It accepts
 equality: the retry above commits exactly $10. It does not reserve a future
-candidate. Settle each attempt once with the confirmed actual charge and
+candidate. Any outstanding attempt blocks new reservations in every stream.
+Settle each attempt once with the confirmed actual charge and
 `completed` or `failed`. If the charge is unknown, leave the reservation open.
 After interruption, check `status` and reconcile with the provider. Never
 launch again from a saved receipt. A charge above its bound stays recorded
