@@ -2,6 +2,80 @@
 
 <!-- version list -->
 
+## v0.80.0 (2027-01-01)
+
+### Bug Fixes
+
+- **#746**: Serialize evaluation reservations
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#750**: Align offline pytest environments
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#750**: Bind pytest reuse to current inputs
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#750**: Reuse only current preflight results
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.79.1
+  ([`7303bb0`](https://github.com/weijen/agent-delivery-harness/commit/7303bb04f457cc8972f0aae72f87eff5e1b892c7))
+
+### Documentation
+
+- **#748**: Assess overlap in every issue plan
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+### Features
+
+- **#747**: Plan proportionate evaluation evidence
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#747**: Replay controlled offline comparisons
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#747**: Reserve one bounded evaluation charge
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#747**: Select evaluation evidence and reserve bounded charges
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+### Performance Improvements
+
+- **#750**: Reuse verified preflight lookups
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+### Testing
+
+- **#747**: Verify the report is an object
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#749**: Parallelize complete Fleet checks
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#749**: Scope Fleet sensor selection
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+- **#749**: Speed up complete Fleet checks
+  ([#758](https://github.com/weijen/agent-delivery-harness/pull/758),
+  [`03a2a80`](https://github.com/weijen/agent-delivery-harness/commit/03a2a805a304aefda323b8a692b2bd5a08cea043))
+
+
 ## v0.79.1 (2027-01-01)
 
 ### Bug Fixes
