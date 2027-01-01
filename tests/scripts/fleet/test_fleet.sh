@@ -8,7 +8,27 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
-(cd "$ROOT" && uv run pytest -q tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py)
+if [ "$#" -eq 0 ]; then
+  # shellcheck source=tests/scripts/fleet/lib/run-parts.sh
+  source "$ROOT/tests/scripts/fleet/lib/run-parts.sh"
+  # shellcheck disable=SC2329 # called by fleet_run_parts
+  fleet_python() {
+    cd "$ROOT"
+    exec env UV_FROZEN=1 UV_OFFLINE=1 uv run pytest -q \
+      tests/src/test_fleet_activity.py tests/src/test_fleet_recovery.py
+  }
+  # shellcheck disable=SC2329 # called by fleet_run_parts
+  fleet_containers() { exec bash "${BASH_SOURCE[0]}" --containers; }
+  # shellcheck disable=SC2329 # called by fleet_run_parts
+  fleet_processes() { exec bash "${BASH_SOURCE[0]}" --processes; }
+  fleet_run_parts fleet_python fleet_containers fleet_processes
+  echo "fleet checks passed"
+  exit 0
+fi
+case "$*" in
+  --containers|--processes) ;;
+  *) echo "Invalid Fleet test part" >&2; exit 2 ;;
+esac
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 export W="${TMP_DIR}/world" REAL_DATE
@@ -290,6 +310,7 @@ expect_review_model() {
   fi
 }
 
+if [ "$1" = --containers ]; then
 new_world
 issue 2 open 0 ready; issue 3 open 0 ready; issue 4 open 0 ready
 steps <<'SH'
@@ -619,6 +640,9 @@ fleet status 1 || fail "status failed"
 recent_status="$(tail -4 "$W/out")"
 grep -Fq '#3 ' <<<"$recent_status" || fail "status does not show the workers"
 
+exit 0
+fi
+
 # --- Without containers: every session is a process on this computer ------------------
 # Docker, the keychain and flock must not be needed.
 for tool in docker security secret-tool flock; do
@@ -645,9 +669,15 @@ process_world() {
   new_world
   mkdir "$W/alive"
   steps <<'SH'
-gone() { for _ in {1..200}; do pgrep -f -- "--session-id $(cat "$D/$1/id")" >/dev/null || return 0; /bin/sleep 0.05; done; return 1; }
+gone() {
+  local id
+  id="$(cat "$W_ROOT/.copilot-tracking/fleet/${2:-1}/$1/id")" || return 1
+  [ -n "$id" ] || return 1
+  for _ in {1..200}; do pgrep -f -- "--session-id $id" >/dev/null || return 0; /bin/sleep 0.05; done
+  return 1
+}
 up() { for _ in {1..200}; do [ ! -e "$W/alive/$1" ] || return 0; /bin/sleep 0.05; done; return 1; }
-ends() { up "$1"; rm "$W/alive/$1"; gone "$1"; }
+ends() { up "$1" || return 1; rm "$W/alive/$1" || return 1; gone "$1" "${2:-1}"; }
 SH
   # shellcheck source=/dev/null
   source "$W/world.sh"
@@ -727,14 +757,14 @@ step_2() {
   done
   cp "$W/sessions" "$W/nested-restarted-sessions"
   "$W_ROOT/scripts/fleet.sh" status 1 >"$W/nested-status"
-  ends 5; nested_issue 2 5 closed 0 status:done
+  ends 5 2 || return 1; nested_issue 2 5 closed 0 status:done
   issue 2 closed 0 large status:done; ends 2
   for _ in {1..100}; do
     grep -q '^7 ' "$W/sessions" && break
     /bin/sleep 0.05
   done
   cp "$W/sessions" "$W/nested-after-slot-saved"
-  ends 7; nested_issue 3 7 closed 0 status:done
+  ends 7 3 || return 1; nested_issue 3 7 closed 0 status:done
   issue 3 closed 0 large status:done; ends 3
   for launcher in "$(cat "$D/2.launcher.pid")" "$(cat "$D/3.launcher.pid")"; do
     for _ in {1..100}; do
@@ -778,7 +808,7 @@ step_1() {
     /bin/sleep 0.05
   done
   cp "$W/sessions" "$W/dependency-before-close"
-  ends 5; nested_issue 2 5 closed 0 status:done
+  ends 5 2 || return 1; nested_issue 2 5 closed 0 status:done
   issue 2 closed 0 large status:done; ends 2
   issue 3 open 0 ready status:todo
 }
@@ -926,4 +956,4 @@ if FLEET_RUNTIME=process fleet run 1; then fail "a parent with containers starte
 if FLEET_RUNTIME=other fleet run 9; then fail "an unknown runtime was accepted"; fi
 if FLEET_IMAGE=project-image fleet run 9; then fail "container settings were ignored without a message"; fi
 
-echo "fleet checks passed"
+echo "fleet process checks passed"
