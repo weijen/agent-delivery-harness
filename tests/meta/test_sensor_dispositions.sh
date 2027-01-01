@@ -133,6 +133,17 @@ printf '%s\n' "$identity" >>"$TMP/duplicate"
 if (check_identity_parity "$TMP/duplicate") >"$TMP/parity-error" 2>&1; then
 	fail "identity parity accepted duplicate execution identity"
 fi
+fleet=tests/scripts/fleet/test_fleet.sh
+prompt=.github/prompts/audit-sweep.prompt.md
+source_resolve --gate pre-pr "$prompt"
+if grep -Fxq "$fleet" "$TMP/source"; then fail "unrelated prompt selected Fleet"; fi
+for dependency in scripts/fleet.sh scripts/fleet/setup.sh scripts/fleet/recovery \
+	scripts/lifecycle/{project_status,status_core,status_report,status.html,boards/github} \
+	scripts/lib/github-identity-lib.sh scripts/validation/{review-gate,verify-sensor-evidence}.sh \
+	tests/src/test_fleet_recovery.py tests/conftest.py; do
+	source_resolve --gate pre-pr "$prompt" "$dependency"
+	grep -Fxq "$fleet" "$TMP/source" || fail "Fleet omitted for $dependency"
+done
 source_resolve --gate pre-pr unrelated-product.txt
 scoped=(
 	tests/scripts/maintenance/test_audit_sweep.sh
