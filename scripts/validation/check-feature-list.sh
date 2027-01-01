@@ -186,8 +186,10 @@ fi
 # routed through the list (#449), not scope — a well-reviewed issue must not
 # read as oversized because its findings were properly itemized.
 feature_count="$(jq '[.features[]? | select((.type // "feature") != "repair")] | length' "$feature_list")"
-if [ "$feature_count" -gt 5 ]; then
-  yellow "  ! ${feature_count} features exceeds the sizing guideline — consider splitting this issue."
+if [ "$feature_count" -gt 10 ]; then
+  yellow "  ! ${feature_count} features: stop before implementation and propose a split; the owner may retain one issue (warning only)."
+elif [ "$feature_count" -gt 5 ]; then
+  yellow "  ! ${feature_count} features: continue and record why this remains one reviewable issue (warning only)."
 fi
 
 incomplete_count="$(jq '[.features[]? | select(.passes != true)] | length' "$feature_list")"

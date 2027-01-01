@@ -103,12 +103,16 @@ issue regardless of schedule. “Alone” means no competing work during that st
 | changing interface | serial | keep issue |
 | no net savings | serial | keep issue |
 | net savings | parallel | propose and await owner approval |
-| > 5 features | retain schedule | propose and await owner approval |
+| 6–10 features | retain schedule | continue; record why this remains one reviewable issue |
+| > 10 features | retain schedule | stop before implementation; propose a split for owner decision |
 
 Give the serial order, with prerequisites first, or propose useful child scopes
-and specify which can overlap and when. Above five features, [stop before
+and specify which can overlap and when. Count features, not repair findings.
+One to five features continue; six to ten continue with a recorded reviewability
+rationale. Above ten features, [stop before
 implementation](harness.instructions.md#3-deliver-the-issue-one-agent-one-context--352)
-and propose a split even for serial work. For **any** split, wait for
+and propose a split even for serial work; the owner may retain one issue.
+At any size, propose a split when risk or reviewability requires it. For **any** split, wait for
 [owner approval](../../docs/parent-issues.md#plan) before creating children or
 starting workers. Planning never starts Fleet.
 

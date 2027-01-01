@@ -302,7 +302,8 @@ another child, push your finished work, set `blocked`, comment the exact reason 
 
 1. When all children are closed, write the parent's `feature_list.json` from its own
    acceptance criteria. The approved split already answers the rule to stop above
-   five features.
+   ten features. Six to ten features can continue with a recorded reason why
+   the parent remains one reviewable issue. Repair items do not count.
 2. Test complete user journeys on the combined code, especially where the children's
    work meets. Repair what you find.
 3. Continue the lifecycle at preparation. Set `CREATE_PR_NO_REWRITE=1` for both
