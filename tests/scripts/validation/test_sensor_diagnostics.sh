@@ -43,6 +43,10 @@ cat >"${REPO}/tests/scripts/test_unrelated.sh" <<'SH'
 printf 'unrelated\n' >>"${EXECUTIONS:?}"
 exit 99
 SH
+cat >"${REPO}/tests/scripts/test_peer.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'peer\n' >>"${EXECUTIONS:?}"
+SH
 git -C "$REPO" add tests
 git -C "$REPO" commit -qm 'test: diagnostic fixtures'
 git -C "$REPO" checkout -qb feature/issue-484-diagnostics
@@ -50,6 +54,9 @@ head="$(git -C "$REPO" rev-parse HEAD)"
 TRACK="${REPO}/.copilot-tracking/issues/issue-484"
 : >"$EXECUTIONS"
 run green --declared tests/scripts/test_good.sh --diff HEAD || fail "successful sensor failed"
+grep -q 'TEST_BUDGET.*used_ms=.*remaining_ms=.*budget_seconds=900' "$OUT" \
+  || fail "runner did not expose shared used/remaining time"
+grep -q 'TEST_BUDGET_ESTIMATE unavailable' "$OUT" || fail "fresh run fabricated an estimate"
 index="$(index_path)"
 [ -f "$index" ] || fail "no attributable diagnostic index"
 [ "$(sed -n '2p' "$index" | cut -f1)" = tests/scripts/test_good.sh ] || fail "wrong sensor identity"
@@ -70,6 +77,28 @@ chmod 755 "$run_dir"
   || fail "permission assertion accepted a nonprivate directory"
 chmod 700 "$run_dir"
 first_index="$index"
+
+# A timing forecast is advisory: both selected checks must still run.
+cat >>"${REPO}/scripts/lib/test-budget-lib.sh" <<'SH'
+budget_report() {
+  printf 'TEST_BUDGET phase=%s used_ms=899000 remaining_ms=1000 budget_seconds=900\n' "$1"
+}
+SH
+awk -F '\t' 'BEGIN {OFS="\t"} NR==2 {$2=2000} {print}' "$first_index" >"${first_index}.new"
+mv "${first_index}.new" "$first_index"
+printf 'tests/scripts/test_peer.sh\t2000\t0\tunavailable\n' >>"$first_index"
+before="$(wc -l <"$EXECUTIONS")"
+HARNESS_SENSOR_CONCURRENCY=2 run green --declared tests/scripts/test_good.sh,tests/scripts/test_peer.sh --diff HEAD \
+  || fail "forecast blocked a valid check"
+grep -q 'TEST_BUDGET_ESTIMATE.*estimated_ms=2000.*remaining_ms=1000' "$OUT" \
+  || fail "runner did not compare prior timings with the shared remaining time"
+grep -q 'WARNING.*may exceed' "$OUT" || fail "predicted overrun was silent"
+[ "$(wc -l <"$EXECUTIONS")" -eq "$((before + 2))" ] || fail "forecast skipped or duplicated a check"
+[ "$(grep -c '^peer$' "$EXECUTIONS")" = 1 ] || fail "parallel peer did not execute exactly once"
+# Restore the real reporter before existing diagnostic failure scenarios.
+cp "$ROOT/scripts/lib/test-budget-lib.sh" "${REPO}/scripts/lib/test-budget-lib.sh"
+: >"$EXECUTIONS"
+printf 'good\n' >"$EXECUTIONS"
 rows="$(wc -l <"${TRACK}/sensor-evidence.jsonl")"
 rc=0
 run green --declared tests/scripts/test_bad.sh --diff HEAD || rc=$?

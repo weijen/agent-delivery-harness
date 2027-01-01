@@ -122,6 +122,18 @@ budget_phase() {
 	fi
 }
 
+budget_report() {
+	local label="$1" rc=0 spent last active remaining
+	budget_update tick || rc=$?
+	read -r spent last active <"$HARNESS_TEST_SESSION/state" || return 1
+	[[ "$spent $last $active" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 1
+	remaining=$((900000 - spent))
+	[ "$remaining" -ge 0 ] || remaining=0
+	printf 'TEST_BUDGET phase=%s used_ms=%s remaining_ms=%s budget_seconds=900\n' \
+		"$label" "$spent" "$remaining" >&2
+	return "$rc"
+}
+
 budget_run() (
 	local HARNESS_TEST_ACTIVE="${HARNESS_TEST_ACTIVE:-}"
 	local label="$1"; shift
@@ -144,6 +156,9 @@ budget_run() (
 		esac
 	fi
 	budget_update start || exit $?
+	budget_report "$label" || exit $?
+	printf 'TEST_BUDGET_ESTIMATE phase=%s unavailable: no prior phase timings; sensor forecasts follow selection.\n' \
+		"$label" >&2
 	HARNESS_TEST_ACTIVE="$(mktemp "$HARNESS_TEST_SESSION/active.XXXXXX")" || exit 1
 	export HARNESS_TEST_ACTIVE
 	budget_phase "$label"
@@ -213,6 +228,7 @@ budget_run() (
 	trap 'printf "cancel\n" >&9; kill -TERM -- "-$child" 2>/dev/null || true; budget_sleep 1; kill -KILL -- "-$child" 2>/dev/null || true' INT TERM
 	wait "$child" || rc=$?
 	budget_update stop || update_rc=$?
+	if [ "$update_rc" -eq 0 ]; then budget_report "$label" || update_rc=$?; fi
 	printf 'done\n' >&9
 	wait "$watcher" || true
 	exec 9>&-

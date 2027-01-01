@@ -676,6 +676,15 @@ the same limit. Selection and assertions are not reduced to fit the deadline.
 exceed that target while retaining all required coverage; the hard limit remains
 900 seconds.
 
+Required test phases print `TEST_BUDGET` with cumulative `used_ms` and
+`remaining_ms` from the same shared accounting, including earlier phases.
+Parallel overlap counts once. The sensor runner compares the selected checks
+with its most recent diagnostic timings at the current concurrency. It warns
+before execution if the forecast exceeds the remaining time; incomplete or
+unavailable successful timings produce `TEST_BUDGET_ESTIMATE unavailable`.
+The forecast is advisory, not a guarantee or new gate. It never skips, removes
+or blocks a check, and does not change the hard deadline.
+
 The final gate sets the parallel test limit to half the online processor count,
 rounded down and limited to 1–8 (1 if the count is unavailable).
 Set `HARNESS_SENSOR_CONCURRENCY` to a positive integer to change the limit

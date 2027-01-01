@@ -245,6 +245,7 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   local failed=0 ran=0 summary t log elapsed status concurrency
   local name
   local history latest rank result_dir raw status_file pid candidate
+  local report remaining estimate report_rc=0
   local -a selected=("$@") ordered=() clean_env=() worker_pids=()
   # Lifecycle inputs belong to the caller's command, never to a sensor. The
   # runner keeps them because TRACE_ISSUE decides where evidence is recorded.
@@ -295,6 +296,38 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
     for rank in "${ordered[@]}"; do [ "$rank" = "$t" ] && found=1; done
     [ "$found" -eq 0 ] && ordered+=("$t")
   done
+
+  report="$(budget_report "${label}-start" 2>&1)" || report_rc=$?
+  printf '%s\n' "$report" >&2
+  [ "$report_rc" -eq 0 ] || return "$report_rc"
+  remaining="$(printf '%s\n' "$report" | sed -n 's/.*remaining_ms=\([0-9]*\).*/\1/p')"
+  estimate=""
+  if [ -n "$latest" ] && [ -f "$latest/sensors.tsv" ]; then
+    # Replay the runner's FIFO admission at current concurrency, not summed CPU time.
+    estimate="$(printf '%s\n' "${ordered[@]}" | awk -F '\t' -v workers="$concurrency" '
+      NR == FNR {
+        if (FNR > 1 && $2 ~ /^[0-9]+$/ && $3 == 0) duration[$1] = $2
+        next
+      }
+      {
+        if (!($0 in duration)) { missing = 1; next }
+        i++
+        if (i > workers && finish[i - workers] > start) start = finish[i - workers]
+        finish[i] = start + duration[$0]
+        if (finish[i] > total) total = finish[i]
+      }
+      END { if (!missing && i) printf "%.0f\n", total }
+    ' "$latest/sensors.tsv" -)"
+  fi
+  if [[ "$estimate" =~ ^[0-9]+$ ]] && [[ "$remaining" =~ ^[0-9]+$ ]]; then
+    printf 'TEST_BUDGET_ESTIMATE estimated_ms=%s remaining_ms=%s concurrency=%s\n' \
+      "$estimate" "$remaining" "$concurrency" >&2
+    if [ "$estimate" -gt "$remaining" ]; then
+      printf 'WARNING: selected checks may exceed the shared test budget; all checks remain selected.\n' >&2
+    fi
+  else
+    printf 'TEST_BUDGET_ESTIMATE unavailable: no complete successful prior timings for selected checks.\n' >&2
+  fi
 
   result_dir="$(mktemp -d "${TMPDIR:-/tmp}/harness-sensors.XXXXXX")" \
     || { printf 'run-sensors.sh: cannot create parallel worker storage\n' >&2; return 2; }
@@ -374,6 +407,7 @@ run_list() { # run_list <scope-label> <mode-label> <sensor-path>...
   reap_worker() {
     local pid="$1"
     wait "$pid" || true
+    budget_report "$label"
   }
 
   ran=0

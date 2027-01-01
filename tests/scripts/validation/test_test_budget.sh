@@ -94,4 +94,25 @@ parallel() {
 	[ "$spent" = 300 ] || fail "excluded idle/setup interval consumed budget"
 }
 budget_session parallel >"$TMP/parallel" 2>&1 || { cat "$TMP/parallel" >&2; fail "parallel accounting failed"; }
+
+visible() {
+	budget_now_ms() { printf '100000\n'; }
+	printf '600001 100000 0\n' >"$HARNESS_TEST_SESSION/state"
+	budget_run earlier true
+	budget_run later true
+	budget_report final
+}
+budget_session visible >"$TMP/visible" 2>&1 || { cat "$TMP/visible"; fail "budget visibility failed"; }
+grep -q 'TEST_BUDGET phase=final used_ms=600001 remaining_ms=299999 budget_seconds=900' "$TMP/visible" \
+	|| fail "later phase lost earlier shared usage"
+
+visible_parallel() {
+	# shellcheck disable=SC2329 # Called indirectly by the shared reporter.
+	budget_now_ms() { printf '200\n'; }
+	printf '100 100 2\n' >"$HARNESS_TEST_SESSION/state"
+	budget_report parallel
+}
+budget_session visible_parallel >"$TMP/visible-parallel" 2>&1 || fail "parallel budget report failed"
+grep -q 'used_ms=200 remaining_ms=899800' "$TMP/visible-parallel" \
+	|| fail "visible parallel usage was summed rather than union-accounted"
 printf 'PASS: shared deadline, aggregate exhaustion and bounded cleanup\n'
