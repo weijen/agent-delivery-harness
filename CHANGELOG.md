@@ -2,6 +2,34 @@
 
 <!-- version list -->
 
+## v0.79.1 (2027-01-01)
+
+### Bug Fixes
+
+- **#754**: Check feature completion before review
+  ([#756](https://github.com/weijen/agent-delivery-harness/pull/756),
+  [`e8445cf`](https://github.com/weijen/agent-delivery-harness/commit/e8445cfe0414316f4148b9c78bfe0a951911b4e5))
+
+- **#754**: Remove false scaffold completion target
+  ([#756](https://github.com/weijen/agent-delivery-harness/pull/756),
+  [`e8445cf`](https://github.com/weijen/agent-delivery-harness/commit/e8445cfe0414316f4148b9c78bfe0a951911b4e5))
+
+- **#754**: Validate feature completion before prepare
+  ([#756](https://github.com/weijen/agent-delivery-harness/pull/756),
+  [`e8445cf`](https://github.com/weijen/agent-delivery-harness/commit/e8445cfe0414316f4148b9c78bfe0a951911b4e5))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.79.0
+  ([`3f3e3d6`](https://github.com/weijen/agent-delivery-harness/commit/3f3e3d677dc8b247a1d2149300c402d957459172))
+
+### Testing
+
+- **#754**: Prove prepare refuses before fetch
+  ([#756](https://github.com/weijen/agent-delivery-harness/pull/756),
+  [`e8445cf`](https://github.com/weijen/agent-delivery-harness/commit/e8445cfe0414316f4148b9c78bfe0a951911b4e5))
+
+
 ## v0.79.0 (2026-12-31)
 
 ### Chores
