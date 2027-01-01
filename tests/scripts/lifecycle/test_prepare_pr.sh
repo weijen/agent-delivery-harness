@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # shellcheck source=tests/scripts/lib/fixture.sh
 source "${ROOT}/tests/scripts/lib/fixture.sh"
+export REAL_GIT
+REAL_GIT="$(command -v git)"
 
 fail() { cat "$OUT" >&2; printf 'prepare-pr: %s\n' "$*" >&2; exit 1; }
 for mode in rebase merge merge-unproved conflict merge-conflict dirty missing incomplete; do
@@ -14,15 +16,24 @@ for mode in rebase merge merge-unproved conflict merge-conflict dirty missing in
   PEER="${FIXTURE_TMP_DIR}/peer"
   export PREPARE_SENSOR_LOG="${FIXTURE_TMP_DIR}/sensor.log"
   export PREPARE_GH_LOG="${FIXTURE_TMP_DIR}/gh.log"
+  export PREPARE_GIT_LOG="${FIXTURE_TMP_DIR}/git.log"
   : >"$PREPARE_SENSOR_LOG"
   : >"$PREPARE_GH_LOG"
+  : >"$PREPARE_GIT_LOG"
   mkdir -p "${FIXTURE_TMP_DIR}/bin"
   cat >"${FIXTURE_TMP_DIR}/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${PREPARE_GH_LOG:?}"
 exit 91
 SH
-  chmod +x "${FIXTURE_TMP_DIR}/bin/gh"
+  cat >"${FIXTURE_TMP_DIR}/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = fetch ]; then
+  printf '%s\n' "$*" >>"${PREPARE_GIT_LOG:?}"
+fi
+exec "${REAL_GIT:?}" "$@"
+SH
+  chmod +x "${FIXTURE_TMP_DIR}/bin/gh" "${FIXTURE_TMP_DIR}/bin/git"
   cat >"${REPO}/tests/scripts/test_upstream.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -98,6 +109,9 @@ JSON
   if [ "$mode" = missing ] || [ "$mode" = incomplete ]; then
     [ "$rc" -ne 0 ] || fail "${mode}: preparation accepted feature state"
     grep -q "review must not start yet" "$OUT" || fail "${mode}: preparation did not explain the review precondition"
+    if grep -Eq '^fetch([[:space:]]|$)' "$PREPARE_GIT_LOG"; then
+      fail "${mode}: preparation fetched before refusing incomplete feature state"
+    fi
     [ "$(git -C "$REPO" rev-parse HEAD)" = "$before" ] || fail "${mode}: refusal moved HEAD"
     [ "$(git -C "$REPO" rev-parse origin/main)" = "$origin_main_before" ] || fail "${mode}: refusal moved origin/main"
     if git --git-dir="$ORIGIN" show-ref --verify --quiet refs/heads/feature/issue-482-prepare; then
