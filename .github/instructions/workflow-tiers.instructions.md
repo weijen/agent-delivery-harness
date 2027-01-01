@@ -10,7 +10,7 @@ Choose by the requested outcome, not file count or keywords.
 | --- | --- |
 | Question, explanation or read-only review | Answer directly; no issue, plan, worktree or implementation pipeline |
 | Issue delivery in a harness-enabled project | Read [the canonical lifecycle](harness.instructions.md); it owns all delivery gates and proportionality |
-| Issue too big for one session, or a child of such an issue | Read [parent and child issues](../../docs/parent-issues.md); each child still follows the canonical lifecycle |
+| Proposed split or child issue | Read [parent and child issues](../../docs/parent-issues.md); each child still follows the canonical lifecycle |
 | Explicit maintenance audit | Read the requested skill and respect its edit/report policy; an audit does not authorise publication or unrelated fixes |
 | Other work in a project without an issue lifecycle | Follow the project's conventions and classify impact below |
 
@@ -77,6 +77,40 @@ planning without automatically changing the risk classification. Uncertainty
 directs investigation; consequences determine safeguards. Investigate credible
 critical risk before treating a change as contained. An agent capability limit
 is a separate blocker, not a higher task-risk tier.
+
+## Assess parallel work
+
+Before implementation, record **serial** or **parallel** and why in the existing
+plan or progress notes for every issue. For one indivisible task, a short reason
+is enough: “Serial: one correction to one form.”
+
+Compare possible child scopes in pairs. Identify actual prerequisites, files
+both would edit and interfaces one must settle before the other can use them.
+Priority alone is not a dependency. Reserve an exclusive window for a timed
+benchmark. Compare the elapsed time that overlap could save with the extra time
+for worker setup, resource contention, repeated validation, review and CI.
+Count only meaningful savings after these costs as net savings.
+
+Use the first matching schedule for each pair. Apply the last row to the whole
+issue regardless of schedule. “Alone” means no competing work during that step.
+
+| Condition | Schedule | Next step |
+| --- | --- | --- |
+| indivisible | serial | keep issue |
+| exclusive resource | alone | keep issue |
+| prerequisite | serial | keep issue |
+| same file | serial | keep issue |
+| changing interface | serial | keep issue |
+| no net savings | serial | keep issue |
+| net savings | parallel | propose and await owner approval |
+| > 5 features | retain schedule | propose and await owner approval |
+
+Give the serial order, with prerequisites first, or propose useful child scopes
+and specify which can overlap and when. Above five features, [stop before
+implementation](harness.instructions.md#3-deliver-the-issue-one-agent-one-context--352)
+and propose a split even for serial work. For **any** split, wait for
+[owner approval](../../docs/parent-issues.md#plan) before creating children or
+starting workers. Planning never starts Fleet.
 
 ## Conclude planning with the classification
 

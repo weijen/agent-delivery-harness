@@ -12,6 +12,85 @@ Use the source checkout or a developer installation with the
 adopter install omits these tools. This guide stays in the source repository.
 For issue delivery, follow [HARNESS.md](HARNESS.md).
 
+## Choose the least costly sufficient evidence
+
+Start with the acceptance criteria, not the file extension. From the source
+checkout, use `uv run python tests/evals/bin/evaluation.py plan link` for a
+corrected link. Open the target and check the anchor. For `wording`, review
+the meaning in context. Neither correction alone needs a model trial.
+
+If you change how an agent handles broken links, use `plan behavior`.
+Run the regression check and exercise the real runtime. Add
+`--require-comparison` to **any** plan that requires live comparison.
+This offline tool returns `blocked` and exits 1 in that case. Keep the
+criterion open until you have valid, separately authorized live evidence.
+`planned` lists work to do, not checks that passed. Record the checks you
+ran, their results and any missing evidence in issue progress.
+
+## Replay a controlled comparison offline
+
+```bash
+uv run --frozen python tests/evals/bin/evaluation.py compare \
+  tests/evals/fixtures/skills/link-repair.json
+```
+
+The [synthetic pair](../tests/evals/fixtures/skills/link-repair.json) uses
+one neutral task and two fresh copies of the same broken guide link.
+The runner checks both setups before replay. It accepts only the built-in
+offline model, fixture-only permissions, all three enabled tools and no
+extra options. To try another repair, copy the pair and change the
+`replace:` filename and reported result. Use a lowercase Markdown filename
+without directories. The runner reads the file, edits it and checks the link.
+
+`usable` means the reports agree with the observed outcomes, not that both
+repairs worked. The example changes from `broken` to `fixed`. An invalid
+report exits 1 with the error and completed attempts, not a comparison.
+Each offline attempt costs zero. Save stdout locally, including failures.
+
+For a separately required live trial, freeze the sanitized input, neutral
+task, model version, tools, permissions and settings. Vary only the change
+under test. Verify supported options and effective tool access for both
+arms before spending. Keep the actual actions, independent outcome checks,
+exit status and provider charges for every attempt, even failed ones.
+Reject missing, contradictory or mismatched evidence. This replay does not
+launch a provider or validate live reports.
+
+## Check one operation against an approved cap
+
+This local ledger does not grant spending authority or launch a model.
+Use it only with an explicit cumulative cap and a verified provider ceiling
+for the **entire next operation**, including any delegated work. A soft CLI
+limit, estimate or unknown cost is not a ceiling. Stop if you cannot verify
+the bound. Check the trial prerequisites first.
+
+One coordinator initializes one private local database per authorization.
+Start with known settled spend and no unrecorded commitments. Every worker,
+subagent, retry and resumed session must use that same absolute path, not a
+worktree copy. Do not reset it after a failure. Use a stable stream name for
+sequential work and a unique attempt ID for each launch.
+
+This offline example uses synthetic USD amounts. Run it from the source checkout.
+
+```bash
+ledger="$(mktemp -d)/budget.db"
+budget() { uv run --frozen python tests/evals/bin/evaluation_budget.py "$ledger" "$@"; }
+budget init 10 0.794175
+budget reserve pair baseline-1 --provider-bound 7.86
+budget settle baseline-1 1.345825 failed
+budget reserve pair baseline-2 --provider-bound 7.86
+budget status
+```
+
+Only a fresh `reserved` result with exit 0 permits one operation. The ledger
+adds settled charges, all outstanding maxima and the next bound. It accepts
+equality: the retry above commits exactly $10. It does not reserve a future
+candidate. Any outstanding attempt blocks new reservations in every stream.
+Settle each attempt once with the confirmed actual charge and
+`completed` or `failed`. If the charge is unknown, leave the reservation open.
+After interruption, check `status` and reconcile with the provider. Never
+launch again from a saved receipt. A charge above its bound stays recorded
+and blocks new reservations. Keep the ledger with the private trial records.
+
 ## Exercise Fleet recovery before a field pilot
 
 Use a source checkout with the Python tools installed. This exercise runs
