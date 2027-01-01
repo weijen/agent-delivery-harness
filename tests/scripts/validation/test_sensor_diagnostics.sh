@@ -47,6 +47,10 @@ cat >"${REPO}/tests/scripts/test_peer.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'peer\n' >>"${EXECUTIONS:?}"
 SH
+cat >"${REPO}/tests/scripts/test_later.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'later\n' >>"${EXECUTIONS:?}"
+SH
 git -C "$REPO" add tests
 git -C "$REPO" commit -qm 'test: diagnostic fixtures'
 git -C "$REPO" checkout -qb feature/issue-484-diagnostics
@@ -78,23 +82,25 @@ chmod 755 "$run_dir"
 chmod 700 "$run_dir"
 first_index="$index"
 
-# A timing forecast is advisory: both selected checks must still run.
+# The forecast replays FIFO admission at current concurrency, not sum or max.
 cat >>"${REPO}/scripts/lib/test-budget-lib.sh" <<'SH'
 budget_report() {
   printf 'TEST_BUDGET phase=%s used_ms=899000 remaining_ms=1000 budget_seconds=900\n' "$1"
 }
 SH
-awk -F '\t' 'BEGIN {OFS="\t"} NR==2 {$2=2000} {print}' "$first_index" >"${first_index}.new"
+awk -F '\t' 'BEGIN {OFS="\t"} NR==2 {$2=3000} {print}' "$first_index" >"${first_index}.new"
 mv "${first_index}.new" "$first_index"
 printf 'tests/scripts/test_peer.sh\t2000\t0\tunavailable\n' >>"$first_index"
+printf 'tests/scripts/test_later.sh\t1000\t0\tunavailable\n' >>"$first_index"
 before="$(wc -l <"$EXECUTIONS")"
-HARNESS_SENSOR_CONCURRENCY=2 run green --declared tests/scripts/test_good.sh,tests/scripts/test_peer.sh --diff HEAD \
+HARNESS_SENSOR_CONCURRENCY=2 run green --declared tests/scripts/test_good.sh,tests/scripts/test_peer.sh,tests/scripts/test_later.sh --diff HEAD \
   || fail "forecast blocked a valid check"
-grep -q 'TEST_BUDGET_ESTIMATE.*estimated_ms=2000.*remaining_ms=1000' "$OUT" \
-  || fail "runner did not compare prior timings with the shared remaining time"
+grep -q 'TEST_BUDGET_ESTIMATE.*estimated_ms=4000.*remaining_ms=1000.*concurrency=2' "$OUT" \
+  || fail "runner did not FIFO-forecast from prior timings at current concurrency"
 grep -q 'WARNING.*may exceed' "$OUT" || fail "predicted overrun was silent"
-[ "$(wc -l <"$EXECUTIONS")" -eq "$((before + 2))" ] || fail "forecast skipped or duplicated a check"
+[ "$(wc -l <"$EXECUTIONS")" -eq "$((before + 3))" ] || fail "forecast skipped or duplicated a check"
 [ "$(grep -c '^peer$' "$EXECUTIONS")" = 1 ] || fail "parallel peer did not execute exactly once"
+[ "$(grep -c '^later$' "$EXECUTIONS")" = 1 ] || fail "FIFO-queued sensor did not execute exactly once"
 # Restore the real reporter before existing diagnostic failure scenarios.
 cp "$ROOT/scripts/lib/test-budget-lib.sh" "${REPO}/scripts/lib/test-budget-lib.sh"
 : >"$EXECUTIONS"
