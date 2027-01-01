@@ -18,7 +18,7 @@ preparation_runs=0
 prepare_fixture() {
   local no_rewrite="$1"
   preparation_runs=$((preparation_runs + 1))
-  fixture_repo --with-scripts create-pr.sh,validation/review-gate.sh,lib/trace-lib.sh
+  fixture_repo --with-scripts create-pr.sh,validation/check-feature-list.sh,validation/review-gate.sh,lib/trace-lib.sh
   REPO="$FIXTURE_REPO"
   OUT="${FIXTURE_TMP_DIR}/out"
   ORIGIN="${FIXTURE_TMP_DIR}/origin.git"
@@ -62,6 +62,10 @@ SH
   git -C "$REPO" remote add origin "$ORIGIN"
   git -C "$REPO" checkout -qb feature/issue-90-fixture
   git -C "$REPO" push -q -u origin HEAD
+  mkdir -p "${REPO}/.copilot-tracking/issues/issue-90"
+  cat >"${REPO}/.copilot-tracking/issues/issue-90/feature_list.json" <<'JSON'
+{"issue":90,"features":[{"id":"fixture","title":"Fixture","steps":[],"passes":true,"verification":"fixture complete"}]}
+JSON
   printf 'local-only content\n' >"${REPO}/local-only.txt"
   git -C "$REPO" add local-only.txt
   git -C "$REPO" commit -qm 'test: preserve unpublished work'

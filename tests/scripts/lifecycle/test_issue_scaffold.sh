@@ -124,7 +124,7 @@ set +e
 (
   set -e
 [ -f "$FEATURE_LIST" ] || fail "feature_list.json was not scaffolded"
-jq -e '.feature_schema.steps and (.feature_schema.passes == false) and (.feature_schema.regression_sensor == null) and (.feature_schema.e2e_sensor == null) and (.feature_schema.blocked_on == null) and (.feature_schema.verification == null)' "$FEATURE_LIST" >/dev/null || fail "feature schema missing expected fields"
+jq -e '.feature_schema.steps and ((.feature_schema.passes | type) == "string") and (.feature_schema.passes | contains("boolean: set on the item")) and (.feature_schema.regression_sensor == null) and (.feature_schema.e2e_sensor == null) and (.feature_schema.blocked_on == null) and (.feature_schema.verification == null)' "$FEATURE_LIST" >/dev/null || fail "feature schema missing expected fields or retains a boolean passes target"
 )
 _rc=$?
 set -e

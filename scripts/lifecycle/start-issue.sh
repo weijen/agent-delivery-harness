@@ -258,7 +258,7 @@ if [ ! -d "$TRACKING_DIR" ]; then
     "id": "string",
     "title": "string",
     "steps": [],
-    "passes": false,
+    "passes": "boolean: set on the item in features, not here",
     "regression_sensor": null,
     "e2e_sensor": null,
     "blocked_on": null,

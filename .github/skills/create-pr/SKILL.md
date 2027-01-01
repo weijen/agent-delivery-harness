@@ -10,6 +10,7 @@ Work in the issue worktree. Follow the [canonical publication procedure](../../i
 for commit conventions, preparation, independent review, final applicable validation and merge.
 `scripts/create-pr.sh --prepare` can carry existing approval over a proven unchanged
 contribution; it cannot grant initial approval or carry test evidence to a new HEAD.
+Preparation refuses missing or incomplete feature state before fetching or changing the branch.
 
 After the final gate, check the outgoing commits and PR text for
 [publication exposure](../../instructions/harness.instructions.md#publication-exposure-protection).

@@ -4,7 +4,7 @@
 # Usage:
 #   ./scripts/create-pr.sh -h|--help          # print this usage and exit 0 —
 #                                              # side-effect free: no git/gh call
-#   ./scripts/create-pr.sh --prepare          # sync before final review/tests; no push
+#   ./scripts/create-pr.sh --prepare          # require complete features, then sync; no push
 #   ./scripts/create-pr.sh --title "feat: ..." --body-file body.md
 #   ./scripts/create-pr.sh --title "fix: ..."  --body "..."
 #   ./scripts/create-pr.sh                       # existing PR: verify evidence + push
@@ -82,8 +82,9 @@ for arg in "$@"; do
 Usage: ./scripts/create-pr.sh [--title TITLE] [--body BODY | --body-file FILE] [gh pr create args...]
        ./scripts/create-pr.sh --prepare
 
-Run --prepare before final review and applicable pre-PR validation. It synchronizes
-the issue branch without requiring approval, running sensors or publishing.
+Run --prepare before final review and applicable pre-PR validation. It requires
+complete feature state, then synchronizes the issue branch without requiring
+approval, running sensors or publishing.
 A changed candidate can retain prior approval for an exact contribution match;
 it always needs fresh applicable validation.
 
@@ -141,6 +142,24 @@ if [ -n "$(git status --porcelain)" ]; then
   red "✗ Working tree is dirty. Commit or stash before preparation or publication."
   git status --short
   exit 1
+fi
+
+# --- 0a. Require completed feature state before preparation -------------------
+if [ "$PREPARE_ONLY" -eq 1 ]; then
+  if ! issue="$(trace__resolve_issue)"; then
+    red "✗ Cannot resolve the issue for --prepare feature completion validation. Use an issue branch or TRACE_ISSUE."
+    exit 1
+  fi
+  feature_validator="${SCRIPT_DIR}/validation/check-feature-list.sh"
+  if [ ! -x "$feature_validator" ]; then
+    red "✗ Required feature validation unavailable: restore check-feature-list.sh, then retry."
+    exit 1
+  fi
+  if ! REQUIRE_FEATURES_COMPLETE=1 "$feature_validator" "$issue"; then
+    red "✗ review must not start yet: complete and verify the real items in .features before --prepare."
+    echo "  Fix .copilot-tracking/issues/issue-${issue}/feature_list.json and retry."
+    exit 1
+  fi
 fi
 
 # --- 0b. Post-PR termination guardrails (issue #450) --------------------------
