@@ -4,7 +4,7 @@
 # Usage:
 #   ./scripts/create-pr.sh -h|--help          # print this usage and exit 0 —
 #                                              # side-effect free: no git/gh call
-#   ./scripts/create-pr.sh --prepare          # sync before final review/tests; no push
+#   ./scripts/create-pr.sh --prepare          # require complete features, then sync; no push
 #   ./scripts/create-pr.sh --title "feat: ..." --body-file body.md
 #   ./scripts/create-pr.sh --title "fix: ..."  --body "..."
 #   ./scripts/create-pr.sh                       # existing PR: verify evidence + push
@@ -82,8 +82,9 @@ for arg in "$@"; do
 Usage: ./scripts/create-pr.sh [--title TITLE] [--body BODY | --body-file FILE] [gh pr create args...]
        ./scripts/create-pr.sh --prepare
 
-Run --prepare before final review and applicable pre-PR validation. It synchronizes
-the issue branch without requiring approval, running sensors or publishing.
+Run --prepare before final review and applicable pre-PR validation. It requires
+complete feature state, then synchronizes the issue branch without requiring
+approval, running sensors or publishing.
 A changed candidate can retain prior approval for an exact contribution match;
 it always needs fresh applicable validation.
 
