@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.81.0 (2027-01-01)
+
+### Chores
+
+- **release**: Sync uv.lock for 0.80.0
+  ([`93ed930`](https://github.com/weijen/agent-delivery-harness/commit/93ed930f259e1121257b51079efa9b84d6fbe790))
+
+### Features
+
+- **#755**: Show shared test budget remaining
+  ([#759](https://github.com/weijen/agent-delivery-harness/pull/759),
+  [`47cafd6`](https://github.com/weijen/agent-delivery-harness/commit/47cafd67a42da9f7c43eccd0d660eac551dc9ffd))
+
+- **#755**: Soften issue sizing through ten items
+  ([#759](https://github.com/weijen/agent-delivery-harness/pull/759),
+  [`47cafd6`](https://github.com/weijen/agent-delivery-harness/commit/47cafd67a42da9f7c43eccd0d660eac551dc9ffd))
+
+### Testing
+
+- **#755**: Cover queued budget forecasts
+  ([#759](https://github.com/weijen/agent-delivery-harness/pull/759),
+  [`47cafd6`](https://github.com/weijen/agent-delivery-harness/commit/47cafd67a42da9f7c43eccd0d660eac551dc9ffd))
+
+
 ## v0.80.0 (2027-01-01)
 
 ### Bug Fixes
