@@ -478,6 +478,10 @@ Use an explicit method (`--squash --delete-branch` in §3); a bare invocation ca
 fail even with green CI and trigger G3 below. Never bypass it with raw
 `gh pr merge`. GitHub auto-merge stays disabled; admins should also require
 harness CI in main's branch protection.
+- **Diagnose red CI before rerunning it.** Reproduce it on the image and tool
+  versions in the failed job's log, not only locally ([platform parity](../../docs/HARNESS.md#platform-parity-and-verification-authority)).
+  A green rerun is not a diagnosis. If the cause stays unknown, tell the owner
+  before merging.
 - **Post-PR termination guardrails (#450).** Post-PR progress cannot be proven — CI is
   non-monotonic (a real run went red→green→red) — so the loop is **budgeted**, never open-ended.
   Three guardrails enforce it; each release is a **human design ruling**, never

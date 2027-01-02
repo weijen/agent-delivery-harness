@@ -148,7 +148,7 @@ SH
 cat >"${FIX}/tests/scripts/overlap_helper.sh" <<'SH'
 #!/usr/bin/env bash
 lock="${PARALLEL_MARK:?}/overlap.lock"
-while ! mkdir "$lock" 2>/dev/null; do sleep 0.01; done
+while ! (set -o noclobber; : >"$lock") 2>/dev/null; do sleep 0.01; done
 active_file="$PARALLEL_MARK/overlap.active"
 max_file="$PARALLEL_MARK/overlap.max"
 active="$(cat "$active_file" 2>/dev/null || printf '0')"
@@ -156,12 +156,12 @@ active=$((active + 1))
 printf '%s\n' "$active" >"$active_file"
 max="$(cat "$max_file" 2>/dev/null || printf '0')"
 [ "$active" -le "$max" ] || printf '%s\n' "$active" >"$max_file"
-rmdir "$lock"
+rm "$lock"
 sleep 0.2
-while ! mkdir "$lock" 2>/dev/null; do sleep 0.01; done
+while ! (set -o noclobber; : >"$lock") 2>/dev/null; do sleep 0.01; done
 active="$(cat "$active_file")"
 printf '%s\n' "$((active - 1))" >"$active_file"
-rmdir "$lock"
+rm "$lock"
 SH
 git -C "$FIX" add tests/scripts/test_overlap_a.sh tests/scripts/test_overlap_b.sh \
   tests/scripts/test_overlap_c.sh tests/scripts/overlap_helper.sh
