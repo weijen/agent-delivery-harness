@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.81.1 (2027-01-02)
+
+### Bug Fixes
+
+- **#760**: Refuse unfilled markers in handbacks
+  ([#761](https://github.com/weijen/agent-delivery-harness/pull/761),
+  [`b70adff`](https://github.com/weijen/agent-delivery-harness/commit/b70adff5823a1142b8cb0030e1ef504b6609e868))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.81.0
+  ([`97c317c`](https://github.com/weijen/agent-delivery-harness/commit/97c317ca615277a2a3dfc183421a33010e935972))
+
+
 ## v0.81.0 (2027-01-01)
 
 ### Chores
