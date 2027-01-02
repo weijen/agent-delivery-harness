@@ -115,4 +115,24 @@ visible_parallel() {
 budget_session visible_parallel >"$TMP/visible-parallel" 2>&1 || fail "parallel budget report failed"
 grep -q 'used_ms=200 remaining_ms=899800' "$TMP/visible-parallel" \
 	|| fail "visible parallel usage was summed rather than union-accounted"
+# Some mkdir builds report success for an existing directory under contention
+# (#762). Make that permanent, then contend while the first update holds the lock.
+contended() {
+	mkdir "$TMP/bin"
+	printf '#!/bin/sh\nexec /bin/mkdir -p "$@"\n' >"$TMP/bin/mkdir"
+	chmod +x "$TMP/bin/mkdir"
+	PATH="$TMP/bin:$PATH"
+	printf '0 0 0\n' >"$HARNESS_TEST_SESSION/state"
+	(
+		budget_now_ms() { : >"$TMP/held"; sleep 0.3; printf '0\n'; }
+		budget_update start
+	) &
+	while [ ! -f "$TMP/held" ]; do sleep 0.01; done
+	budget_now_ms() { printf '0\n'; }
+	budget_update start || fail "contending update failed"
+	wait "$!" || fail "lock holder failed"
+	read -r _ _ active <"$HARNESS_TEST_SESSION/state"
+	[ "$active" = 2 ] || fail "two updates held the lock at once: active=$active"
+}
+budget_session contended >"$TMP/contended" 2>&1 || { cat "$TMP/contended" >&2; fail "lock contention lost an update"; }
 printf 'PASS: shared deadline, aggregate exhaustion and bounded cleanup\n'

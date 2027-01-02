@@ -76,7 +76,8 @@ budget_session() (
 budget_update() {
 	local operation="$1" attempts=0 spent last active now delta rc=0
 	budget_valid || return 1
-	while ! mkdir "$HARNESS_TEST_SESSION/lock" 2>/dev/null; do
+	# Not mkdir: uutils mkdir (Ubuntu 26.04) can succeed for two racing callers (#762).
+	while ! (set -o noclobber; : >"$HARNESS_TEST_SESSION/lock") 2>/dev/null; do
 		attempts=$((attempts + 1))
 		if [ "$attempts" -ge 100 ]; then
 			printf 'test-budget: shared accounting lock unavailable\n' >&2
@@ -111,7 +112,7 @@ budget_update() {
 				&& mv "$HARNESS_TEST_SESSION/state.new" "$HARNESS_TEST_SESSION/state" || rc=1
 		fi
 	fi
-	rmdir "$HARNESS_TEST_SESSION/lock" || rc=1
+	rm "$HARNESS_TEST_SESSION/lock" || rc=1
 	[ "$rc" -eq 0 ] || return "$rc"
 	[ ! -f "$HARNESS_TEST_SESSION/timeout" ] || return 124
 }
