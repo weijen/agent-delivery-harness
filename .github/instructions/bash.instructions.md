@@ -24,6 +24,8 @@ harness contract and the AGENTS.md conventions.
 - Prefer Bash builtins and POSIX tools that exist on both macOS and Linux. Avoid
   GNU-only flags (e.g. `sed -i` without a backup arg differs across platforms);
   when in doubt, read into a variable and rewrite the file.
+- Never use `mkdir` as a lock: on Ubuntu 26.04 (uutils) two racing callers can both
+  succeed. Use `(set -o noclobber; : >"$lock") 2>/dev/null` and release with `rm`.
 - Keep embedded jq filters compatible with jq 1.6. Parenthesize complete
   expressions before binding with `as` (for example, `((. | length) + 1) as
   $count`) so operator precedence cannot bind only the right-hand operand.

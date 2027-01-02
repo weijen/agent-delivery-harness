@@ -1185,8 +1185,13 @@ the failure as unrelated or flaky:
 - BSD versus GNU `sed -i` syntax;
 - `date` flags and output formats;
 - `mktemp` templates and option support;
+- GNU versus uutils coreutils (Ubuntu 26.04), for example `mkdir` used as a lock;
 - locale- or implementation-dependent `sort` behavior;
 - Git version-specific command and pipeline behavior.
+
+Read the image and tool versions from the failed job's log, then reproduce there,
+for example in a container of that image. A failed macOS reproduction proves
+nothing about Ubuntu, and a green rerun does not explain the first failure.
 
 A green run is a **hard precondition for merge**: merge through `./scripts/merge-pr.sh --squash --delete-branch` (a method flag is required non-interactively), which
 verifies `gh pr checks` is green before merging. For belt-and-braces enforcement, a repo admin
