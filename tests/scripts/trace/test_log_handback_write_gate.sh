@@ -131,6 +131,23 @@ reject_case "carry on failed verdict" "TRACE_CARRY_FORWARD" \
   "${valid_env[@]}" TRACE_REVIEW_MODE=repair TRACE_REPAIR_SCOPE=F1 \
   TRACE_REVIEW_EVENT_ID=carry-test TRACE_CARRY_FORWARD='[]'
 
+# 7. Unfilled markers are refused before they reach the append-only trace (#760).
+marker_case() { # <marker> <feature_id> <outcome> <summary>
+  local marker="$1" before out rc=0
+  shift
+  before="$(span_count)"
+  out="$(cd "$FIX" && env "${valid_env[@]}" \
+    ./scripts/log-handback.sh conductor review_verdict "$@" 2>&1)" || rc=$?
+  [ "$rc" = "1" ] || fail "marker '${marker}' ($2) must be rejected (got ${rc}: $out)"
+  grep -qF "'${marker}'" <<<"$out" || fail "marker error must name '${marker}' (got: $out)"
+  grep -qF "reword" <<<"$out" || fail "marker error must ask for a reword (got: $out)"
+  [ "$(span_count)" = "$before" ] || fail "rejected marker '${marker}' must append no span"
+}
+marker_case 'TBD' F1 fail 'The parser accepts "TBD" as a date'
+marker_case 'TODO(fill' F1 pass 'TODO(fill this)'
+marker_case 'Recorded on completion below' F1 blocked $'Recorded on\ncompletion below'
+marker_case 'TBD' feature-TBD pass 'done'
+
 carry_write() {
   (cd "$FIX" && TRACE_REVIEW_MODE=repair TRACE_REPAIR_SCOPE=F1 \
     TRACE_REVIEW_EVENT_ID=carry-test TRACE_CARRY_FORWARD="$1" \

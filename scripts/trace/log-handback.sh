@@ -105,6 +105,22 @@ esac
 SUMMARY="${SUMMARY//$'\r'/ }"
 SUMMARY="${SUMMARY//$'\n'/ }"
 
+# Closeout blocks on these markers and re-renders them from the append-only
+# trace, so a recorded one can never be cleared (#760). The closeout scan stays
+# the backstop for partial installations without issue-lib.sh.
+if [ -f "${SCRIPT_DIR}/lib/issue-lib.sh" ]; then
+  # shellcheck source=scripts/lib/issue-lib.sh
+  markers="$(source "${SCRIPT_DIR}/lib/issue-lib.sh" && progress_placeholder_signatures)" \
+    || fail "cannot read the unfilled-marker list — span not written"
+  while IFS= read -r marker; do
+    case "${FEATURE_ID} ${SUMMARY}" in
+      *"$marker"*)
+        fail "summary or feature_id contains the unfilled marker '${marker}', which would block closeout permanently (#760) — fill it in, or reword a quotation (for example 'a placeholder date'); span not written"
+        ;;
+    esac
+  done <<< "$markers"
+fi
+
 if [ "$STEP" = "review_verdict" ] && [ "$OUTCOME" = "fail" ]; then
   case "${TRACE_ACTIONABLE:-}" in
     true|false) ;;

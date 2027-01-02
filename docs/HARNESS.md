@@ -1117,6 +1117,10 @@ intact and the durable record without a conclusion. `LOG_COMPLETENESS_PATHS` may
 with a whitespace-separated list of `NN` path templates. Each resolved run emits a
 `review-gate.log-completeness` trace span with numeric `harness.finding_count`.
 
+`scripts/log-handback.sh` refuses a summary or feature ID that contains one of these signatures, even as a quotation.
+The Action Log is rendered from the append-only trace, so a recorded signature could not be cleared before closeout.
+Fill in the value, or reword the quotation.
+
 ### Sensor teeth-proof obligation (retired, #334)
 
 The teeth-proof evidence machinery (retired, #334) — the `teeth_proof` object (retired), the red-first ordered-triple check, and the
