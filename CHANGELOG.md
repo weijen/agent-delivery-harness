@@ -2,6 +2,26 @@
 
 <!-- version list -->
 
+## v0.81.2 (2027-01-02)
+
+### Bug Fixes
+
+- **#762**: Make the test-budget lock exclusive
+  ([#763](https://github.com/weijen/agent-delivery-harness/pull/763),
+  [`09003f7`](https://github.com/weijen/agent-delivery-harness/commit/09003f73bc2cd823f721bf7a0af2acf4bfebc0c9))
+
+### Chores
+
+- **release**: Sync uv.lock for 0.81.1
+  ([`48db7fd`](https://github.com/weijen/agent-delivery-harness/commit/48db7fd685d76b05bc3bb488944e6fe822c1ace6))
+
+### Documentation
+
+- **#762**: Diagnose red CI before a rerun
+  ([#763](https://github.com/weijen/agent-delivery-harness/pull/763),
+  [`09003f7`](https://github.com/weijen/agent-delivery-harness/commit/09003f73bc2cd823f721bf7a0af2acf4bfebc0c9))
+
+
 ## v0.81.1 (2027-01-02)
 
 ### Bug Fixes
